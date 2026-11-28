@@ -1,5 +1,56 @@
 # Build Notes
 
+
+## After Codex AI updates
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\migrate-local.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-application.ps1
+docker compose --profile prod up -d --no-deps --force-recreate apiserver
+```
+
+For each improvment/recommendation:
+Make the changes, test, update AGENT and ARCHITECTURE documents, commit, push.
+Once all the changes are complete deploy to docker on my local workstation.
+
+Make sure the changes are complete and have been through: test, update AGENT and ARCHITECTURE documents, commit, push.
+Once all the changes are complete deploy to docker on my local workstation.
+
+
+For a delayed start, use the following but make sure you get the Session/Chat id then close the session in VS Code.
+
+`Start-Sleep -Seconds 10800; codex exec resume 01a21103-b964-79b2-8e5c-485835051c61 "Continue the outstanding work."`
+
+
+To run the server
+
+`docker compose --env-file api-server/.env --profile prod up --build -d`
+
+
+
+
+codex instructions
+
+```text
+Using the AGENTS and ARCHITECTURE documentation
+
+Analyse this application and explain its architecture, including:
+- Go API and routing
+- PostgreSQL database access
+- Authentication and role-based permissions
+- WASM frontend, and UI improvments
+- Docker configuration
+
+Identify architectural weaknesses and recommend improvements and make a prioritised list.
+
+Do not modify any files yet.
+
+When I tell you to make the changes do the following, for each improvment: 
+
+Make the changes, test, update the AGENT and ARCHITECTURE documentation, commit, push, then deploy.
+```
+
+
 ## Docker build
 
 Docker files can only refer to local files that are in the same folder or sub-folders of the docker file.

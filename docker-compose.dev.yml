@@ -1,0 +1,2 @@
+# Kept for existing Compose commands. All API runtime settings come from api-server/.env.
+services: {}

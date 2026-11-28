@@ -42,7 +42,6 @@ const (
 )
 
 const ApiURL = "/auth/oauth"
-const ApiURLWithPrefix = "/api/v1" + ApiURL
 
 type TableData struct {
 	Name           string    `json:"name"`
@@ -262,13 +261,6 @@ func (editor *ItemEditor) populateEditForm() {
 
 	// Append elements to form
 	viewHelpers.StyleSubmitButton(submitBtn)
-	viewHelpers.SetStyles(submitBtn, map[string]string{
-		"backgroundColor": "#1d4ed8",
-		"color":           "#ffffff",
-		"border":          "1px solid #1e40af",
-		"fontWeight":      "700",
-		"boxShadow":       "0 10px 24px rgba(29, 78, 216, 0.22)",
-	})
 	viewHelpers.StyleButtonSecondary(cancelBtn)
 	buttonRow := viewHelpers.FormButtonRow(editor.document, submitBtn, cancelBtn)
 	form.Call("appendChild", buttonRow)
@@ -362,7 +354,7 @@ func (editor *ItemEditor) FetchItems() {
 //}
 
 func (editor *ItemEditor) updateStateDisplay(newState viewHelpers.ItemState) {
-	viewHelpers.SetItemState(editor.events, &editor.ItemState, newState, debugTag)
+	editor.ItemState = newState
 }
 
 func (editor *ItemEditor) authProcess(this js.Value, args []js.Value) any {
@@ -384,7 +376,7 @@ func (editor *ItemEditor) authProcess(this js.Value, args []js.Value) any {
 			})
 	} else {
 		// Fallback: open popup but we can't persist registration without client
-		js.Global().Call("open", "https://localhost:8086"+ApiURLWithPrefix+"/login", "oauth", "width=600,height=800")
+		editor.onCompletionMsg("OAuth service unavailable")
 		js.Global().Call("alert", "Warning: registration info will not be saved when using fallback flow")
 	}
 	return nil
@@ -558,40 +550,26 @@ func (editor *ItemEditor) populateAgeGroupsDropdown(selectElement js.Value, sele
 		return
 	}
 
-	pfetch := js.Global().Call("fetch", "/api/v1/userAgeGroups", map[string]any{
-		"method":      "GET",
-		"credentials": "include",
-	})
-
-	pfetch.Call("then", js.FuncOf(func(this js.Value, args []js.Value) any {
-		resp := args[0]
-		if !resp.Get("ok").Bool() {
-			log.Printf("%vpopulateAgeGroupsDropdown: HTTP error", debugTag)
-			return nil
+	go func() {
+		type ageGroup struct {
+			ID   int    `json:"id"`
+			Name string `json:"age_group"`
 		}
-
-		jsonP := resp.Call("json")
-		jsonP.Call("then", js.FuncOf(func(this js.Value, args []js.Value) any {
-			data := args[0]
-			length := data.Get("length").Int()
-			for i := 0; i < length; i++ {
-				item := data.Index(i)
-				id := item.Get("id").Int()
-				name := item.Get("age_group").String()
-
-				opt := editor.document.Call("createElement", "option")
-				opt.Set("value", id)
-				opt.Set("innerHTML", name)
-				if selectedValue > 0 && int64(id) == selectedValue {
-					opt.Set("selected", true)
-				}
-				selectElement.Call("appendChild", opt)
+		var groups []ageGroup
+		if err := editor.client.Request(http.MethodGet, "/userAgeGroups", &groups, nil); err != nil {
+			log.Printf("%vpopulateAgeGroupsDropdown: age group lookup failed", debugTag)
+			return
+		}
+		for _, group := range viewHelpers.AlphabeticalChoices(groups, func(group ageGroup) string { return group.Name }) {
+			opt := editor.document.Call("createElement", "option")
+			opt.Set("value", group.ID)
+			opt.Set("textContent", group.Name)
+			if selectedValue > 0 && int64(group.ID) == selectedValue {
+				opt.Set("selected", true)
 			}
-			return nil
-		}))
-
-		return nil
-	}))
+			selectElement.Call("appendChild", opt)
+		}
+	}()
 }
 
 func (editor *ItemEditor) renderOAuthCompletionDialog(name string) {
@@ -599,15 +577,7 @@ func (editor *ItemEditor) renderOAuthCompletionDialog(name string) {
 	editor.CurrentRecord = TableData{Name: name}
 
 	container := editor.document.Call("createElement", "div")
-	container.Set("className", "oauth-complete-registration-dialog")
-	viewHelpers.SetStyles(container, map[string]string{
-		"maxWidth":        "420px",
-		"padding":         "20px",
-		"marginTop":       "16px",
-		"border":          "1px solid #d0d7de",
-		"borderRadius":    "8px",
-		"backgroundColor": "#f8fafc",
-	})
+	container.Set("className", "oauth-complete-registration-dialog tm-card tm-member-card")
 
 	title := editor.document.Call("createElement", "h3")
 	title.Set("innerText", "Complete your profile")
@@ -696,21 +666,16 @@ func (editor *ItemEditor) renderOAuthCompletionDialog(name string) {
 		return nil
 	}, editor.document, "oauthCompletionForm")
 
-	usernameLabel := usernameFieldset.Get("firstChild")
-	viewHelpers.StyleStringEdit(usernameFieldset, usernameLabel, usernameInput, true)
+	form.Set("className", "tm-member-form")
 	usernameInput.Set("required", true)
 	usernameInput.Set("minLength", 3)
 	usernameInput.Set("maxLength", 20)
 	usernameInput.Set("placeholder", "Choose a username")
 	form.Call("appendChild", usernameFieldset)
 
-	addressLabel := addressFieldset.Get("firstChild")
-	viewHelpers.StyleStringEdit(addressFieldset, addressLabel, addressInput, false)
 	addressInput.Set("placeholder", "Optional")
 	form.Call("appendChild", addressFieldset)
 
-	birthDateLabel := birthDateFieldset.Get("firstChild")
-	viewHelpers.StyleStringEdit(birthDateFieldset, birthDateLabel, birthDateInput, false)
 	form.Call("appendChild", birthDateFieldset)
 
 	ageGroupFieldset := editor.document.Call("createElement", "fieldset")
@@ -721,12 +686,6 @@ func (editor *ItemEditor) renderOAuthCompletionDialog(name string) {
 	ageGroupFieldset.Call("appendChild", ageGroupLabel)
 
 	ageGroupSelect.Set("id", "oauthCompletionUserAgeGroupID")
-	viewHelpers.SetStyles(ageGroupSelect, map[string]string{
-		"width":        "100%",
-		"padding":      "8px",
-		"marginBottom": "15px",
-		"boxSizing":    "border-box",
-	})
 	placeholderOpt := editor.document.Call("createElement", "option")
 	placeholderOpt.Set("value", "0")
 	placeholderOpt.Set("textContent", "-- Select Age Group --")
@@ -735,25 +694,13 @@ func (editor *ItemEditor) renderOAuthCompletionDialog(name string) {
 	form.Call("appendChild", ageGroupFieldset)
 	editor.populateAgeGroupsDropdown(ageGroupSelect, 0)
 
-	hiddenLabel := hiddenFieldset.Get("firstChild")
-	viewHelpers.StyleBooleanEdit(hiddenFieldset, hiddenLabel, hiddenInput, "20px")
 	form.Call("appendChild", hiddenFieldset)
 
 	submitBtn.Set("id", "oauthCompletionSubmit")
 	submitBtn.Set("type", "submit")
 	submitBtn.Set("className", "btn btn-primary")
-	submitBtn.Set("textContent", "Submit")
-	viewHelpers.StyleSubmitButton(submitBtn)
-	viewHelpers.SetStyles(submitBtn, map[string]string{
-		"display":         "block",
-		"marginTop":       "12px",
-		"fontWeight":      "700",
-		"backgroundColor": "#1d4ed8",
-		"color":           "#ffffff",
-		"border":          "1px solid #1e40af",
-		"boxShadow":       "0 10px 24px rgba(29, 78, 216, 0.22)",
-	})
-	form.Call("appendChild", submitBtn)
+	submitBtn.Set("textContent", "Complete registration")
+	form.Call("appendChild", viewHelpers.FormButtonRow(editor.document, submitBtn))
 
 	container.Call("appendChild", form)
 	editor.Elements.EditDiv.Call("appendChild", container)

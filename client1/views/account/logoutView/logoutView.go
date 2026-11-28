@@ -246,7 +246,7 @@ func (editor *ItemEditor) FetchItems() {
 
 	go func() {
 		editor.updateStateDisplay(ItemStateFetching)
-		editor.client.NewRequest(http.MethodGet, ApiURL+"/logout/", nil, nil, success)
+		editor.client.NewRequest(http.MethodPost, ApiURL+"/logout/", nil, nil, success)
 		editor.updateStateDisplay(ItemStateNone)
 	}()
 }
@@ -258,5 +258,5 @@ func (editor *ItemEditor) FetchItems() {
 //}
 
 func (editor *ItemEditor) updateStateDisplay(newState ItemState) {
-	viewHelpers.SetItemStateFromLocal(editor.events, &editor.ItemState, newState, debugTag)
+	editor.ItemState = newState
 }

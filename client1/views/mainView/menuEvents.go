@@ -2,8 +2,8 @@ package mainView
 
 import (
 	"client1/v2/app/eventProcessor"
-	"client1/v2/views/utils/viewHelpers"
 	"log"
+	"net/http"
 	"strings"
 )
 
@@ -26,12 +26,8 @@ func (v *View) setTopAuthAction(isLoggedIn bool) {
 		}
 	}
 
-	if !v.elements.myProfileBtn.IsUndefined() && !v.elements.myProfileBtn.IsNull() {
-		if isLoggedIn {
-			v.elements.myProfileBtn.Get("style").Call("removeProperty", "display")
-		} else {
-			v.elements.myProfileBtn.Get("style").Call("setProperty", "display", "none")
-		}
+	if v.elements.myProfileBtn.Truthy() {
+		v.elements.myProfileBtn.Get("style").Call("setProperty", "display", "none")
 	}
 }
 
@@ -73,16 +69,6 @@ func (v *View) showMenuSectionCollapsed(section sectionElement) {
 
 // Event handlers
 
-// updateState is an event handler the updates the page status on the main page.
-func (editor *View) updateStatus(event eventProcessor.Event) {
-	state, ok := event.Data.(viewHelpers.ItemState)
-	if !ok {
-		editor.logInvalidEventData("updateStatus()1", event)
-		return
-	}
-	editor.ItemState.UpdateStatus(state, event.DebugTag)
-}
-
 // displayMessage is an event handler the displays a message on the main page.
 func (v *View) displayMessage(event eventProcessor.Event) {
 	message, ok := event.Data.(string)
@@ -90,7 +76,7 @@ func (v *View) displayMessage(event eventProcessor.Event) {
 		v.logInvalidEventData("displayMessage()1", event)
 		return
 	}
-	v.ItemState.DisplayMessage(message)
+	v.elements.statusAnnouncer.Set("textContent", message)
 }
 
 // logoutComplete is an event handler the updates the logout status in the Navbar on the main page.
@@ -110,7 +96,7 @@ func (v *View) loginComplete(event eventProcessor.Event) {
 		v.logInvalidEventData("loginComplete()1", event)
 		return
 	}
-	v.elements.userDisplay.Set("innerHTML", username)
+	v.elements.userDisplay.Set("textContent", username)
 	v.setTopAuthAction(true)
 	v.MenuProcess()
 	v.menuOnClick(homeMenuTitle, true, nil)()
@@ -149,9 +135,18 @@ func (v *View) updateMenu(event eventProcessor.Event) {
 
 	allowedResources := map[string]struct{}{}
 	for _, o := range menuList {
-		allowedResources[strings.ToLower(o.Resource)] = struct{}{}
+		if strings.EqualFold(o.AccessLevel, http.MethodGet) {
+			allowedResources[strings.ToLower(o.Resource)] = struct{}{}
+		}
 	}
-
+	if v.elements.myProfileBtn.Truthy() {
+		style := v.elements.myProfileBtn.Get("style")
+		if _, allowed := allowedResources["myprofile"]; allowed {
+			style.Call("removeProperty", "display")
+		} else {
+			style.Call("setProperty", "display", "none")
+		}
+	}
 	visibleSections := map[string]struct{}{}
 	for key, item := range v.menuButtons {
 		if item.defaultDisplay {

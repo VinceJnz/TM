@@ -3,218 +3,170 @@ package handlerGmailCert
 import (
 	"api-server/v2/app/appCore"
 	"api-server/v2/app/gateways/gmail"
+	"api-server/v2/app/services/gmailcredentials"
+	"api-server/v2/localHandlers/helpers"
+	"api-server/v2/modelMethods/authentication"
+	"api-server/v2/models"
+	"crypto/sha256"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
-	"log"
 	"net/http"
-	"os"
-	"path/filepath"
-	"time"
+	"strings"
 
 	"github.com/gorilla/mux"
 )
 
-const debugTag = "handlerGmailCert."
-const maxUploadBytes = 64 * 1024 // 64 KB max for cert JSON files
-
 type Handler struct {
-	appConf *appCore.Config
+	appConf     *appCore.Config
+	credentials *gmailcredentials.Service
 }
 
 func New(appConf *appCore.Config) *Handler {
-	return &Handler{appConf: appConf}
+	settings := appConf.Settings
+	return &Handler{
+		appConf: appConf,
+		credentials: gmailcredentials.New(gmailcredentials.Config{
+			TokenFile: settings.EmailToken, SecretFile: settings.EmailSecret,
+			Email: settings.EmailAddr, RecipientOverride: settings.EmailRecipientOverride(),
+			Redirect: settings.GmailRenewRedirect, CallbackPath: settings.APIprefix + "/gmailcert/callback",
+			DevMode:  settings.DevMode,
+			Activate: func(gateway *gmail.Gateway) { appConf.SetEmailService(gateway) },
+			Loaded:   func() bool { return appConf.EmailService() != nil },
+		}),
+	}
 }
 
 func (h *Handler) RegisterRoutes(r *mux.Router, baseURL string) {
-	r.HandleFunc(baseURL, h.Get).Methods("GET")
-	r.HandleFunc(baseURL, h.Update).Methods("PUT")
-	r.HandleFunc(baseURL+"/renew-url", h.GetRenewURL).Methods("GET")
+	helpers.CapabilityRoute(r, baseURL, "gmailcert", h.Get).Methods("GET")
+	helpers.CapabilityRoute(r, baseURL, "gmailcert", h.Update).Methods("PUT")
+	helpers.CapabilityRoute(r, baseURL+"/refresh", "gmailcert", h.Refresh).Methods("PUT")
+	helpers.CapabilityRoute(r, baseURL+"/renew-url", "gmailcert", h.GetRenewURL).Methods("GET")
+	helpers.CapabilityRoute(r, baseURL+"/callback", "gmailcert", h.Callback).Methods("GET")
 }
 
-// CertStatus is returned by GET and describes the current state of both cert files.
-type CertStatus struct {
-	EmailAddr      string    `json:"email_addr"`
-	TokenFile      string    `json:"token_file"`
-	TokenExists    bool      `json:"token_exists"`
-	TokenModified  time.Time `json:"token_modified,omitempty"`
-	SecretFile     string    `json:"secret_file"`
-	SecretExists   bool      `json:"secret_exists"`
-	SecretModified time.Time `json:"secret_modified,omitempty"`
-}
-
-// UpdateRequest is the PUT request body.
-type UpdateRequest struct {
-	Type    string `json:"type"`    // "token" or "secret"
-	Content string `json:"content"` // raw JSON content to write
-}
-
-// UpdateResponse is returned on a successful PUT.
-type UpdateResponse struct {
-	Message string `json:"message"`
-	Type    string `json:"type"`
-}
-
-func fileInfo(path string) (exists bool, modified time.Time) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return false, time.Time{}
-	}
-	return true, info.ModTime()
-}
-
-// RenewURLResponse is returned by GET /gmailcert/renew-url.
-type RenewURLResponse struct {
-	URL     string `json:"url"`
-	Message string `json:"message"`
-}
-
-// GetRenewURL returns the Google OAuth2 authorisation URL the admin should visit
-// to obtain a fresh auth code for token bootstrapping or renewal.
-func (h *Handler) GetRenewURL(w http.ResponseWriter, r *http.Request) {
-	if h.appConf.EmailSvc == nil {
-		http.Error(w, "email service not initialised", http.StatusServiceUnavailable)
-		return
-	}
-	authURL := h.appConf.EmailSvc.RenewURL()
-	if authURL == "" {
-		http.Error(w, "unable to generate renewal URL — secret file may be missing", http.StatusInternalServerError)
-		return
-	}
-	log.Printf("%sGetRenewURL renewal URL generated for admin", debugTag)
-	writeJSON(w, http.StatusOK, RenewURLResponse{
-		URL:     authURL,
-		Message: "Visit this URL in a browser, authorise access, then paste the returned auth code into the token file update form above.",
-	})
-}
-
-// Get returns the current status of the Gmail cert files (existence, modification time).
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	tokenExists, tokenMod := fileInfo(h.appConf.Settings.EmailToken)
-	secretExists, secretMod := fileInfo(h.appConf.Settings.EmailSecret)
-
-	status := CertStatus{
-		EmailAddr:      h.appConf.Settings.EmailAddr,
-		TokenFile:      h.appConf.Settings.EmailToken,
-		TokenExists:    tokenExists,
-		TokenModified:  tokenMod,
-		SecretFile:     h.appConf.Settings.EmailSecret,
-		SecretExists:   secretExists,
-		SecretModified: secretMod,
-	}
-
-	writeJSON(w, http.StatusOK, status)
-}
-
-// Update accepts a new token or secret file content, writes it atomically, then reinitialises
-// the email service so the change takes effect immediately without a restart.
-func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-
-	var req UpdateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	var targetPath string
-	switch req.Type {
-	case "token":
-		targetPath = h.appConf.Settings.EmailToken
-	case "secret":
-		targetPath = h.appConf.Settings.EmailSecret
-	default:
-		http.Error(w, `type must be "token" or "secret"`, http.StatusBadRequest)
-		return
-	}
-
-	if req.Content == "" {
-		http.Error(w, "content must not be empty", http.StatusBadRequest)
-		return
-	}
-
-	// Validate that the uploaded content is well-formed JSON before touching the filesystem.
-	if !json.Valid([]byte(req.Content)) {
-		http.Error(w, "content is not valid JSON", http.StatusBadRequest)
-		return
-	}
-
-	// Write atomically: create a temp file in the same directory, then rename.
-	dir := filepath.Dir(targetPath)
-	tmpFile, err := os.CreateTemp(dir, ".gmailcert-upload-*")
-	if err != nil {
-		log.Printf("%sUpdate failed to create temp file in %s: %v", debugTag, dir, err)
-		http.Error(w, "failed to write cert file", http.StatusInternalServerError)
-		return
-	}
-	tmpPath := tmpFile.Name()
-
-	// Ensure the temp file is cleaned up if the rename does not happen.
-	cleanupTmp := true
-	defer func() {
-		tmpFile.Close()
-		if cleanupTmp {
-			os.Remove(tmpPath)
-		}
-	}()
-
-	if err := tmpFile.Chmod(0600); err != nil {
-		// Non-fatal on some platforms; log and continue.
-		log.Printf("%sUpdate could not chmod temp file: %v", debugTag, err)
-	}
-
-	if _, err := io.WriteString(tmpFile, req.Content); err != nil {
-		log.Printf("%sUpdate failed to write to temp file: %v", debugTag, err)
-		http.Error(w, "failed to write cert file", http.StatusInternalServerError)
-		return
-	}
-	tmpFile.Close()
-
-	if err := os.Rename(tmpPath, targetPath); err != nil {
-		log.Printf("%sUpdate failed to rename %s -> %s: %v", debugTag, tmpPath, targetPath, err)
-		http.Error(w, "failed to install cert file", http.StatusInternalServerError)
-		return
-	}
-	cleanupTmp = false // rename succeeded; nothing left to clean up
-
-	log.Printf("%sUpdate %s cert file written to %s", debugTag, req.Type, targetPath)
-
-	// Re-initialise the email service with the updated file(s) so the change takes effect
-	// immediately. NOTE: EmailSvc replacement is not mutex-protected; the brief race window
-	// risks at most one in-flight email using the old client, which is acceptable here.
-	debugEmail := ""
-	if h.appConf.Settings.DevMode {
-		debugEmail = h.appConf.Settings.EmailDebugAddr
-	}
-	newSvc, err := gmail.New(
-		h.appConf.Settings.EmailSecret,
-		h.appConf.Settings.EmailToken,
-		h.appConf.Settings.EmailAddr,
-		debugEmail,
-		"",
-	)
-	if err != nil {
-		log.Printf("%sUpdate cert written but email service reinit failed: %v", debugTag, err)
-		writeJSON(w, http.StatusOK, UpdateResponse{
-			Message: fmt.Sprintf("%s cert file updated. Warning: email service reinit failed — a server restart may be required.", req.Type),
-			Type:    req.Type,
-		})
-		return
-	}
-
-	h.appConf.EmailSvc = newSvc
-	log.Printf("%sUpdate email service reinitialized after %s cert update", debugTag, req.Type)
-
-	writeJSON(w, http.StatusOK, UpdateResponse{
-		Message: fmt.Sprintf("%s cert file updated and email service reinitialized successfully.", req.Type),
-		Type:    req.Type,
+	w.Header().Set("Cache-Control", "no-store")
+	helpers.WriteJSON(w, http.StatusOK, struct {
+		gmailcredentials.Status
+		StripeLoaded            bool `json:"stripe_loaded"`
+		StripeWebhookConfigured bool `json:"stripe_webhook_configured"`
+		GoogleSignInLoaded      bool `json:"google_sign_in_loaded"`
+	}{
+		Status:                  h.credentials.Status(),
+		StripeLoaded:            h.appConf.PaymentSvc != nil && h.appConf.PaymentSvc.Client != nil,
+		StripeWebhookConfigured: h.appConf.Settings.StripeWebhookSecret != "",
+		GoogleSignInLoaded:      h.appConf.OAuthSvc != nil,
 	})
 }
 
-func writeJSON(w http.ResponseWriter, statusCode int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		log.Printf("%sfailed to encode JSON response: %v", debugTag, err)
+// The callback uses GET, but credential replacement also requires PUT.
+func (h *Handler) renewalSession(r *http.Request) ([32]byte, bool) {
+	var empty [32]byte
+	session, ok := r.Context().Value(h.appConf.SessionIDKey).(*models.Session)
+	if !ok || session == nil || h.appConf.Db == nil {
+		return empty, false
 	}
+	cookie, err := r.Cookie("session")
+	if err != nil {
+		return empty, false
+	}
+	store := authentication.Store{DB: h.appConf.Db}
+	grant, err := store.Capability(r.Context(), session.UserID, "gmailcert", http.MethodPut)
+	if err != nil || !strings.EqualFold(strings.TrimSpace(grant.AccessScope), "any") {
+		return empty, false
+	}
+	return sha256.Sum256([]byte(cookie.Value)), true
+}
+
+func (h *Handler) GetRenewURL(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	session, allowed := h.renewalSession(r)
+	if !allowed {
+		http.Error(w, "Gmail credential update permission is required", http.StatusForbidden)
+		return
+	}
+	authURL, err := h.credentials.BeginRenewal(session)
+	if err != nil {
+		writeCredentialError(w, err)
+		return
+	}
+	helpers.WriteJSON(w, http.StatusOK, map[string]string{
+		"url":     authURL,
+		"message": "Open Google and approve Gmail access using the configured sender account.",
+	})
+}
+
+func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	session, allowed := h.renewalSession(r)
+	if !allowed {
+		http.Error(w, "Gmail credential update permission is required", http.StatusForbidden)
+		return
+	}
+	query := r.URL.Query()
+	code := query.Get("code")
+	if query.Get("error") != "" {
+		code = ""
+	}
+	if err := h.credentials.CompleteRenewal(r.Context(), session, query.Get("state"), code); err != nil {
+		writeCredentialError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	io.WriteString(w, "Gmail connected. Close this tab and select Reload status in Gateway Credentials.")
+}
+
+func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if err := h.credentials.Refresh(r.Context()); err != nil {
+		writeCredentialError(w, err)
+		return
+	}
+	writeUpdate(w, "token", "Gmail token refreshed.")
+}
+
+func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
+	var req struct {
+		Type    string `json:"type"`
+		Content string `json:"content"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&req); err != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(w, "Invalid credential request", http.StatusBadRequest)
+		return
+	}
+	message, err := h.credentials.Update(req.Type, []byte(req.Content))
+	if err != nil {
+		writeCredentialError(w, err)
+		return
+	}
+	writeUpdate(w, req.Type, message)
+}
+
+func writeUpdate(w http.ResponseWriter, kind, message string) {
+	helpers.WriteJSON(w, http.StatusOK, map[string]string{"type": kind, "message": message})
+}
+
+func writeCredentialError(w http.ResponseWriter, err error) {
+	var credentialErr *gmailcredentials.Error
+	if !errors.As(err, &credentialErr) {
+		http.Error(w, "Gmail credential operation failed", http.StatusInternalServerError)
+		return
+	}
+	status := http.StatusInternalServerError
+	switch credentialErr.Kind {
+	case gmailcredentials.Invalid:
+		status = http.StatusBadRequest
+	case gmailcredentials.Conflict:
+		status = http.StatusConflict
+	case gmailcredentials.Unavailable:
+		status = http.StatusServiceUnavailable
+	case gmailcredentials.ProviderFailure:
+		status = http.StatusBadGateway
+	}
+	http.Error(w, credentialErr.Message, status)
 }

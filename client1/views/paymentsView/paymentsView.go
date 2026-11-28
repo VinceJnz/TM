@@ -1,7 +1,9 @@
 package paymentsView
 
 import (
+	"client1/v2/app/api"
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/utils/viewHelpers"
@@ -42,15 +44,7 @@ const (
 
 const ApiURL = "/payments"
 
-type TableData struct {
-	ID            int       `json:"id"`
-	BookingID     int       `json:"booking_id"`
-	PaymentDate   time.Time `json:"payment_date"`
-	Amount        float64   `json:"amount"`
-	PaymentMethod string    `json:"payment_method"`
-	Created       time.Time `json:"created"`
-	Modified      time.Time `json:"modified"`
-}
+type TableData = api.Payment
 
 type UI struct {
 	BookingID     js.Value
@@ -61,6 +55,8 @@ type UI struct {
 }
 
 type ItemEditor struct {
+	editLoad httpProcessor.LoadScope
+	listLoad httpProcessor.LoadScope
 	appCore  *appCore.AppCore
 	client   *httpProcessor.Client
 	document js.Value
@@ -68,7 +64,6 @@ type ItemEditor struct {
 	events         *eventProcessor.EventProcessor
 	CurrentRecord  TableData
 	ItemState      ItemState
-	ReadOnlyMode   bool
 	Records        []TableData
 	UiComponents   UI
 	Div            js.Value
@@ -81,6 +76,7 @@ type ItemEditor struct {
 	ContextBookID  int
 	BookingOptions []viewHelpers.BookingDropdownOption
 	LastFetchError string
+	Page           httpProcessor.Page
 }
 
 func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appCore.AppCore) *ItemEditor {
@@ -108,6 +104,9 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 }
 
 func (editor *ItemEditor) ResetView() {
+	editor.listLoad.Cancel()
+	editor.editLoad.Cancel()
+	viewHelpers.CancelDialogs(editor.Div)
 	editor.RecordState = RecordStateReloadRequired
 	editor.EditDiv.Set("innerHTML", "")
 	editor.ListDiv.Set("innerHTML", "")
@@ -128,6 +127,10 @@ func (editor *ItemEditor) Toggle() {
 }
 
 func (editor *ItemEditor) Hide() {
+	editor.listLoad.Cancel()
+	editor.RecordState = RecordStateReloadRequired
+	editor.resetEditForm()
+	viewHelpers.CancelDialogs(editor.Div)
 	editor.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -138,14 +141,14 @@ func (editor *ItemEditor) Display() {
 }
 
 func (editor *ItemEditor) NewItemData(this js.Value, p []js.Value) any {
-	editor.clearActiveRowHighlight()
+	editor.resetEditForm()
 	editor.FormHost = editor.EditDiv
 	editor.updateStateDisplay(ItemStateAdding)
 	editor.CurrentRecord = TableData{
 		BookingID:   editor.ContextBookID,
 		PaymentDate: time.Now(),
 	}
-	editor.populateEditForm()
+	editor.loadBookingOptions()
 	return nil
 }
 
@@ -179,6 +182,7 @@ func (editor *ItemEditor) parseHashContext() {
 }
 
 func (editor *ItemEditor) onCompletionMsg(msg string) {
+	viewHelpers.Feedback(editor.Div, msg)
 	editor.events.ProcessEvent(eventProcessor.Event{Type: eventProcessor.EventTypeDisplayMessage, DebugTag: debugTag, Data: msg})
 }
 
@@ -203,32 +207,34 @@ func (editor *ItemEditor) setActiveRowHighlight(row js.Value) {
 	editor.ActiveRow = row
 }
 
-func (editor *ItemEditor) openRecord(record TableData, readOnly bool, host js.Value) {
+func (editor *ItemEditor) openRecord(record TableData, host js.Value) {
+	editor.resetEditForm()
 	editor.CurrentRecord = record
-	editor.ReadOnlyMode = readOnly
 	editor.FormHost = host
 	editor.setActiveRowHighlight(host.Get("parentElement"))
 	editor.updateStateDisplay(ItemStateEditing)
 	editor.populateEditForm()
 }
 
-func (editor *ItemEditor) toggleReadOnlyRecord(record TableData, host js.Value, row js.Value) {
-	if !editor.ActiveRow.IsUndefined() && !editor.ActiveRow.IsNull() && editor.ActiveRow.Equal(row) &&
-		editor.ReadOnlyMode && editor.CurrentRecord.ID == record.ID {
-		editor.resetEditForm()
-		return
-	}
-	editor.openRecord(record, true, host)
-}
-
-func (editor *ItemEditor) setFieldReadOnly(field js.Value) {
-	field.Set("disabled", true)
-}
-
 func (editor *ItemEditor) loadBookingOptions() {
-	var options []viewHelpers.BookingDropdownOption
-	editor.client.NewRequest(http.MethodGet, "/bookings", &options, nil)
-	editor.BookingOptions = options
+	ticket := editor.editLoad.Start()
+	host := editor.FormHost
+	host.Set("textContent", "Loading bookings…")
+	host.Get("style").Set("display", "block")
+	go func() {
+		var options []viewHelpers.BookingDropdownOption
+		err := editor.client.RequestContext(ticket.Context, http.MethodGet, "/bookings", &options, nil)
+		if !ticket.Finish(err) || !host.Get("isConnected").Bool() {
+			return
+		}
+		if err != nil && editor.CurrentRecord.BookingID == 0 {
+			host.Set("textContent", "")
+			viewHelpers.RenderRetry(host, editor.loadBookingOptions)
+			return
+		}
+		editor.BookingOptions = options
+		editor.populateEditForm()
+	}()
 }
 
 func (editor *ItemEditor) bookingCostByID(bookingID int) (float64, bool) {
@@ -269,6 +275,11 @@ func (editor *ItemEditor) autoFillAmountFromBookingSelection() {
 }
 
 func (editor *ItemEditor) populateEditForm() {
+	method := "POST"
+	if editor.CurrentRecord.ID > 0 {
+		method = "PUT"
+	}
+	defer viewHelpers.ResourceActions(editor.EditDiv, editor.appCore, ApiURL, method)
 	host := editor.FormHost
 	if host.IsUndefined() || host.IsNull() {
 		host = editor.EditDiv
@@ -276,17 +287,24 @@ func (editor *ItemEditor) populateEditForm() {
 	}
 	host.Set("innerHTML", "")
 	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "editForm")
-	form.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+	domEvents.Listen(form, "click", func(this js.Value, args []js.Value) any {
 		if len(args) > 0 {
 			args[0].Call("stopPropagation")
 		}
 		return nil
-	}))
+	})
 
 	var localObjs UI
 
-	editor.loadBookingOptions()
-	localObjs.BookingID, editor.UiComponents.BookingID = viewHelpers.BookingDropdown(editor.document, editor.BookingOptions, editor.CurrentRecord.BookingID, "Booking ID", "itemBookingID")
+	if method == "POST" {
+		if editor.ContextBookID > 0 {
+			localObjs.BookingID, editor.UiComponents.BookingID = viewHelpers.StringEdit(strconv.Itoa(editor.ContextBookID), editor.document, "Booking ID", "text", "itemBookingID")
+			editor.UiComponents.BookingID.Set("readOnly", true)
+		} else {
+			localObjs.BookingID, editor.UiComponents.BookingID = viewHelpers.BookingDropdown(editor.document, editor.BookingOptions, editor.CurrentRecord.BookingID, "Booking ID", "itemBookingID")
+		}
+		form.Call("appendChild", localObjs.BookingID)
+	}
 
 	paymentDateText := ""
 	if !editor.CurrentRecord.PaymentDate.IsZero() {
@@ -314,50 +332,34 @@ func (editor *ItemEditor) populateEditForm() {
 	localObjs.PaymentMethod, editor.UiComponents.PaymentMethod = viewHelpers.StringEdit(editor.CurrentRecord.PaymentMethod, editor.document, "Payment Method", "text", "itemPaymentMethod")
 	editor.UiComponents.PaymentMethod.Call("setAttribute", "required", "true")
 
-	if editor.ReadOnlyMode {
-		editor.setFieldReadOnly(editor.UiComponents.BookingID)
-		editor.setFieldReadOnly(editor.UiComponents.PaymentDate)
-		editor.setFieldReadOnly(editor.UiComponents.Amount)
-		editor.setFieldReadOnly(editor.UiComponents.PaymentMethod)
-		editor.UiComponents.AmountHint.Get("style").Call("setProperty", "display", "none")
-	} else {
-		editor.UiComponents.BookingID.Call("addEventListener", "change", js.FuncOf(func(this js.Value, args []js.Value) any {
+	if method == "POST" {
+		domEvents.Listen(editor.UiComponents.BookingID, "change", func(this js.Value, args []js.Value) any {
 			editor.autoFillAmountFromBookingSelection()
 			return nil
-		}))
-		editor.UiComponents.Amount.Call("addEventListener", "input", js.FuncOf(func(this js.Value, args []js.Value) any {
+		})
+		domEvents.Listen(editor.UiComponents.Amount, "input", func(this js.Value, args []js.Value) any {
 			editor.UiComponents.AmountHint.Get("style").Call("setProperty", "display", "none")
 			return nil
-		}))
+		})
 		editor.autoFillAmountFromBookingSelection()
 	}
 
-	form.Call("appendChild", localObjs.BookingID)
 	form.Call("appendChild", localObjs.PaymentDate)
 	form.Call("appendChild", localObjs.Amount)
 	form.Call("appendChild", localObjs.PaymentMethod)
 
 	submitBtn := viewHelpers.SubmitButton(editor.document, "Submit", "submitEditBtn")
-	cancelLabel := "Cancel"
-	if editor.ReadOnlyMode {
-		cancelLabel = "Close"
-	}
-	cancelBtn := viewHelpers.Button(editor.cancelItemEdit, editor.document, cancelLabel, "cancelEditBtn")
+	cancelBtn := viewHelpers.Button(editor.cancelItemEdit, editor.document, "Cancel", "cancelEditBtn")
 	viewHelpers.StyleButtonPrimary(submitBtn)
 	viewHelpers.StyleButtonSecondary(cancelBtn)
-	var buttonRow js.Value
-	if editor.ReadOnlyMode {
-		buttonRow = viewHelpers.FormButtonRow(editor.document, cancelBtn)
-	} else {
-		buttonRow = viewHelpers.FormButtonRow(editor.document, submitBtn, cancelBtn)
-	}
-	form.Call("appendChild", buttonRow)
+	form.Call("appendChild", viewHelpers.FormButtonRow(editor.document, submitBtn, cancelBtn))
 
 	host.Call("appendChild", form)
 	host.Get("style").Set("display", "block")
 }
 
 func (editor *ItemEditor) resetEditForm() {
+	editor.editLoad.Cancel()
 	if !editor.FormHost.IsUndefined() && !editor.FormHost.IsNull() {
 		editor.FormHost.Set("innerHTML", "")
 	}
@@ -365,27 +367,25 @@ func (editor *ItemEditor) resetEditForm() {
 	editor.FormHost = editor.EditDiv
 	editor.EditDiv.Set("innerHTML", "")
 	editor.CurrentRecord = TableData{}
-	editor.ReadOnlyMode = false
 	editor.UiComponents = UI{}
 	editor.updateStateDisplay(ItemStateNone)
 }
 
 func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) any {
-	if editor.ReadOnlyMode {
-		editor.resetEditForm()
-		return nil
-	}
-
 	if len(p) > 0 {
 		event := p[0]
 		event.Call("preventDefault")
 		event.Call("stopPropagation")
 	}
 
-	bookingID, err := strconv.Atoi(strings.TrimSpace(editor.UiComponents.BookingID.Get("value").String()))
-	if err != nil || bookingID < 1 {
-		editor.onCompletionMsg("Booking selection is required")
-		return nil
+	bookingID := editor.CurrentRecord.BookingID
+	if editor.ItemState == ItemStateAdding && editor.ContextBookID == 0 {
+		var err error
+		bookingID, err = strconv.Atoi(strings.TrimSpace(editor.UiComponents.BookingID.Get("value").String()))
+		if err != nil || bookingID < 1 {
+			editor.onCompletionMsg("Booking selection is required")
+			return nil
+		}
 	}
 
 	paymentDate, err := time.Parse(viewHelpers.Layout, editor.UiComponents.PaymentDate.Get("value").String())
@@ -420,7 +420,6 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) any {
 		editor.onCompletionMsg("Invalid item state for submission")
 	}
 
-	editor.resetEditForm()
 	return nil
 }
 
@@ -434,8 +433,17 @@ func (editor *ItemEditor) cancelItemEdit(this js.Value, p []js.Value) any {
 }
 
 func (editor *ItemEditor) UpdateItem(item TableData) {
+	reason, ok := viewHelpers.FinancialChangeReason()
+	if !ok {
+		return
+	}
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item)
+	if err := api.NewFinance(editor.client).SavePayment(item.ID, api.PaymentWrite{BookingID: item.BookingID, PaymentDate: item.PaymentDate, Amount: item.Amount, PaymentMethod: item.PaymentMethod}, reason); err != nil {
+		editor.updateStateDisplay(ItemStateEditing)
+		editor.onCompletionMsg("Payment update failed; record was not saved")
+		return
+	}
+	editor.resetEditForm()
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems()
 	editor.updateStateDisplay(ItemStateNone)
@@ -445,7 +453,12 @@ func (editor *ItemEditor) UpdateItem(item TableData) {
 func (editor *ItemEditor) AddItem(item TableData) {
 	go func() {
 		editor.updateStateDisplay(ItemStateSaving)
-		editor.client.NewRequest(http.MethodPost, ApiURL, nil, &item)
+		if err := api.NewFinance(editor.client).SavePayment(0, api.PaymentWrite{BookingID: item.BookingID, PaymentDate: item.PaymentDate, Amount: item.Amount, PaymentMethod: item.PaymentMethod}); err != nil {
+			editor.updateStateDisplay(ItemStateAdding)
+			editor.onCompletionMsg("Payment creation failed; record was not saved")
+			return
+		}
+		editor.resetEditForm()
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(ItemStateNone)
@@ -454,48 +467,55 @@ func (editor *ItemEditor) AddItem(item TableData) {
 }
 
 func (editor *ItemEditor) FetchItems() {
-	if editor.RecordState == RecordStateReloadRequired {
-		editor.RecordState = RecordStateCurrent
-		editor.parseHashContext()
-		go func() {
-			var records []TableData
-			editor.updateStateDisplay(ItemStateFetching)
-			fetchFailed := false
-			editor.LastFetchError = ""
-			if editor.ContextBookID > 0 {
-				editor.client.NewRequest(http.MethodGet, ApiURL+"/booking/"+strconv.Itoa(editor.ContextBookID), &records, nil,
-					func(err error) {},
-					func(err error) {
-						fetchFailed = true
-						editor.LastFetchError = err.Error()
-						editor.onCompletionMsg("Failed to load payment records: " + err.Error())
-					})
-			} else {
-				editor.client.NewRequest(http.MethodGet, ApiURL, &records, nil,
-					func(err error) {},
-					func(err error) {
-						fetchFailed = true
-						editor.LastFetchError = err.Error()
-						editor.onCompletionMsg("Failed to load payment records: " + err.Error())
-					})
-			}
-			if fetchFailed {
-				editor.Records = nil
-				editor.populateItemList()
-				editor.updateStateDisplay(ItemStateNone)
-				return
-			}
-			editor.Records = records
-			editor.populateItemList()
-			editor.updateStateDisplay(ItemStateNone)
-		}()
+	if editor.ViewState != ViewStateBlock || editor.RecordState != RecordStateReloadRequired {
+		return
 	}
+	previousID := editor.ContextBookID
+	editor.parseHashContext()
+	if previousID != editor.ContextBookID {
+		editor.Page = httpProcessor.Page{}
+		editor.Records = nil
+		editor.ListDiv.Set("innerHTML", "")
+	}
+	editor.RecordState = RecordStateCurrent
+	path := ApiURL
+	if editor.ContextBookID > 0 {
+		path += "/booking/" + strconv.Itoa(editor.ContextBookID)
+	}
+	ticket := editor.listLoad.Start()
+	pending := editor.Page.Snapshot()
+	editor.LastFetchError = ""
+	editor.updateStateDisplay(ItemStateFetching)
+	go func() {
+		var records []TableData
+		err := editor.client.PageRequestContext(ticket.Context, &pending, http.MethodGet, path, &records, nil)
+		if !ticket.Finish(err) {
+			return
+		}
+		if err != nil {
+			editor.LastFetchError = err.Error()
+			editor.onCompletionMsg("Failed to load payment records: " + err.Error())
+		} else {
+			editor.Page = pending
+		}
+		editor.Records = records
+		editor.populateItemList()
+		editor.updateStateDisplay(ItemStateNone)
+	}()
 }
 
 func (editor *ItemEditor) deleteItem(itemID int) {
 	go func() {
+		reason, ok := viewHelpers.FinancialChangeReason()
+		if !ok {
+			return
+		}
 		editor.updateStateDisplay(ItemStateDeleting)
-		editor.client.NewRequest(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil)
+		defer editor.updateStateDisplay(ItemStateNone)
+		if err := api.NewFinance(editor.client).DeletePayment(itemID, reason); err != nil {
+			editor.onCompletionMsg("Payment deletion failed; record was retained")
+			return
+		}
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(ItemStateNone)
@@ -504,17 +524,20 @@ func (editor *ItemEditor) deleteItem(itemID int) {
 }
 
 func (editor *ItemEditor) populateItemList() {
+	defer viewHelpers.ResourceActions(editor.ListDiv, editor.appCore, ApiURL, "")
 	editor.clearActiveRowHighlight()
 	editor.ListDiv.Set("innerHTML", "")
 
 	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add Payment Record", "addNewItemButton")
+
+	viewHelpers.Action(addNewItemButton, "POST")
 	editor.ListDiv.Call("appendChild", addNewItemButton)
 
 	if editor.LastFetchError != "" {
 		errDiv := editor.document.Call("createElement", "div")
 		errDiv.Set("textContent", "Could not load payment records: "+editor.LastFetchError)
 		errDiv.Get("style").Call("setProperty", "margin", "10px 5px")
-		errDiv.Get("style").Call("setProperty", "color", "#b00020")
+		errDiv.Get("style").Call("setProperty", "color", "var(--tm-error-text)")
 		editor.ListDiv.Call("appendChild", errDiv)
 		return
 	}
@@ -537,75 +560,76 @@ func (editor *ItemEditor) populateItemList() {
 
 		itemDiv := editor.document.Call("createElement", "div")
 		itemDiv.Set("id", debugTag+"itemDiv")
-		desc := "Booking " + strconv.Itoa(record.BookingID) +
-			" | Amount " + strconv.FormatFloat(record.Amount, 'f', 2, 64) +
-			" | Date " + record.PaymentDate.Format(viewHelpers.Layout) +
-			" | Method " + record.PaymentMethod
-		itemDiv.Set("innerHTML", desc)
-		itemDiv.Set("style", "cursor: pointer; margin: 5px; padding: 5px; border: 1px solid #ccc;")
+		itemDiv.Set("textContent", "Payment #"+strconv.Itoa(record.ID))
+		viewHelpers.AdminRecordFields(itemDiv,
+			viewHelpers.RecordField{Label: "Booking", Value: strconv.Itoa(record.BookingID)},
+			viewHelpers.RecordField{Label: "Amount", Value: strconv.FormatFloat(record.Amount, 'f', 2, 64)},
+			viewHelpers.RecordField{Label: "Payment date", Value: record.PaymentDate.Format(viewHelpers.Layout)},
+			viewHelpers.RecordField{Label: "Method", Value: record.PaymentMethod},
+		)
+
 		inlineFormHost := editor.document.Call("createElement", "div")
 		inlineFormHost.Set("className", "inline-record-form")
 		inlineFormHost.Get("style").Call("setProperty", "margin-top", "8px")
-		itemDiv.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
-			editor.openRecord(record, true, inlineFormHost)
-			return nil
-		}))
-
-		viewButton := editor.document.Call("createElement", "button")
-		viewButton.Set("innerHTML", "View")
-		viewButton.Set("className", "btn btn-secondary")
-		viewButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
-			args[0].Call("stopPropagation")
-			editor.toggleReadOnlyRecord(record, inlineFormHost, itemDiv)
-			return nil
-		}))
-
 		editButton := editor.document.Call("createElement", "button")
 		editButton.Set("innerHTML", "Edit")
 		editButton.Set("className", "btn btn-secondary")
-		editButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+		viewHelpers.Action(editButton, "PUT")
+		domEvents.Listen(editButton, "click", func(this js.Value, args []js.Value) any {
 			args[0].Call("stopPropagation")
-			editor.openRecord(record, false, inlineFormHost)
+			editor.openRecord(record, inlineFormHost)
 			return nil
-		}))
+		})
 
 		deleteButton := editor.document.Call("createElement", "button")
 		deleteButton.Set("innerHTML", "Delete")
 		deleteButton.Set("className", "btn btn-danger")
-		deleteButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+		viewHelpers.Action(deleteButton, "DELETE")
+		domEvents.Listen(deleteButton, "click", func(this js.Value, args []js.Value) any {
 			args[0].Call("stopPropagation")
 			editor.deleteItem(record.ID)
 			return nil
-		}))
+		})
 
 		openRefundsBtn := editor.document.Call("createElement", "button")
-		openRefundsBtn.Set("innerHTML", "Open Refunds")
+		openRefundsBtn.Set("innerHTML", "View refunds")
 		openRefundsBtn.Set("className", "btn btn-secondary")
-		openRefundsBtn.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+		viewHelpers.ActionFor(openRefundsBtn, "refunds", "GET")
+		domEvents.Listen(openRefundsBtn, "click", func(this js.Value, args []js.Value) any {
 			args[0].Call("stopPropagation")
 			js.Global().Get("location").Set("hash", fmt.Sprintf("#/refunds?paymentId=%d&bookingId=%d", record.ID, record.BookingID))
 			return nil
-		}))
+		})
 
 		addRefundBtn := editor.document.Call("createElement", "button")
-		addRefundBtn.Set("innerHTML", "Add Refund")
+		addRefundBtn.Set("innerHTML", "Add refund")
 		addRefundBtn.Set("className", "btn btn-secondary")
-		addRefundBtn.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+		viewHelpers.ActionFor(addRefundBtn, "refunds", "POST")
+		domEvents.Listen(addRefundBtn, "click", func(this js.Value, args []js.Value) any {
 			args[0].Call("stopPropagation")
 			js.Global().Get("location").Set("hash", fmt.Sprintf("#/refunds?paymentId=%d&bookingId=%d&action=new", record.ID, record.BookingID))
 			return nil
-		}))
+		})
 
-		itemDiv.Call("appendChild", viewButton)
 		itemDiv.Call("appendChild", editButton)
 		itemDiv.Call("appendChild", deleteButton)
 		itemDiv.Call("appendChild", openRefundsBtn)
 		itemDiv.Call("appendChild", addRefundBtn)
 		itemDiv.Call("appendChild", inlineFormHost)
+		viewHelpers.LayoutAdminRecord(itemDiv)
 		editor.ListDiv.Call("appendChild", itemDiv)
 	}
+	viewHelpers.PageControls(editor.
+		ListDiv, &editor.Page, len(
+		editor.Records), func() {
+		editor.
+			RecordState = RecordStateReloadRequired
+		editor.FetchItems()
+	})
+
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState ItemState) {
-	viewHelpers.SetItemStateFromLocal(editor.events, &editor.ItemState, newState, debugTag)
+	viewHelpers.Pending(editor.Div, int(newState) == 1 || int(newState) == 4 || int(newState) == 5)
+	editor.ItemState = newState
 }

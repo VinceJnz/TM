@@ -1,7 +1,9 @@
 package tripView
 
 import (
+	"client1/v2/app/api"
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/bookingView"
@@ -10,9 +12,12 @@ import (
 	"client1/v2/views/tripStatusView"
 	"client1/v2/views/tripTypeView"
 	"client1/v2/views/utils/viewHelpers"
+	"context"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall/js"
 	"time"
 )
@@ -35,28 +40,10 @@ const (
 
 const ApiURL = "/trips"
 
-type TableData struct {
-	ID              int       `json:"id"`
-	OwnerID         int       `json:"owner_id"`
-	Name            string    `json:"trip_name"`
-	Location        string    `json:"location"`
-	DifficultyID    int       `json:"difficulty_level_id"`
-	Difficulty      string    `json:"difficulty_level"`
-	FromDate        time.Time `json:"from_date"`
-	ToDate          time.Time `json:"to_date"`
-	MaxParticipants int       `json:"max_participants"`
-	Participants    int       `json:"participants"`
-	TripStatusID    int       `json:"trip_status_id"`
-	TripStatus      string    `json:"trip_status"`
-	TripTypeID      int       `json:"trip_type_id"`
-	TripType        string    `json:"trip_type"`
-	TripCostGroupID int       `json:"trip_cost_group_id"`
-	TripCostGroup   string    `json:"trip_cost_group"`
-	Created         time.Time `json:"created"`
-	Modified        time.Time `json:"modified"`
-}
+type TableData = api.TripDTO
 
 type UI struct {
+	Description     js.Value
 	Name            js.Value
 	FromDate        js.Value
 	ToDate          js.Value
@@ -87,11 +74,15 @@ type ItemEditor struct {
 	UiComponents  UI
 	Div           js.Value
 	EditDiv       js.Value
+	rowEditor     viewHelpers.RowEditor
 	ListDiv       js.Value
 	ParentID      int
 	ViewState     ViewState
 	RecordState   RecordState
 	Children      children
+	Page          httpProcessor.Page
+	editLoad      httpProcessor.LoadScope
+	questionLoad  httpProcessor.LoadScope
 }
 
 // NewItemEditor creates a new ItemEditor instance
@@ -111,7 +102,7 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 	// Create a div for displaying the editor
 	editor.EditDiv = editor.document.Call("createElement", "div")
 	editor.EditDiv.Set("id", debugTag+"itemEditDiv")
-	editor.Div.Call("appendChild", editor.EditDiv)
+	editor.rowEditor.Mount(editor.Div, editor.EditDiv)
 
 	// Create a div for displaying the list
 	editor.ListDiv = editor.document.Call("createElement", "div")
@@ -140,6 +131,11 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 }
 
 func (editor *ItemEditor) ResetView() {
+	editor.rowEditor.CloseIfInline()
+	editor.editLoad.Cancel()
+	editor.questionLoad.Cancel()
+	viewHelpers.Pending(editor.Div, false)
+	viewHelpers.CancelDialogs(editor.Div)
 	editor.RecordState = RecordStateReloadRequired
 	editor.EditDiv.Set("innerHTML", "")
 	editor.ListDiv.Set("innerHTML", "")
@@ -160,6 +156,10 @@ func (editor *ItemEditor) Toggle() {
 }
 
 func (editor *ItemEditor) Hide() {
+	editor.editLoad.Cancel()
+	editor.questionLoad.Cancel()
+	viewHelpers.Pending(editor.Div, false)
+	viewHelpers.CancelDialogs(editor.Div)
 	editor.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -171,14 +171,58 @@ func (editor *ItemEditor) Display() {
 
 // NewItemData initializes a new item for adding
 func (editor *ItemEditor) NewItemData(this js.Value, p []js.Value) any {
-	editor.updateStateDisplay(viewHelpers.ItemStateAdding)
-	editor.CurrentRecord = TableData{}
-
-	editor.CurrentRecord.FromDate = time.Now().Truncate(24 * time.Hour)
-	editor.CurrentRecord.ToDate = time.Now().Truncate(24 * time.Hour)
-
-	editor.populateEditForm()
+	if editor.ItemState == viewHelpers.ItemStateSaving || !editor.rowEditor.Open(js.Undefined(), this) {
+		return nil
+	}
+	editor.questionLoad.Cancel()
+	date := time.Now().Truncate(24 * time.Hour)
+	editor.openEdit(TableData{
+		FromDate:     date,
+		ToDate:       date,
+		TripStatusID: viewHelpers.NoRecordSelection,
+		TripTypeID:   viewHelpers.NoRecordSelection,
+	}, viewHelpers.ItemStateAdding)
 	return nil
+}
+
+func (editor *ItemEditor) openEdit(record TableData, state viewHelpers.ItemState) {
+	editor.questionLoad.Cancel()
+	ticket := editor.editLoad.Start()
+	editor.EditDiv.Set("textContent", "Loading trip fields…")
+	viewHelpers.Pending(editor.Div, true)
+	go func() {
+		lookups, err := editor.loadEditLookups(ticket.Context)
+		if !ticket.Finish(err) {
+			return
+		}
+		viewHelpers.Pending(editor.Div, false)
+		if err != nil {
+			editor.EditDiv.Set("textContent", "")
+			editor.EditDiv.Get("style").Set("display", "block")
+			viewHelpers.RenderRetry(editor.EditDiv, func() { editor.openEdit(record, state) })
+			return
+		}
+		editor.Children.Difficulty.Records = lookups.Difficulties
+		editor.Children.TripStatus.Records = lookups.Statuses
+		editor.Children.TripType.Records = lookups.Types
+		editor.Children.TripCostGroup.Records = lookups.CostGroups
+		editor.CurrentRecord = record
+		editor.updateStateDisplay(state)
+		editor.populateEditForm()
+	}()
+}
+
+type editLookups struct {
+	Difficulties []tripDifficultyView.TableData `json:"difficulties"`
+	Statuses     []tripStatusView.TableData     `json:"statuses"`
+	Types        []tripTypeView.TableData       `json:"types"`
+	CostGroups   []tripCostGroupView.TableData  `json:"cost_groups"`
+}
+
+func (editor *ItemEditor) loadEditLookups(ctx context.Context) (editLookups, error) {
+	var lookups editLookups
+	err := editor.client.RequestContext(ctx, http.MethodGet, ApiURL+"/edit-lookups", &lookups, nil)
+	return lookups, err
 }
 
 // NewDropdown creates a dropdown list for selecting a value from a list of items
@@ -195,10 +239,21 @@ func (editor *ItemEditor) NewDropdown(value int, labelText, htmlID string) (obje
 	StateDropDown := editor.document.Call("createElement", "select")
 	StateDropDown.Set("id", htmlID)
 
-	for index, item := range editor.Records {
+	indices := make([]int, len(editor.Records))
+	for index := range indices {
+		indices[index] = index
+	}
+	slices.SortStableFunc(indices, func(a, b int) int {
+		left, right := editor.Records[a], editor.Records[b]
+		if order := strings.Compare(strings.ToLower(left.Name), strings.ToLower(right.Name)); order != 0 {
+			return order
+		}
+		return left.FromDate.Compare(right.FromDate)
+	})
+	for _, index := range indices {
+		item := editor.Records[index]
 		optionElement := editor.document.Call("createElement", "option")
-		//optionElement.Set("value", item.ID)
-		optionElement.Set("value", index) // The index is used as it allows the current record to be updated when the dropdown is changed. This allows the app to use the current record to update UI values.
+		optionElement.Set("value", index) // The selection still indexes the original record slice.
 		optionElement.Set("text", item.Name+" (From:"+item.FromDate.Format(viewHelpers.Layout)+" - To:"+item.ToDate.Format(viewHelpers.Layout)+")")
 		if value == item.ID {
 			optionElement.Set("selected", true)
@@ -210,15 +265,16 @@ func (editor *ItemEditor) NewDropdown(value int, labelText, htmlID string) (obje
 	// Create an span element of error messages
 	span := viewHelpers.Span(editor.document, htmlID+"-error")
 	fieldset.Call("appendChild", span)
+	domEvents.
 
-	// Add event listener to update CurrentRecord based on selected option
-	StateDropDown.Call("addEventListener", "change", js.FuncOf(func(this js.Value, p []js.Value) any {
-		selectedIndex, _ := strconv.Atoi(StateDropDown.Get("value").String())
-		if selectedIndex >= 0 && selectedIndex < len(editor.Records) {
-			editor.CurrentRecord = editor.Records[selectedIndex] // Update the current record with the selected item. This allows the app to use the current record to update UI values.
-		}
-		return nil
-	}))
+		// Add event listener to update CurrentRecord based on selected option
+		Listen(StateDropDown, "change", func(this js.Value, p []js.Value) any {
+			selectedIndex, _ := strconv.Atoi(StateDropDown.Get("value").String())
+			if selectedIndex >= 0 && selectedIndex < len(editor.Records) {
+				editor.CurrentRecord = editor.Records[selectedIndex] // Update the current record with the selected item. This allows the app to use the current record to update UI values.
+			}
+			return nil
+		})
 
 	return fieldset, StateDropDown
 }
@@ -238,15 +294,26 @@ func (editor *ItemEditor) populateEditForm() {
 	uiObjs.Name, editor.UiComponents.Name = viewHelpers.StringEdit(editor.CurrentRecord.Name, editor.document, "Name", "text", "itemName")
 	editor.UiComponents.Name.Call("setAttribute", "required", "true")
 
+	uiObjs.Description = editor.document.Call("createElement", "fieldset")
+	uiObjs.Description.Set("className", "input-group")
+	uiObjs.Description.Call("appendChild", viewHelpers.Label(editor.document, "Description", "tripDescription"))
+	editor.UiComponents.Description = editor.document.Call("createElement", "textarea")
+	editor.UiComponents.Description.Set("id", "tripDescription")
+	editor.UiComponents.Description.Set("rows", 4)
+	editor.UiComponents.Description.Set("value", editor.CurrentRecord.Description)
+	uiObjs.Description.Call("appendChild", editor.UiComponents.Description)
+
 	uiObjs.FromDate, editor.UiComponents.FromDate = viewHelpers.StringEdit(editor.CurrentRecord.FromDate.Format(viewHelpers.Layout), editor.document, "From", "date", "itemFromDate")
-	//editor.UiComponents.FromDate.Set("min", time.Now().Format(viewHelpers.Layout))
-	//editor.UiComponents.FromDate.Call("addEventListener", "change", js.FuncOf(editor.ValidateFromDate))
-	editor.UiComponents.FromDate.Call("addEventListener", "change", js.FuncOf(editor.ValidateFromDate))
+	domEvents.
+		//editor.UiComponents.FromDate.Set("min", time.Now().Format(viewHelpers.Layout))
+		//editor.UiComponents.FromDate.Call("addEventListener", "change", js.FuncOf(editor.ValidateFromDate))
+		Listen(editor.UiComponents.FromDate, "change", editor.ValidateFromDate)
 	editor.UiComponents.FromDate.Call("setAttribute", "required", "true")
 
 	uiObjs.ToDate, editor.UiComponents.ToDate = viewHelpers.StringEdit(editor.CurrentRecord.ToDate.Format(viewHelpers.Layout), editor.document, "To", "date", "itemToDate")
-	//editor.UiComponents.ToDate.Set("min", time.Now().Format(viewHelpers.Layout))
-	editor.UiComponents.ToDate.Call("addEventListener", "change", js.FuncOf(editor.ValidateToDate))
+	domEvents.
+		//editor.UiComponents.ToDate.Set("min", time.Now().Format(viewHelpers.Layout))
+		Listen(editor.UiComponents.ToDate, "change", editor.ValidateToDate)
 	editor.UiComponents.ToDate.Call("setAttribute", "required", "true")
 
 	uiObjs.Location, editor.UiComponents.Location = viewHelpers.StringEdit(editor.CurrentRecord.Location, editor.document, "Location", "text", "itemLocation")
@@ -269,6 +336,7 @@ func (editor *ItemEditor) populateEditForm() {
 	//editor.UiComponents.TripStatusID.Call("setAttribute", "required", "true")
 
 	form.Call("appendChild", uiObjs.Name)
+	form.Call("appendChild", uiObjs.Description)
 	form.Call("appendChild", uiObjs.FromDate)
 	form.Call("appendChild", uiObjs.ToDate)
 	form.Call("appendChild", uiObjs.Location)
@@ -290,6 +358,7 @@ func (editor *ItemEditor) populateEditForm() {
 
 	// Append form to editor div
 	editor.EditDiv.Call("appendChild", form)
+	editor.rowEditor.Focus()
 
 	// Make sure the form is visible
 	editor.EditDiv.Get("style").Set("display", "block")
@@ -297,7 +366,7 @@ func (editor *ItemEditor) populateEditForm() {
 
 func (editor *ItemEditor) resetEditForm() {
 	// Clear existing content
-	editor.EditDiv.Set("innerHTML", "")
+	editor.rowEditor.Close(true)
 
 	// Reset CurrentItem
 	editor.CurrentRecord = TableData{}
@@ -335,6 +404,7 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) any {
 	var err error
 
 	editor.CurrentRecord.Name = editor.UiComponents.Name.Get("value").String()
+	editor.CurrentRecord.Description = editor.UiComponents.Description.Get("value").String()
 	editor.CurrentRecord.FromDate, err = time.Parse(viewHelpers.Layout, editor.UiComponents.FromDate.Get("value").String())
 	if err != nil {
 		log.Println("Error parsing from_date:", err)
@@ -382,7 +452,6 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) any {
 		editor.onCompletionMsg("Invalid item state for submission")
 	}
 
-	editor.resetEditForm()
 	return nil
 }
 
@@ -396,7 +465,14 @@ func (editor *ItemEditor) cancelItemEdit(this js.Value, p []js.Value) any {
 func (editor *ItemEditor) UpdateItem(item TableData) {
 	go func() {
 		editor.updateStateDisplay(viewHelpers.ItemStateSaving)
-		editor.client.NewRequest(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item)
+		if err := editor.client.Request(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, api.TripPayload(item)); err != nil {
+			editor.updateStateDisplay(viewHelpers.ItemStateEditing)
+			editor.onCompletionMsg("Change failed; please retry. " + err.Error())
+			viewHelpers.ConflictReload(editor.EditDiv, err, func() { editor.resetEditForm(); editor.RecordState = RecordStateReloadRequired; editor.FetchItems() })
+			return
+		}
+		editor.resetEditForm()
+
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems() // Refresh the item list
 		editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -408,7 +484,13 @@ func (editor *ItemEditor) UpdateItem(item TableData) {
 func (editor *ItemEditor) AddItem(item TableData) {
 	go func() {
 		editor.updateStateDisplay(viewHelpers.ItemStateSaving)
-		editor.client.NewRequest(http.MethodPost, ApiURL, nil, &item)
+		if err := editor.client.Request(http.MethodPost, ApiURL, nil, api.TripPayload(item)); err != nil {
+			editor.updateStateDisplay(viewHelpers.ItemStateAdding)
+			editor.onCompletionMsg("Change failed; please retry.")
+			return
+		}
+		editor.resetEditForm()
+
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -427,14 +509,17 @@ func (editor *ItemEditor) FetchItems() {
 	if editor.RecordState == RecordStateReloadRequired {
 		editor.updateStateDisplay(viewHelpers.ItemStateFetching)
 		editor.RecordState = RecordStateCurrent
-		// Fetch child data
-		editor.Children.Difficulty.FetchItems()
-		editor.Children.TripStatus.FetchItems()
-		editor.Children.TripType.FetchItems()
-		editor.Children.TripCostGroup.FetchItems()
 
 		go func() {
-			editor.client.NewRequest(http.MethodGet, ApiURL, &records, nil, success)
+			if err := editor.client.PageRequest(&editor.Page,
+
+				http.MethodGet, ApiURL, &records, nil, success); err != nil {
+				editor.RecordState = RecordStateReloadRequired
+				editor.updateStateDisplay(viewHelpers.ItemStateNone)
+				viewHelpers.RenderRetry(editor.ListDiv, editor.FetchItems)
+				return
+			}
+
 		}()
 	}
 }
@@ -442,7 +527,12 @@ func (editor *ItemEditor) FetchItems() {
 func (editor *ItemEditor) deleteItem(itemID int) {
 	go func() {
 		editor.updateStateDisplay(viewHelpers.ItemStateDeleting)
-		editor.client.NewRequest(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil)
+		if err := editor.client.Request(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil); err != nil {
+			editor.updateStateDisplay(viewHelpers.ItemStateNone)
+			editor.onCompletionMsg("Change failed; please retry.")
+			return
+		}
+
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -467,6 +557,11 @@ func (editor *ItemEditor) canManageTrip(record TableData) bool {
 }
 
 func (editor *ItemEditor) populateItemList() {
+	if editor.rowEditor.CloseIfInline() {
+		editor.editLoad.Cancel()
+		editor.questionLoad.Cancel()
+		viewHelpers.Pending(editor.Div, false)
+	}
 	editor.ListDiv.Set("innerHTML", "") // Clear existing content
 
 	if !editor.canCreateTrips() {
@@ -478,8 +573,9 @@ func (editor *ItemEditor) populateItemList() {
 	}
 
 	if editor.canCreateTrips() {
-		// Add New Item button
-		addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add New Item", "addNewItemButton")
+		// Create action
+		addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add trip", "addNewItemButton")
+		viewHelpers.Action(addNewItemButton, "POST")
 		editor.ListDiv.Call("appendChild", addNewItemButton)
 	}
 
@@ -488,54 +584,69 @@ func (editor *ItemEditor) populateItemList() {
 
 		itemDiv := editor.document.Call("createElement", "div")
 		itemDiv.Set("id", debugTag+"itemDiv")
-		itemDiv.Set("innerHTML", record.Name+" (Status:"+record.TripStatus+", From:"+record.FromDate.Format(viewHelpers.Layout)+" - To:"+record.ToDate.Format(viewHelpers.Layout)+", Participants:"+strconv.Itoa(record.Participants)+")")
-		itemDiv.Set("style", "cursor: pointer; margin: 5px; padding: 5px; border: 1px solid #ccc;")
+		itemDiv.Set("textContent", record.Name+" (Status:"+record.TripStatus+", From:"+record.FromDate.Format(viewHelpers.Layout)+" - To:"+record.ToDate.Format(viewHelpers.Layout)+", Participants:"+strconv.Itoa(record.Participants)+")")
 
 		if editor.canManageTrip(record) {
 			// Create an edit button
 			editButton := editor.document.Call("createElement", "button")
 			editButton.Set("innerHTML", "Edit")
 			editButton.Set("className", "btn btn-secondary")
-			editButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
-				editor.CurrentRecord = record
-				editor.updateStateDisplay(viewHelpers.ItemStateEditing)
-				editor.populateEditForm()
+			viewHelpers.Action(editButton, "PUT")
+			domEvents.Listen(editButton, "click", func(this js.Value, args []js.Value) any {
+				if editor.ItemState != viewHelpers.ItemStateSaving && editor.rowEditor.Open(itemDiv, editButton) {
+					editor.openEdit(record, viewHelpers.ItemStateEditing)
+				}
 				return nil
-			}))
+			})
 			itemDiv.Call("appendChild", editButton)
+			questions := viewHelpers.Button(func(trigger js.Value, _ []js.Value) any {
+				if editor.ItemState != viewHelpers.ItemStateSaving && editor.rowEditor.Open(itemDiv, trigger) {
+					editor.openQuestionnaire(record)
+				}
+				return nil
+			}, editor.document, "Questionnaire", "trip-questions-"+strconv.Itoa(record.ID))
+			viewHelpers.Action(questions, "PUT")
+			viewHelpers.StyleButtonSecondary(questions)
+			itemDiv.Call("appendChild", questions)
 
 			// Create a delete button
 			deleteButton := editor.document.Call("createElement", "button")
 			deleteButton.Set("innerHTML", "Delete")
 			deleteButton.Set("className", "btn btn-danger")
-			deleteButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+			viewHelpers.Action(deleteButton, "DELETE")
+			domEvents.Listen(deleteButton, "click", func(this js.Value, args []js.Value) any {
 				editor.deleteItem(record.ID)
 				return nil
-			}))
+			})
 			itemDiv.Call("appendChild", deleteButton)
 		}
 
 		// Create and add child views and buttons to Item
-		booking := bookingView.New(editor.document, editor.events, editor.appCore, bookingView.ParentData{ID: record.ID, FromDate: record.FromDate, ToDate: record.ToDate})
+		booking := bookingView.New(editor.document, editor.events, editor.appCore, bookingView.ParentData{ID: record.ID, Name: record.Name, FromDate: record.FromDate, ToDate: record.ToDate})
 
-		// Create a toggle child list button
-		bookingButton := editor.document.Call("createElement", "button")
-		bookingButton.Set("innerHTML", "Bookings")
-		bookingButton.Set("className", "btn btn-secondary")
-		bookingButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
-			booking.FetchItems()
-			booking.Toggle()
-			return nil
-		}))
-
-		// Append child buttons to item
-		itemDiv.Call("appendChild", bookingButton)
-		itemDiv.Call("appendChild", booking.Div)
-
+		panel := editor.document.Call("createElement", "div")
+		if record.Description != "" {
+			viewHelpers.AdminRecordFields(panel, viewHelpers.RecordField{Label: "Description", Value: record.Description})
+		}
+		panel.Call("appendChild", booking.Div)
+		viewHelpers.LayoutDisclosureRecord(itemDiv, panel, debugTag+"details-"+strconv.Itoa(record.ID), func(open bool) {
+			if open {
+				booking.Display()
+				booking.FetchItems()
+			} else {
+				booking.Hide()
+			}
+		})
 		editor.ListDiv.Call("appendChild", itemDiv)
 	}
+	viewHelpers.PageControls(editor.ListDiv, &editor.Page,
+		len(editor.Records), func() {
+			editor.RecordState = RecordStateReloadRequired
+			editor.FetchItems()
+		})
+
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState viewHelpers.ItemState) {
-	viewHelpers.SetItemState(editor.events, &editor.ItemState, newState, debugTag)
+	editor.ItemState = newState
 }

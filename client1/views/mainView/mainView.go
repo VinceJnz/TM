@@ -2,25 +2,26 @@ package mainView
 
 import (
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/accessLevelView"
 	"client1/v2/views/accessScopeView"
 	"client1/v2/views/account/basicAuthLoginView"
 	"client1/v2/views/account/logoutView"
+	"client1/v2/views/appearanceView"
 	"client1/v2/views/bookingStatusView"
 	"client1/v2/views/bookingVoucherView"
 	"client1/v2/views/contentView"
 	"client1/v2/views/gmailCertView"
-	"client1/v2/views/groupBookingView"
 	"client1/v2/views/myBookingsView"
 	"client1/v2/views/myProfileView"
 	"client1/v2/views/paymentsView"
+	"client1/v2/views/questionnaireView"
 	"client1/v2/views/refundsView"
 	"client1/v2/views/resourceView"
 	"client1/v2/views/seasonView"
 	"client1/v2/views/securityGroupView"
-	"client1/v2/views/securityUserGroupView"
 	"client1/v2/views/tripCostGroupView"
 	"client1/v2/views/tripDifficultyView"
 	"client1/v2/views/tripParticipantStatusReport"
@@ -74,15 +75,16 @@ type sectionElement struct {
 }
 
 type viewElements struct {
-	sidemenu     js.Value
-	topmenu      js.Value
-	navbar       js.Value
-	appBrand     js.Value
-	mainContent  js.Value
-	statusOutput js.Value
-	pageTitle    js.Value
-	userDisplay  js.Value
-	myProfileBtn js.Value
+	sidemenu        js.Value
+	topmenu         js.Value
+	navbar          js.Value
+	appBrand        js.Value
+	mainContent     js.Value
+	statusAnnouncer js.Value
+	pageTitle       js.Value
+	closeAdmin      js.Value
+	userDisplay     js.Value
+	myProfileBtn    js.Value
 }
 
 type children struct {
@@ -104,11 +106,10 @@ func (v *View) buildRootMenuItems() []menuItemSpec {
 
 func (v *View) buildAdminMenuItems() []menuItemSpec {
 	return []menuItemSpec{
-		{title: "Booking Status", apiURL: bookingStatusView.ApiURL, element: bookingStatusView.New(v.document, v.events, v.appCore)},
 		{title: "Booking Vouchers", apiURL: bookingVoucherView.ApiURL, element: bookingVoucherView.New(v.document, v.events, v.appCore)},
 		{title: "Payments", apiURL: paymentsView.ApiURL, element: paymentsView.New(v.document, v.events, v.appCore)},
+		{title: "Questionnaires", apiURL: questionnaireView.ApiURL, element: questionnaireView.New(v.document, v.appCore)},
 		{title: "Refunds", apiURL: refundsView.ApiURL, element: refundsView.New(v.document, v.events, v.appCore)},
-		{title: "Group Booking", apiURL: groupBookingView.ApiURL, element: groupBookingView.New(v.document, v.events, v.appCore)},
 		{title: "Trips", apiURL: tripView.ApiURL, element: tripView.New(v.document, v.events, v.appCore)},
 		{title: "User", apiURL: userView.ApiURL, element: userView.New(v.document, v.events, v.appCore)},
 	}
@@ -117,8 +118,10 @@ func (v *View) buildAdminMenuItems() []menuItemSpec {
 func (v *View) buildSysadminMenuItems() []menuItemSpec {
 	return []menuItemSpec{
 		{title: "Access Level", apiURL: accessLevelView.ApiURL, element: accessLevelView.New(v.document, v.events, v.appCore)},
+		{title: "Appearance", apiURL: appearanceView.ApiURL, element: appearanceView.New(v.document, v.appCore)},
 		{title: "Access Scope", apiURL: accessScopeView.ApiURL, element: accessScopeView.New(v.document, v.events, v.appCore)},
-		{title: "Gmail Certificate", apiURL: gmailCertView.ApiURL, element: gmailCertView.New(v.document, v.events, v.appCore)},
+		{title: "Booking Status", apiURL: bookingStatusView.ApiURL, element: bookingStatusView.New(v.document, v.events, v.appCore)},
+		{title: "Gateway Credentials", apiURL: gmailCertView.ApiURL, element: gmailCertView.New(v.document, v.events, v.appCore)},
 		{title: "Resource", apiURL: resourceView.ApiURL, element: resourceView.New(v.document, v.events, v.appCore)},
 		{title: "Season", apiURL: seasonView.ApiURL, element: seasonView.New(v.document, v.events, v.appCore)},
 		{title: "Security Group", apiURL: securityGroupView.ApiURL, element: securityGroupView.New(v.document, v.events, v.appCore)},
@@ -127,7 +130,6 @@ func (v *View) buildSysadminMenuItems() []menuItemSpec {
 		{title: "Trip Status", apiURL: tripStatusView.ApiURL, element: tripStatusView.New(v.document, v.events, v.appCore)},
 		{title: "Trip Type", apiURL: tripTypeView.ApiURL, element: tripTypeView.New(v.document, v.events, v.appCore)},
 		{title: "User Age Group", apiURL: userAgeGroupView.ApiURL, element: userAgeGroupView.New(v.document, v.events, v.appCore)},
-		{title: "User Group", apiURL: securityUserGroupView.ApiURL, element: securityUserGroupView.New(v.document, v.events, v.appCore)},
 		{title: "User Member Status", apiURL: userMemberStatusView.ApiURL, element: userMemberStatusView.New(v.document, v.events, v.appCore)},
 	}
 }
@@ -146,8 +148,9 @@ type View struct {
 
 	events              *eventProcessor.EventProcessor
 	CurrentRecord       TableData
-	ItemState           viewHelpers.ItemStateView //viewHelpers.ItemState
 	activeMenuTitle     string
+	adminReturnHash     string
+	activeHash          string
 	profileReturnTitle  string
 	childElements       map[string]editorElement
 	menuButtons         map[string]buttonElement
@@ -179,7 +182,6 @@ func New(appCore *appCore.AppCore) *View {
 	}
 
 	v.events = eventProcessor.New()
-	v.events.AddEventHandler(eventProcessor.EventTypeUpdateStatus, v.updateStatus)
 	v.events.AddEventHandler(eventProcessor.EventTypeDisplayMessage, v.displayMessage)
 	v.events.AddEventHandler(eventProcessor.EventTypeResetMenu, v.resetMenuEvent)
 	v.events.AddEventHandler(eventProcessor.EventTypeUpdateMenu, v.updateMenu)
@@ -212,24 +214,46 @@ func (v *View) Setup() {
 	v.elements.mainContent.Set("id", "mainContent")
 	v.elements.mainContent.Set("className", "main")
 	newBody.Call("appendChild", v.elements.mainContent)
+	v.elements.closeAdmin = viewHelpers.Button(func(js.Value, []js.Value) any {
+		go v.closeAdminPage()
+		return nil
+	}, v.document, "Close page", "closeAdminPage")
+	v.elements.closeAdmin.Set("className", "btn btn-secondary tm-admin-close")
+	v.elements.closeAdmin.Set("hidden", true)
+	v.elements.mainContent.Call("appendChild", v.elements.closeAdmin)
 
 	// Add the menu icon to the navbar
-	menuIcon := v.document.Call("createElement", "div")
+	menuIcon := v.document.Call("createElement", "button")
+	menuIcon.Set("type", "button")
+	menuIcon.Set("className", "tm-menu-toggle")
+	menuIcon.Call("setAttribute", "aria-label", "Open menu")
+	menuIcon.Call("setAttribute", "aria-controls", "sideMenu")
+	menuIcon.Call("setAttribute", "aria-expanded", "false")
 	menuIcon.Set("id", "menuIcon")
 	menuIcon.Set("title", "Open menu")
 	menuIcon.Set("innerHTML", "&#9776;")
-	menuIcon.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+	domEvents.Listen(menuIcon, "click", func(this js.Value, args []js.Value) any {
 		v.toggleSideMenu()
 		return nil
-	}))
+	})
 	v.elements.navbar.Call("appendChild", menuIcon)
 
 	appTitle := "Trip Manager"
+	brand := js.Global().Get("TM_BRAND")
+	if !brand.IsUndefined() && !brand.IsNull() {
+		appTitle = brand.Get("name").String()
+	}
 	brandClick := func() {
 		element := v.childElements["Home"]
 		v.navigateTo("Home", true, element, true)
 	}
 	v.elements.appBrand = viewHelpers.HRef(brandClick, v.document, appTitle, "appBrand")
+	if !brand.IsUndefined() && !brand.IsNull() && brand.Get("logo").Bool() {
+		image := v.document.Call("createElement", "img")
+		image.Set("alt", "")
+		image.Set("src", "/site-logo?v="+js.Global().Get("String").Invoke(brand.Get("version")).String())
+		v.elements.appBrand.Call("prepend", image)
+	}
 	v.elements.appBrand.Set("className", "menu-item")
 	v.elements.appBrand.Set("title", "Go to Home")
 	v.elements.navbar.Call("appendChild", v.elements.appBrand)
@@ -237,6 +261,7 @@ func (v *View) Setup() {
 	// Add the pageTitle to the navbar
 	v.elements.pageTitle = v.document.Call("createElement", "div")
 	v.elements.pageTitle.Set("id", "pageTitle")
+	v.elements.pageTitle.Set("tabIndex", -1)
 	v.elements.navbar.Call("appendChild", v.elements.pageTitle)
 
 	// Add the topmenu to the navbar
@@ -250,7 +275,7 @@ func (v *View) Setup() {
 	v.elements.userDisplay.Set("id", "userDisplay")
 	v.elements.topmenu.Set("className", "right-align")
 	v.elements.navbar.Call("appendChild", v.elements.userDisplay)
-	v.document.Call("addEventListener", "keydown", js.FuncOf(func(this js.Value, args []js.Value) any {
+	domEvents.Listen(v.document, "keydown", func(this js.Value, args []js.Value) any {
 		if len(args) == 0 {
 			return nil
 		}
@@ -258,7 +283,7 @@ func (v *View) Setup() {
 			v.closeSideMenu()
 		}
 		return nil
-	}))
+	})
 
 	loginTopView := basicAuthLoginView.New(v.document, v.events, v.appCore)
 
@@ -267,7 +292,10 @@ func (v *View) Setup() {
 	v.AddViewItem("Login", "", true, loginTopView, false, v.elements.topmenu, menuSectionRoot)
 
 	// Add all the menu options to the sidemenu
-	v.AddViewItem("&times;", "", false, nil, true, v.elements.sidemenu, menuSectionRoot)
+	closeMenu := viewHelpers.HRef(v.closeSideMenu, v.document, "\u00d7", "sideMenuClose")
+	closeMenu.Set("className", "menu-item")
+	closeMenu.Call("setAttribute", "aria-label", "Close menu")
+	v.elements.sidemenu.Call("appendChild", closeMenu)
 	v.AddViewItem("Login / Register", "", true, basicAuthLoginView.New(v.document, v.events, v.appCore), true, v.elements.sidemenu, menuSectionRoot)
 	homeContent := contentView.New(v.document, v.appCore, "home", "Home")
 	aboutContent := contentView.New(v.document, v.appCore, "about", "About")
@@ -319,12 +347,12 @@ func (v *View) Setup() {
 
 	log.Printf("%v %v", debugTag+"Setup()", "Menu items added")
 
-	// append statusOutput to the mainContent
-	v.elements.statusOutput = v.document.Call("createElement", "div")
-	v.elements.statusOutput.Set("id", "statusOutput")
-	v.elements.statusOutput.Set("className", "statusOutput")
-	v.elements.mainContent.Call("appendChild", v.elements.statusOutput)
-	v.ItemState = viewHelpers.NewItemStateView(v.document, v.elements.statusOutput)
+	v.elements.statusAnnouncer = v.document.Call("createElement", "div")
+	v.elements.statusAnnouncer.Set("id", "statusAnnouncer")
+	v.elements.statusAnnouncer.Set("className", "tm-visually-hidden")
+	v.elements.statusAnnouncer.Call("setAttribute", "role", "status")
+	v.elements.statusAnnouncer.Call("setAttribute", "aria-atomic", "true")
+	v.elements.mainContent.Call("appendChild", v.elements.statusAnnouncer)
 
 	// Replace the existing body with the new body
 	v.document.Get("documentElement").Call("replaceChild", newBody, v.document.Get("body"))
@@ -338,6 +366,9 @@ func (v *View) Setup() {
 func (v *View) Destroy() {
 	if v == nil {
 		return
+	}
+	if gateways := v.childElements["Gateway Credentials"]; gateways != nil {
+		gateways.Hide()
 	}
 	window := js.Global().Get("window")
 	if v.hashChangeSet {
@@ -400,6 +431,19 @@ func (v *View) AddViewItem(title, ApiURL string, menuAction bool, element editor
 	v.menuButtons[buttonName] = buttonElement{button: fetchBtn, defaultDisplay: defaultDisplay, section: section}
 	menu.Call("appendChild", fetchBtn) // Append the button to the side menu
 	if element != nil {
+		if section == menuSectionAdmin || section == menuSectionSysadmin {
+			root := element.GetDiv()
+			root.Get("classList").Call("add", "tm-admin")
+			for _, event := range []string{"input", "change"} {
+				domEvents.Listen(root, event, func(_ js.Value, args []js.Value) any {
+					form := args[0].Get("target").Call("closest", "form")
+					if form.Truthy() {
+						form.Call("setAttribute", "data-admin-dirty", "")
+					}
+					return nil
+				})
+			}
+		}
 		v.elements.mainContent.Call("appendChild", element.GetDiv()) // Append the new element div to the main content
 	}
 }
@@ -594,13 +638,52 @@ func (v *View) hideAllChildViews() {
 	}
 }
 
+func (v *View) closeAdminPage() {
+	activeTitle := v.activeMenuTitle
+	root := v.childElements[activeTitle].GetDiv()
+	forms := root.Call("querySelectorAll", "form[data-admin-dirty]")
+	for i := 0; i < forms.Length(); i++ {
+		if forms.Index(i).Call("getClientRects").Length() > 0 {
+			if !viewHelpers.Confirm(root, "Discard unsaved changes and close this page?") || v.activeMenuTitle != activeTitle {
+				return
+			}
+			break
+		}
+	}
+
+	target := v.adminReturnHash
+	title := v.titleByRoute[normalizeHashRoute(target)]
+	button, exists := v.menuTitles[title]
+	if target == "" || title == "" || !v.canFetchViewData(title) || (exists && button.Get("style").Get("display").String() == "none") {
+		target = "#/"
+	}
+	v.adminReturnHash = ""
+	js.Global().Get("history").Call("replaceState", js.Null(), "", target)
+	v.applyRouteFromLocation()
+	v.adminReturnHash = ""
+	v.elements.pageTitle.Call("focus")
+}
+
 func (v *View) navigateTo(PageTitle string, menuAction bool, element editorElement, updateRoute bool) {
 	v.closeSideMenu() // onclick, close the side menu
 	if menuAction {   // Some menu items do nothing else
+		section := v.menuSectionsByTitle[PageTitle]
+		administration := section == menuSectionAdmin || section == menuSectionSysadmin
+		location := js.Global().Get("location")
+		if administration && v.activeMenuTitle != PageTitle {
+			v.adminReturnHash = v.activeHash
+			if updateRoute {
+				v.adminReturnHash = location.Get("hash").String()
+			}
+		}
+		v.elements.closeAdmin.Set("hidden", !administration)
+		if current := v.childElements[v.activeMenuTitle]; current != nil {
+			viewHelpers.CancelDialogs(current.GetDiv())
+		}
 		// Defensive hide to avoid stale views being visible after auth/menu transitions.
 		v.hideAllChildViews()
-		v.activeMenuTitle = PageTitle                    // Set new menu choice
-		v.elements.pageTitle.Set("innerHTML", PageTitle) // set the title for the element when it is displayed
+		v.activeMenuTitle = PageTitle                      // Set new menu choice
+		v.elements.pageTitle.Set("textContent", PageTitle) // set the title for the element when it is displayed
 		v.setActiveMenuTitle(PageTitle)
 		if element != nil { // Some menu choices do not display an element
 			element.Display() // Display new editor
@@ -613,6 +696,7 @@ func (v *View) navigateTo(PageTitle string, menuAction bool, element editorEleme
 		if updateRoute {
 			v.updateRoute(PageTitle)
 		}
+		v.activeHash = location.Get("hash").String()
 	}
 }
 
@@ -632,11 +716,13 @@ func (v *View) toggleSideMenu() {
 }
 
 func (v *View) closeSideMenu() {
+	v.document.Call("getElementById", "menuIcon").Call("setAttribute", "aria-expanded", "false")
 	v.elements.sidemenu.Get("style").Set("width", "0")
 	v.elements.mainContent.Get("style").Set("marginLeft", "0")
 }
 
 func (v *View) openSideMenu() {
+	v.document.Call("getElementById", "menuIcon").Call("setAttribute", "aria-expanded", "true")
 	v.elements.sidemenu.Get("style").Set("width", "250px")
 	v.elements.mainContent.Get("style").Set("marginLeft", "250px")
 }

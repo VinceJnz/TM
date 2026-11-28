@@ -2,8 +2,9 @@ package handlerOAuth
 
 import (
 	handlerHelpers "api-server/v2/localHandlers/helpers"
-	"context"
+	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -18,39 +19,36 @@ import (
 	//oauthgw "your/module/path/app/gateways/oAuthGateway"
 
 	"api-server/v2/app/appCore"
-	"api-server/v2/modelMethods/dbAuthTemplate"
+	oauthGateway "api-server/v2/app/gateways/oAuthGateway/oAuthGateway"
+	authService "api-server/v2/app/services/authentication"
+	authStore "api-server/v2/modelMethods/authentication"
+
 	"api-server/v2/models"
 )
 
 const debugTag = "handlerOAuth."
 
 type Handler struct {
-	appConf *appCore.Config
-}
-
-type oauthPendingRegistration struct {
-	Email      string `json:"email"`
-	Name       string `json:"name"`
-	Provider   string `json:"provider"`
-	ProviderID string `json:"provider_id"`
+	appConf     *appCore.Config
+	userInfoURL string
 }
 
 func New(appConf *appCore.Config) *Handler {
-	return &Handler{appConf: appConf}
+	return &Handler{appConf: appConf, userInfoURL: "https://www.googleapis.com/oauth2/v3/userinfo"}
 }
 
 // RegisterRoutes registers handler routes on the provided router.
 func (h *Handler) RegisterRoutes(r *mux.Router, baseURL string) {
-	r.HandleFunc(baseURL+"/login", h.loginHandler).Methods("GET")
-	r.HandleFunc(baseURL+"/callback", h.callbackHandler).Methods("GET")
+	r.HandleFunc(baseURL+"/login", h.available(h.loginHandler)).Methods("GET")
+	r.HandleFunc(baseURL+"/callback", h.available(h.callbackHandler)).Methods("GET")
 	r.HandleFunc(baseURL+"/verify-email", h.VerifyEmail).Methods("GET", "POST") // Email verification endpoint
-	r.HandleFunc(baseURL+"/logout", h.logoutHandler).Methods("GET")
+	r.HandleFunc(baseURL+"/logout", h.available(h.logoutHandler)).Methods("GET")
 	r.HandleFunc(baseURL+"/me", h.meHandler).Methods("GET")
 	// Endpoint used to collect additional registration info from OAuth users after email verification (username, address, birthdate, accountHidden)
 	// Public because it authenticates via session cookie OR oauth-state token from the OAuth flow
 	r.HandleFunc(baseURL+"/complete-registration", h.CompleteRegistration).Methods("POST")
 	// Temporary debug route (DEV only)
-	r.HandleFunc(baseURL+"/debug", h.debugHandler).Methods("GET")
+	r.HandleFunc(baseURL+"/debug", h.available(h.debugHandler)).Methods("GET")
 }
 
 // RegisterRoutesProtected registers handler routes on the provided router.
@@ -58,178 +56,93 @@ func (h *Handler) RegisterRoutes(r *mux.Router, baseURL string) {
 // This endpoint is protected by RequireOAuthOrSessionAuth so calling it after OAuth login will cause
 // the middleware to create an internal session and set the "session" cookie for subsequent API calls.
 func (h *Handler) RegisterRoutesProtected(r *mux.Router, baseURL string) {
-	r.HandleFunc(baseURL+"/ensure", h.OAuthEnsure).Methods("GET")
+	handlerHelpers.CapabilityRoute(r, baseURL+"/ensure", "auth", h.OAuthEnsure).Methods("GET")
 }
 
 // loginHandler initiates the OAuth flow by creating a temporary DB-backed token to hold the state and pending registration data, then redirects the user to the provider's auth URL with the state parameter. The callbackHandler will validate the state and complete the login/registration process.
 func (h *Handler) loginHandler(w http.ResponseWriter, r *http.Request) {
-	log.Printf("%vloginHandler called: r.host=%s, settings.host=%v, r.remote=%s", debugTag, r.Host, h.appConf.Settings.Host, r.RemoteAddr)
-	// SECURITY: Cookie header removed from logs for security
-	// Create a DB-backed temporary token to hold the OAuth state and any pending registration data.
-	// UserID=0 indicates an unauthenticated/temporary token.
-	// The cookie value itself will be used as the `state` parameter for the OAuth flow.
-	tokenCookie, err := dbAuthTemplate.CreateNamedToken(debugTag+"loginHandler:", h.appConf.Db, true, 0, h.appConf.Settings.Host, "oauth-state", time.Now().Add(10*time.Minute))
+	verifier := oauth2.GenerateVerifier()
+	stateData, _ := json.Marshal(map[string]string{"verifier": verifier})
+	cookie, err := h.issueFlowCookie(r, 0, "oauth-state", string(stateData))
 	if err != nil {
-		log.Printf("%v loginHandler failed to create oauth-state token: %v", debugTag, err)
-		handlerHelpers.WriteInternalServerError(w, "failed to create oauth state")
+		handlerHelpers.WriteInternalServerError(w, "failed to start login")
 		return
 	}
-	http.SetCookie(w, tokenCookie)
-	state := tokenCookie.Value
-
-	url := h.appConf.OAuthSvc.OAuthConfig.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"))
-	log.Printf("%vloginHandler oauth login: clientID=%s redirectURL=%s authURL=%s", debugTag, h.appConf.OAuthSvc.OAuthConfig.ClientID, h.appConf.OAuthSvc.OAuthConfig.RedirectURL, url)
-	http.Redirect(w, r, url, http.StatusFound)
+	http.SetCookie(w, cookie)
+	authURL := h.appConf.OAuthSvc.OAuthConfig.AuthCodeURL(cookie.Value, oauth2.S256ChallengeOption(verifier))
+	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
-// callbackHandler handles the OAuth callback, exchanges the code for a token,
-// retrieves user info, and creates a session.
 func (h *Handler) callbackHandler(w http.ResponseWriter, r *http.Request) {
-	// Validate state by looking up the DB-backed oauth-state token
 	state := r.URL.Query().Get("state")
-	if state == "" {
+	cookie, err := r.Cookie("oauth-state")
+	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(state), []byte(cookie.Value)) != 1 {
 		handlerHelpers.WriteForbidden(w, "invalid state")
 		return
 	}
-	tok, err := dbAuthTemplate.FindToken(debugTag+"callbackHandler:find_state", h.appConf.Db, "oauth-state", state)
-	if err != nil {
-		handlerHelpers.WriteForbidden(w, "invalid state")
-		return
-	}
-	// Don't delete the state token yet - CompleteRegistration may need it.
-	// We'll update it with the UserID below, so it can be found and used by CompleteRegistration.
-	// The token will eventually expire naturally.
-
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		http.Error(w, "no code returned", http.StatusBadRequest)
+		http.Error(w, "missing authorization code", http.StatusBadRequest)
 		return
 	}
-
-	token, err := h.appConf.OAuthSvc.OAuthConfig.Exchange(context.Background(), code)
-	if err != nil {
-		// If the error includes the provider response, log status and body for diagnosis
-		if re, ok := err.(*oauth2.RetrieveError); ok {
-			log.Printf("%vcallbackHandler token exchange failed: status=%d body=%s", debugTag, re.Response.StatusCode, string(re.Body))
-		} else {
-			log.Printf("%vcallbackHandler token exchange failed: %v", debugTag, err)
-		}
-		handlerHelpers.WriteInternalServerError(w, "failed to exchange token")
+	tok, err := h.authentication().ConsumeOAuthState(r.Context(), state)
+	if err != nil || tok.SessionData.String == "" {
+		handlerHelpers.WriteForbidden(w, "expired or used state")
 		return
 	}
-
-	client := h.appConf.OAuthSvc.OAuthConfig.Client(context.Background(), token)
-	resp, err := client.Get("https://www.googleapis.com/oauth2/v3/userinfo")
-	if err != nil {
-		log.Printf("%vcallbackHandler failed to get userinfo: %v", debugTag, err)
-		handlerHelpers.WriteInternalServerError(w, "failed to get userinfo")
+	http.SetCookie(w, &http.Cookie{Name: "oauth-state", Path: "/", Domain: h.appConf.Settings.Host, MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	var flow struct {
+		Verifier string `json:"verifier"`
+	}
+	if json.Unmarshal([]byte(tok.SessionData.String), &flow) != nil || flow.Verifier == "" {
+		handlerHelpers.WriteForbidden(w, "invalid OAuth flow")
 		return
 	}
-	defer resp.Body.Close()
-
-	var userInfo map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&userInfo); err != nil {
-		log.Printf("%vcallbackHandler failed to decode userinfo: %v", debugTag, err)
-		handlerHelpers.WriteInternalServerError(w, "failed to decode userinfo")
+	identity, err := h.appConf.OAuthSvc.FetchIdentity(r.Context(), h.userInfoURL, code, flow.Verifier)
+	switch {
+	case errors.Is(err, oauthGateway.ErrExchange):
+		log.Print(debugTag + "OAuth exchange failed")
+		handlerHelpers.WriteInternalServerError(w, "failed to exchange authorization code")
+		return
+	case errors.Is(err, oauthGateway.ErrIdentityRequest):
+		handlerHelpers.WriteInternalServerError(w, "failed to request identity")
+		return
+	case errors.Is(err, oauthGateway.ErrIdentityFetch):
+		handlerHelpers.WriteInternalServerError(w, "failed to fetch identity")
+		return
+	case err != nil || !handlerHelpers.IsValidEmail(identity.Email):
+		handlerHelpers.WriteForbidden(w, "verified provider identity required")
 		return
 	}
-
-	// validate minimal fields
-	sub, _ := userInfo["sub"].(string)
-	if sub == "" {
-		handlerHelpers.WriteInternalServerError(w, "userinfo missing sub")
+	host := h.appConf.Settings.Host
+	result, err := h.authentication().SignInWithGoogle(r.Context(), host, identity.Sub, identity.Email, identity.Name, identity.Verified)
+	switch {
+	case errors.Is(err, authService.ErrInactive):
+		handlerHelpers.WriteForbidden(w, "account is not active")
 		return
-	}
-
-	// Build user from provider info. Email is already verified by the provider.
-	emailStr, _ := userInfo["email"].(string)
-	nameStr, _ := userInfo["name"].(string)
-	if strings.TrimSpace(emailStr) == "" {
-		handlerHelpers.WriteInternalServerError(w, "userinfo missing email")
+	case errors.Is(err, authService.ErrOAuthLink):
+		handlerHelpers.WriteInternalServerError(w, "failed to link account")
 		return
-	}
-	user := models.User{}
-	user.Name = nameStr
-	//user.Username =
-	user.Email.SetValid(emailStr)
-	user.Provider.SetValid("google")
-	user.ProviderID.SetValid(sub)
-	// For NEW users only, set AccountNew/AccountVerified (requires admin approval).
-	// For EXISTING users, FindOrCreateUserByProvider will preserve their current status.
-	user.AccountStatusID.SetValid(int64(models.AccountNew))
-
-	log.Printf("%vcallbackHandler checking for existing oauth user: email=%s provider_id=%s", debugTag, emailStr, sub)
-
-	_, found, err := dbAuthTemplate.FindUserByProviderOrEmail(debugTag+"callbackHandler:", h.appConf.Db, user)
-	if err != nil {
-		log.Printf("%v failed to look up oauth user: %v", debugTag, err)
-		handlerHelpers.WriteInternalServerError(w, "failed to process user")
+	case errors.Is(err, authService.ErrOAuthSession):
+		handlerHelpers.WriteInternalServerError(w, "failed to create session")
 		return
-	}
-
-	clientRedirect := h.appConf.OAuthSvc.ClientRedirect
-	var redirectURL string
-	if found {
-		userID, _, err := dbAuthTemplate.FindOrCreateUserByProvider(debugTag+"callbackHandler:", h.appConf.Db, user)
-		if err != nil {
-			log.Printf("%v failed to upsert existing oauth user: %v", debugTag, err)
-			handlerHelpers.WriteInternalServerError(w, "failed to log in user")
-			return
-		}
-
-		tok.UserID = userID
-		tok.SessionData = zero.String{}
-		if err := dbAuthTemplate.TokenUpdateQry(debugTag+"callbackHandler:update_state", h.appConf.Db, tok); err != nil {
-			log.Printf("%v failed to update oauth-state token with existing UserID: %v", debugTag, err)
-		}
-
-		if err := handlerHelpers.CreateAndSetSessionCookie(debugTag+"callbackHandler:", w, h.appConf.Db, userID, h.appConf.Settings.Host, time.Time{}); err != nil {
-			log.Printf("%v failed to create session token: %v", debugTag, err)
-			handlerHelpers.WriteInternalServerError(w, "failed to create session")
-			return
-		}
-
-		user, err = dbAuthTemplate.UserReadQry(debugTag+"callbackHandler:check_username", h.appConf.Db, userID)
-		if err != nil {
-			log.Printf("%v failed to load existing oauth user: %v", debugTag, err)
-			handlerHelpers.WriteInternalServerError(w, "failed to load user")
-			return
-		}
-
-		if user.Username != "" {
-			redirectURL = clientRedirect + "?oauth-login=true"
-			log.Printf("%vcallbackHandler redirecting existing user with oauth-login flag: %s", debugTag, redirectURL)
-		} else {
-			redirectURL = clientRedirect + "?oauth-register=true"
-			log.Printf("%vcallbackHandler redirecting existing incomplete user with oauth-register flag: %s", debugTag, redirectURL)
-		}
-		http.Redirect(w, r, redirectURL, http.StatusFound)
-		return
-	}
-
-	pendingData, err := json.Marshal(oauthPendingRegistration{
-		Email:      emailStr,
-		Name:       nameStr,
-		Provider:   "google",
-		ProviderID: sub,
-	})
-	if err != nil {
-		log.Printf("%v failed to encode pending oauth registration: %v", debugTag, err)
+	case errors.Is(err, authService.ErrOAuthContinuation):
 		handlerHelpers.WriteInternalServerError(w, "failed to prepare registration")
 		return
-	}
-
-	tok.UserID = 0
-	tok.SessionData.SetValid(string(pendingData))
-	if err := dbAuthTemplate.TokenUpdateQry(debugTag+"callbackHandler:store_pending_registration", h.appConf.Db, tok); err != nil {
-		log.Printf("%v failed to store pending oauth registration: %v", debugTag, err)
-		handlerHelpers.WriteInternalServerError(w, "failed to prepare registration")
+	case err != nil:
+		handlerHelpers.WriteInternalServerError(w, "failed to load account")
 		return
 	}
-
-	redirectURL = clientRedirect + "?oauth-register=true"
-	log.Printf("%vcallbackHandler redirecting first-time oauth user to complete registration: %s", debugTag, redirectURL)
-	http.Redirect(w, r, redirectURL, http.StatusFound)
+	if result.Session != "" {
+		handlerHelpers.SetSessionCookie(w, r, host, result.Session, time.Time{})
+	} else {
+		http.SetCookie(w, flowCookie(host, "oauth-registration", result.Continuation, result.ContinuationExpiry))
+	}
+	flag := "?oauth-login=true"
+	if result.NeedsRegistration {
+		flag = "?oauth-register=true"
+	}
+	http.Redirect(w, r, h.appConf.OAuthSvc.ClientRedirect+flag, http.StatusFound)
 }
 
 func (h *Handler) meHandler(w http.ResponseWriter, r *http.Request) {
@@ -239,12 +152,12 @@ func (h *Handler) meHandler(w http.ResponseWriter, r *http.Request) {
 		handlerHelpers.WriteUnauthorizedText(w, "unauthorized")
 		return
 	}
-	dbTok, err := dbAuthTemplate.FindSessionToken(debugTag+"meHandler:find_session", h.appConf.Db, sc.Value)
+	dbTok, err := h.authentication().Session(r.Context(), sc.Value)
 	if err != nil {
 		handlerHelpers.WriteUnauthorizedText(w, "unauthorized")
 		return
 	}
-	user, err := dbAuthTemplate.UserReadQry(debugTag+"meHandler:user", h.appConf.Db, dbTok.UserID)
+	user, err := h.authentication().Store.User(r.Context(), dbTok.ID)
 	if err != nil {
 		handlerHelpers.WriteInternalServerError(w, "failed to load user")
 		return
@@ -259,11 +172,9 @@ func (h *Handler) meHandler(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) logoutHandler(w http.ResponseWriter, r *http.Request) {
 	// Remove DB-backed oauth-state token and clear cookie
-	if c, err := r.Cookie("oauth-state"); err == nil {
-		if tok, err := dbAuthTemplate.FindToken(debugTag+"logoutHandler:find_state", h.appConf.Db, "oauth-state", c.Value); err == nil {
-			_ = dbAuthTemplate.TokenDeleteQry(debugTag+"logoutHandler:del", h.appConf.Db, tok.ID)
-		}
-		clear := &http.Cookie{Name: "oauth-state", Value: "", Path: "/", MaxAge: -1}
+	if c, err := r.Cookie("oauth-registration"); err == nil {
+		_ = h.authentication().DiscardOAuthRegistration(r.Context(), c.Value)
+		clear := &http.Cookie{Name: "oauth-registration", Value: "", Path: "/", Domain: h.appConf.Settings.Host, MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 		http.SetCookie(w, clear)
 	}
 	http.Redirect(w, r, h.appConf.OAuthSvc.ClientRedirect, http.StatusFound)
@@ -302,7 +213,7 @@ func (h *Handler) OAuthEnsure(w http.ResponseWriter, r *http.Request) {
 		handlerHelpers.WriteUnauthorizedText(w, "unauthorized")
 		return
 	}
-	user, err := dbAuthTemplate.UserReadQry(debugTag+"OAuthEnsure ", h.appConf.Db, sess.UserID)
+	user, err := h.authentication().Store.User(r.Context(), sess.UserID)
 	if err != nil {
 		handlerHelpers.WriteInternalServerError(w, "failed to load user")
 		return
@@ -329,48 +240,22 @@ func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Find the email-verification token
-	tok, err := dbAuthTemplate.FindToken(debugTag+"VerifyEmail:find", h.appConf.Db, "email-verification", tokenStr)
+	user, err := h.authentication().VerifyEmail(r.Context(), tokenStr)
 	if err != nil {
-		log.Printf("%v verification token not found or invalid: %v", debugTag, err)
 		handlerHelpers.WriteForbidden(w, "invalid or expired verification token")
 		return
 	}
-
-	userID := tok.UserID
-	if userID == 0 {
-		log.Printf("%v verification token has no associated user", debugTag)
-		handlerHelpers.WriteForbidden(w, "invalid verification token")
-		return
-	}
-
-	// Update user to AccountActive (verified)
-	user, err := dbAuthTemplate.UserReadQry(debugTag+"VerifyEmail:read", h.appConf.Db, userID)
-	if err != nil {
-		log.Printf("%v failed to read user: %v", debugTag, err)
-		handlerHelpers.WriteInternalServerError(w, "user not found")
-		return
-	}
-
-	user.AccountStatusID.SetValid(int64(models.AccountActive)) // Mark as verified
-	_, err = dbAuthTemplate.UserWriteQry(debugTag+"VerifyEmail:write", h.appConf.Db, user)
-	if err != nil {
-		log.Printf("%v failed to update user: %v", debugTag, err)
-		handlerHelpers.WriteInternalServerError(w, "internal server error")
-		return
-	}
-
-	// Delete the verification token (one-time use)
-	_ = dbAuthTemplate.TokenDeleteQry(debugTag+"VerifyEmail:del", h.appConf.Db, tok.ID)
-
+	userID := user.ID
 	// Create session cookie
-	if err := handlerHelpers.CreateAndSetSessionCookie(debugTag+"VerifyEmail:", w, h.appConf.Db, userID, h.appConf.Settings.Host, time.Time{}); err != nil {
-		log.Printf("%v failed to create session token: %v", debugTag, err)
-		handlerHelpers.WriteInternalServerError(w, "failed to create session")
-		return
-	}
+	if user.UserActive() {
+		if err := handlerHelpers.CreateAndSetSessionCookie(r, debugTag+"VerifyEmail:", w, h.appConf.Db, userID, h.appConf.Settings.Host, time.Time{}); err != nil {
+			log.Printf("%v failed to create session token: %v", debugTag, err)
+			handlerHelpers.WriteInternalServerError(w, "failed to create session")
+			return
+		}
 
-	log.Printf("%v email verified and session created for user %d", debugTag, userID)
+	}
+	log.Printf("%v email verified for user %d", debugTag, userID)
 
 	// Return user info
 	handlerHelpers.WriteJSON(w, http.StatusOK, map[string]any{
@@ -384,7 +269,6 @@ func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 // CompleteRegistration updates additional profile info collected after OAuth registration.
 // This is a public endpoint that authenticates via session cookie or oauth-state token.
 func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
-	log.Printf("%vCompleteRegistration: r = %+v\n", debugTag, r)
 
 	var req struct {
 		Username       string `json:"username"`
@@ -397,18 +281,22 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	log.Printf("%vCompleteRegistration req = %+v\n", debugTag, req)
-	userID := handlerHelpers.ResolveUserIDFromSessionOrOAuthState(debugTag+"CompleteRegistration:", r, h.appConf.Db)
+	userID := 0
+	if cookie, err := r.Cookie("session"); err == nil {
+		if principal, err := h.authentication().Session(r.Context(), cookie.Value); err == nil {
+			userID = principal.ID
+		}
+	}
 	requestedUsername := strings.TrimSpace(req.Username)
 	// Validate username if provided
 	if requestedUsername != "" {
-		if len(requestedUsername) < 3 || len(requestedUsername) > 20 {
-			http.Error(w, "invalid username", http.StatusBadRequest)
+		if len(requestedUsername) < 3 || len(requestedUsername) > 50 {
+			http.Error(w, "username must be between 3 and 50 characters", http.StatusBadRequest)
 			return
 		}
-		existing, err := dbAuthTemplate.UserNameReadQry(debugTag+"CompleteRegistration:check ", h.appConf.Db, requestedUsername)
+		existing, err := h.authentication().Store.Username(r.Context(), requestedUsername)
 		if err == nil && existing.ID != userID {
-			http.Error(w, "username taken", http.StatusConflict)
+			handlerHelpers.WriteError(w, http.StatusConflict, "username_taken", "That username is already taken.")
 			return
 		}
 	}
@@ -416,7 +304,7 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 	var oauthStateToken models.Token
 	var err error
 	if userID != 0 {
-		user, err = dbAuthTemplate.UserReadQry(debugTag+"CompleteRegistration ", h.appConf.Db, userID)
+		user, err = h.authentication().Store.User(r.Context(), userID)
 		if err != nil {
 			http.Error(w, "failed to load user", http.StatusInternalServerError)
 			return
@@ -424,9 +312,7 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 	} else {
 		oauthStateToken, err = h.findOAuthStateToken(r)
 		if err != nil {
-			log.Printf("%vCompleteRegistration() no valid authentication found, redirecting to OAuth login: %v", debugTag, err)
-			loginURL := h.appConf.Settings.APIprefix + "/auth/oauth/login"
-			http.Redirect(w, r, loginURL, http.StatusFound)
+			handlerHelpers.WriteError(w, http.StatusForbidden, "registration_expired", "Your Google signup session expired. Continue with Google again.")
 			return
 		}
 
@@ -437,6 +323,14 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if oauthStateToken.UserID > 0 {
+			user, err = h.authentication().Store.User(r.Context(), oauthStateToken.UserID)
+			if err != nil {
+				handlerHelpers.WriteForbidden(w, "invalid registration")
+				return
+			}
+			userID = user.ID
+		}
 		user.Name = pending.Name
 		user.Email.SetValid(pending.Email)
 		user.Provider.SetValid(pending.Provider)
@@ -477,64 +371,35 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 	user.BirthDate = zero.NewTime(parsed, true)
 	user.UserAgeGroupID.SetValid(req.UserAgeGroupID)
 
-	ageGroupName, err := handlerHelpers.GetAgeGroupByID(h.appConf.Db, req.UserAgeGroupID)
-	if err != nil {
-		log.Printf("%v CompleteRegistration - invalid age group %d: %v", debugTag, req.UserAgeGroupID, err)
-		http.Error(w, "invalid age group", http.StatusBadRequest)
-		return
-	}
-	isValidAge, err := handlerHelpers.ValidateAgeGroupForBirthDate(parsed, req.UserAgeGroupID, ageGroupName)
-	if err != nil || !isValidAge {
-		log.Printf("%v CompleteRegistration - age validation failed: %v", debugTag, err)
-		http.Error(w, "birthdate does not match the selected age group", http.StatusBadRequest)
+	if err := h.authentication().ValidateAgeGroup(r.Context(), parsed, req.UserAgeGroupID); err != nil {
+		if errors.Is(err, authService.ErrAgeGroupMismatch) {
+			http.Error(w, authService.ErrAgeGroupMismatch.Error(), http.StatusBadRequest)
+		} else {
+			http.Error(w, authService.ErrAgeGroupUnavailable.Error(), http.StatusBadRequest)
+		}
 		return
 	}
 	if req.AccountHidden != nil {
 		user.AccountHidden.SetValid(*req.AccountHidden)
 	}
-	log.Printf("%vCompleteRegistration updated user = %+v\n", debugTag, user)
-	created := false
-	if userID == 0 {
-		userID, created, err = dbAuthTemplate.FindOrCreateUserByProvider(debugTag+"CompleteRegistration:create ", h.appConf.Db, user)
-	} else {
-		_, err = dbAuthTemplate.UserWriteQry(debugTag+"CompleteRegistration:write ", h.appConf.Db, user)
-	}
-	if err != nil {
-		log.Printf("%v CompleteRegistration failed: %v", debugTag, err)
-		http.Error(w, "failed to update user", http.StatusInternalServerError)
-		return
-	}
-
-	if created {
-		if err := handlerHelpers.NotifyAdminsUserReviewRequired(
-			debugTag+"CompleteRegistration:",
-			h.appConf.Db,
-			h.appConf.EmailSvc,
-			h.appConf.Settings.AdminNotifyGroup,
-			userID,
-			user.Username,
-			user.Email.String,
-			user.Name,
-		); err != nil {
-			log.Printf("%v failed to send admin notification for oauth user %d: %v", debugTag, userID, err)
-		}
-	}
-
-	if userID != 0 && oauthStateToken.ID != 0 {
-		oauthStateToken.UserID = userID
-		oauthStateToken.SessionData = zero.String{}
-		if err := dbAuthTemplate.TokenUpdateQry(debugTag+"CompleteRegistration:update_state", h.appConf.Db, oauthStateToken); err != nil {
-			log.Printf("%v CompleteRegistration failed to update oauth-state token: %v", debugTag, err)
-		}
-
-		if err := handlerHelpers.CreateAndSetSessionCookie(debugTag+"CompleteRegistration:", w, h.appConf.Db, userID, h.appConf.Settings.Host, time.Time{}); err != nil {
-			log.Printf("%v CompleteRegistration failed to create session: %v", debugTag, err)
-			http.Error(w, "failed to create session", http.StatusInternalServerError)
+	proof := ""
+	if oauthStateToken.ID != 0 {
+		c, e := r.Cookie("oauth-registration")
+		if e != nil {
+			handlerHelpers.WriteForbidden(w, "registration expired")
 			return
 		}
+		proof = c.Value
 	}
-
-	user, err = dbAuthTemplate.UserReadQry(debugTag+"CompleteRegistration:read_back ", h.appConf.Db, userID)
+	userID, err = h.authentication().CompleteOAuthRegistration(r.Context(), userID, user, proof)
+	if err != nil {
+		handlerHelpers.WriteDataError(w, err)
+		return
+	}
+	if proof != "" {
+		http.SetCookie(w, &http.Cookie{Name: "oauth-registration", Path: "/", Domain: h.appConf.Settings.Host, MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	}
+	user, err = h.authentication().Store.User(r.Context(), userID)
 	if err != nil {
 		log.Printf("%v CompleteRegistration failed to reload user: %v", debugTag, err)
 		http.Error(w, "failed to load user", http.StatusInternalServerError)
@@ -544,27 +409,55 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) findOAuthStateToken(r *http.Request) (models.Token, error) {
-	c, err := r.Cookie("oauth-state")
+	c, err := r.Cookie("oauth-registration")
 	if err != nil {
 		return models.Token{}, err
 	}
 
-	return dbAuthTemplate.FindToken(debugTag+"findOAuthStateToken", h.appConf.Db, "oauth-state", c.Value)
+	return h.authentication().Store.OAuthRegistration(r.Context(), c.Value)
 }
 
-func decodeOAuthPendingRegistration(raw string) (oauthPendingRegistration, error) {
+func decodeOAuthPendingRegistration(raw string) (authService.OAuthPendingRegistration, error) {
 	if strings.TrimSpace(raw) == "" {
-		return oauthPendingRegistration{}, http.ErrNoCookie
+		return authService.OAuthPendingRegistration{}, http.ErrNoCookie
 	}
 
-	var pending oauthPendingRegistration
+	var pending authService.OAuthPendingRegistration
 	if err := json.Unmarshal([]byte(raw), &pending); err != nil {
-		return oauthPendingRegistration{}, err
+		return authService.OAuthPendingRegistration{}, err
 	}
 
 	if strings.TrimSpace(pending.Email) == "" || strings.TrimSpace(pending.ProviderID) == "" {
-		return oauthPendingRegistration{}, http.ErrNoCookie
+		return authService.OAuthPendingRegistration{}, http.ErrNoCookie
 	}
 
 	return pending, nil
+}
+
+func (h *Handler) available(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h.appConf == nil || h.appConf.OAuthSvc == nil {
+			handlerHelpers.WriteError(w, 503, "service_unavailable", "OAuth service unavailable")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *Handler) authentication() authService.Service {
+	return authService.Service{Store: authStore.Store{DB: h.appConf.Db}}
+}
+
+func (h *Handler) issueFlowCookie(r *http.Request, userID int, name, data string) (*http.Cookie, error) {
+	host := h.appConf.Settings.Host
+	expires := time.Now().Add(10 * time.Minute)
+	raw, err := h.authentication().Issue(r.Context(), userID, host, name, expires, data)
+	if err != nil {
+		return nil, err
+	}
+	return flowCookie(host, name, raw, expires), nil
+}
+
+func flowCookie(host, name, raw string, expires time.Time) *http.Cookie {
+	return &http.Cookie{Name: name, Value: raw, Path: "/", Domain: host, Expires: expires, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }

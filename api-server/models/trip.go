@@ -7,6 +7,7 @@ import (
 )
 
 type Trip struct {
+	Version         int64       `json:"version" db:"version"`
 	ID              int         `json:"id" db:"id"`
 	OwnerID         int         `json:"owner_id" db:"owner_id"`
 	Name            string      `json:"trip_name" db:"trip_name"`
@@ -68,6 +69,7 @@ type TripParticipantStatus struct {
 
 // TripCost represents the at_trip_costs table
 type TripCost struct {
+	Version         int64       `json:"version" db:"version"`
 	ID              int         `db:"id" json:"id"`
 	TripCostGroupID int         `db:"trip_cost_group_id" json:"trip_cost_group_id"`
 	Description     zero.String `db:"description" json:"description"`
@@ -77,13 +79,14 @@ type TripCost struct {
 	UserAgeGroup    zero.String `db:"user_age_group" json:"user_age_group"`
 	SeasonID        int         `db:"season_id" json:"season_id"`
 	Season          zero.String `db:"season" json:"season"`
-	Amount          float64     `db:"amount" json:"amount"`
+	Amount          Money       `db:"amount" json:"amount"`
 	Created         time.Time   `db:"created" json:"created"`
 	Modified        time.Time   `db:"modified" json:"modified"`
 }
 
 // TripCostGroup represents the at_trip_costs table
 type TripCostGroup struct {
+	Version     int64     `json:"version" db:"version"`
 	ID          int       `db:"id" json:"id"`
 	Description string    `db:"description" json:"description"`
 	Created     time.Time `db:"created" json:"created"`

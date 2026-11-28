@@ -3,16 +3,11 @@ package mainView
 import (
 	"client1/v2/app/appCore"
 	"client1/v2/app/eventProcessor"
-	"client1/v2/views/utils/viewHelpers"
 	"log"
 	"net/http"
 )
 
 const ApiURL = "/auth"
-
-func (editor *View) setMenuFetchState(state viewHelpers.ItemState) {
-	editor.ItemState.UpdateStatus(state, debugTag)
-}
 
 func (editor *View) requestMenuData(path string, target any, success func(error), fail func(error)) {
 	go func() {
@@ -34,15 +29,15 @@ func (editor *View) getMenuUser() {
 			log.Printf("%v %v %v %v %+v", debugTag+"getMenuUser()2 success: ", "err =", err, "MenuUser", editor.appCore.User) //Log the error in the browser
 		}
 		editor.appCore.SetUser(menuUser) // Save the menuUser to the appCore
-		editor.authResolved = true
 		editor.setTopAuthAction(menuUser.UserID > 0)
-		editor.elements.userDisplay.Set("innerHTML", editor.appCore.User.Name)
-		editor.setMenuFetchState(viewHelpers.ItemStateNone)
+		editor.elements.userDisplay.Set("textContent", editor.appCore.User.Name)
 		if menuUser.UserID > 0 {
 			editor.getMenuList()
-		} else {
-			editor.resetMenu()
+			return
 		}
+		editor.authResolved = true
+		editor.appCore.SetCapabilities(nil)
+		editor.resetMenu()
 		editor.applyRouteFromLocation()
 		log.Printf("%v %v", debugTag+"getMenuUser()", "Menu user fetch complete")
 	}
@@ -51,15 +46,14 @@ func (editor *View) getMenuUser() {
 		log.Printf("%v %v %v %v %+v", debugTag+"getMenuUser()4 fail: ", "err =", err, "MenuUser", editor.appCore.User) //Log the error in the browser
 		editor.authResolved = true
 		editor.appCore.SetUser(appCore.User{})
+		editor.appCore.SetCapabilities(nil)
 		editor.setTopAuthAction(false)
 		editor.resetMenu()
-		editor.setMenuFetchState(viewHelpers.ItemStateNone)
 		editor.applyRouteFromLocation()
 		//Don't display message to user
 	}
 
 	log.Printf("%v %v client = %+v httpClient = %+v", debugTag+"getMenuUser()", "Fetching menu user from server.", editor.client, editor.client.HTTPClient)
-	editor.setMenuFetchState(viewHelpers.ItemStateFetching)
 	editor.requestMenuData("/menuUser/", &menuUser, success, fail)
 }
 
@@ -82,17 +76,21 @@ func (editor *View) getMenuList() {
 			})
 		}
 		editor.appCore.SetCapabilities(capabilities)
-		editor.setMenuFetchState(viewHelpers.ItemStateNone)
 		editor.menuComplete()
+		editor.authResolved = true
+		editor.applyRouteFromLocation()
 		log.Printf("%v %v", debugTag+"getMenuList()", "Menu list fetch complete")
 	}
 
 	fail := func(err error) {
 		log.Printf("%v %v %v %v %+v", debugTag+"getMenuList()4 fail: ", "err =", err, "MenuList =", editor.CurrentRecord.MenuList) //Log the error in the browser
 		editor.onCompletionMsg(debugTag + "getMenuList()1 " + err.Error())
+		editor.appCore.SetCapabilities(nil)
+		editor.resetMenu()
+		editor.authResolved = true
+		editor.applyRouteFromLocation()
 	}
 
-	editor.setMenuFetchState(viewHelpers.ItemStateFetching)
 	editor.requestMenuData("/menuList/", &menuList, success, fail)
 }
 

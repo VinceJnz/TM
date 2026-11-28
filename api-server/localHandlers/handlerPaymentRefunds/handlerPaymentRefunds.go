@@ -2,225 +2,151 @@ package handlerPaymentRefunds
 
 import (
 	"api-server/v2/app/appCore"
+	"api-server/v2/app/services/finance"
 	"api-server/v2/localHandlers/helpers"
-	"api-server/v2/modelMethods/dbStandardTemplate"
+	"api-server/v2/modelMethods/paymentLedger"
+	"api-server/v2/modelMethods/refunds"
 	"api-server/v2/models"
-	"database/sql"
-	"log"
+
 	"net/http"
+	"strconv"
 
 	"github.com/gorilla/mux"
 )
 
 const debugTag = "handlerPaymentRefunds."
 
-const (
-	qryGetAll  = `SELECT * FROM at_refunds`
-	qryGet     = `SELECT * FROM at_refunds WHERE id = $1`
-	qryGetList = `SELECT apr.*
-					FROM public.at_refunds apr
-					WHERE apr.payment_id = $1`
-	qryCreate = `INSERT INTO at_refunds (payment_id, refund_date, amount, reason, external_ref)
-				VALUES ($1, $2, $3, $4, $5)
-				RETURNING id`
-	qryUpdate = `UPDATE at_refunds
-				SET payment_id = $1, refund_date = $2, amount = $3, reason = $4, external_ref = $5
-				WHERE id = $6`
-	qryDelete = `DELETE FROM at_refunds WHERE id = $1`
-)
-
 type Handler struct {
 	appConf *appCore.Config
-	crud    *dbStandardTemplate.ResourceCRUD[models.PaymentRefund]
+	store   refunds.Store
 }
 
 func New(appConf *appCore.Config) *Handler {
-	h := &Handler{appConf: appConf}
-	h.crud = dbStandardTemplate.NewResourceCRUD(dbStandardTemplate.ResourceCRUDConfig[models.PaymentRefund]{
-		DebugTag: debugTag,
-		Db:       h.appConf.Db,
-		Queries: dbStandardTemplate.CRUDQueries{
-			GetAll: qryGetAll,
-			Get:    qryGet,
-			Create: qryCreate,
-			Update: qryUpdate,
-			Delete: qryDelete,
-		},
-		NewListDest: func() any { return &[]models.PaymentRefund{} },
-		NewRecord:   func() *models.PaymentRefund { return &models.PaymentRefund{} },
-		IDDest:      func(record *models.PaymentRefund) any { return &record.ID },
-		SetID:       func(record *models.PaymentRefund, id int) { record.ID = id },
-		CreateArgs: func(record *models.PaymentRefund) []any {
-			return []any{record.PaymentID, record.RefundDate, record.Amount, record.Reason, record.ExternalRef}
-		},
-		UpdateArgs: func(id int, record *models.PaymentRefund) []any {
-			return []any{record.PaymentID, record.RefundDate, record.Amount, record.Reason, record.ExternalRef, id}
-		},
-	})
-	return h
+	return &Handler{appConf: appConf, store: refunds.Store{DB: appConf.Db}}
 }
 
 func (h *Handler) RegisterRoutes(r *mux.Router, baseURL string) {
-	helpers.AddRouteGroup(r, baseURL, h)
-	r.HandleFunc(baseURL+"/payment/{id:[0-9]+}", h.GetList).Methods("GET")
+	helpers.AddRouteGroup(r, baseURL, h, "refunds")
+	helpers.CapabilityRoute(r, baseURL+"/payment/{id:[0-9]+}", "refunds", h.GetList).Methods("GET")
 }
 
 func (h *Handler) GetAll(w http.ResponseWriter, r *http.Request) {
-	h.crud.GetAll(w, r)
+	if !helpers.RequireFinancialAccess(w, r, h.appConf.SessionIDKey) {
+		return
+	}
+	h.list(w, r, 0)
 }
 
 func (h *Handler) GetList(w http.ResponseWriter, r *http.Request) {
-	id := dbStandardTemplate.GetID(w, r)
-	dbStandardTemplate.GetList(w, r, debugTag, h.appConf.Db, &[]models.PaymentRefund{}, qryGetList, id)
+	if !helpers.RequireFinancialAccess(w, r, h.appConf.SessionIDKey) {
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id <= 0 {
+		return
+	}
+	h.list(w, r, id)
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	h.crud.Get(w, r)
+	if !helpers.RequireFinancialAccess(w, r, h.appConf.SessionIDKey) {
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id <= 0 {
+		return
+	}
+	item, err := h.store.Get(r.Context(), id)
+	if err != nil {
+		helpers.WriteDataError(w, err)
+		return
+	}
+	// Preserve the established single-record array response.
+	helpers.WriteJSON(w, 200, []models.PaymentRefund{item})
 }
 
-func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
-	var record models.PaymentRefund
-	if err := helpers.DecodeJSONBody(r, &record); err != nil {
-		log.Printf(debugTag+"Create err=%+v", err)
-		http.Error(w, "Invalid request payload", http.StatusBadRequest)
-		return
-	}
-
-	tx, err := h.appConf.Db.Beginx()
-	if err != nil {
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	if err := tx.QueryRow(qryCreate, record.PaymentID, record.RefundDate, record.Amount, record.Reason, record.ExternalRef).Scan(&record.ID); err != nil {
-		tx.Rollback()
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	bookingID, err := helpers.GetBookingIDByPaymentIDTx(tx, record.PaymentID)
-	if err != nil {
-		tx.Rollback()
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-	if err := helpers.SyncBookingPaymentStatusTx(tx, bookingID); err != nil {
-		tx.Rollback()
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	if err := tx.Commit(); err != nil {
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	helpers.WriteJSON(w, http.StatusCreated, record.ID)
-}
-
-func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
-	var record models.PaymentRefund
-	id := dbStandardTemplate.GetID(w, r)
-	if id == 0 {
-		return
-	}
-	if err := helpers.DecodeJSONBody(r, &record); err != nil {
-		log.Printf(debugTag+"Update err=%+v", err)
-		http.Error(w, "Invalid request payload", http.StatusBadRequest)
-		return
-	}
-	record.ID = id
-
-	tx, err := h.appConf.Db.Beginx()
-	if err != nil {
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	oldBookingID, err := helpers.GetBookingIDByRefundIDTx(tx, id)
-	if err != nil {
-		tx.Rollback()
-		if err == sql.ErrNoRows {
-			http.Error(w, "Record not found", http.StatusNotFound)
-			return
+func (h *Handler) list(w http.ResponseWriter, r *http.Request, payment int) {
+	limit, offset := 100, 0
+	for key, target := range map[string]*int{"limit": &limit, "offset": &offset} {
+		if raw := r.URL.Query().Get(key); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil {
+				helpers.WriteError(w, 400, "invalid_page", "Invalid pagination")
+				return
+			}
+			*target = n
 		}
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	}
+	if limit < 1 || limit > 500 || offset < 0 || offset > 1000000 {
+		helpers.WriteError(w, 400, "invalid_page", "Invalid pagination")
 		return
 	}
-
-	if _, err := tx.Exec(qryUpdate, record.PaymentID, record.RefundDate, record.Amount, record.Reason, record.ExternalRef, id); err != nil {
-		tx.Rollback()
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
+	var items []models.PaymentRefund
+	var more bool
+	var err error
+	if r.URL.Query().Get("pagination") == "cursor" {
+		after := int64(0)
+		if raw := r.URL.Query().Get("after"); raw != "" {
+			after, err = strconv.ParseInt(raw, 10, 64)
+			if err != nil || after < 0 {
+				helpers.WriteError(w, 400, "invalid_cursor", "Invalid cursor")
+				return
+			}
+		}
+		items, more, err = h.store.ListAfter(r.Context(), payment, limit, after)
+		w.Header().Set("X-Pagination-Mode", "cursor")
+		if more && len(items) > 0 {
+			w.Header().Set("X-Next-Cursor", strconv.Itoa(items[len(items)-1].ID))
+		}
+	} else {
+		items, more, err = h.store.List(r.Context(), payment, limit, offset)
 	}
-
-	newBookingID, err := helpers.GetBookingIDByPaymentIDTx(tx, record.PaymentID)
 	if err != nil {
-		tx.Rollback()
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		helpers.WriteDataError(w, err)
 		return
 	}
+	w.Header().Set("X-Page-Limit", strconv.Itoa(limit))
+	if more {
+		w.Header().Set("X-Next-Offset", strconv.Itoa(offset+limit))
+	}
+	helpers.WriteJSON(w, 200, items)
+}
 
-	if err := helpers.SyncBookingPaymentStatusTx(tx, newBookingID); err != nil {
-		tx.Rollback()
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+func (h *Handler) Create(w http.ResponseWriter, r *http.Request) { h.write(w, r, "create") }
+func (h *Handler) Update(w http.ResponseWriter, r *http.Request) { h.write(w, r, "update") }
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) { h.write(w, r, "delete") }
+func (h *Handler) write(w http.ResponseWriter, r *http.Request, operation string) {
+	if !helpers.RequireFinancialAccess(w, r, h.appConf.SessionIDKey) {
 		return
 	}
-	if oldBookingID != newBookingID {
-		if err := helpers.SyncBookingPaymentStatusTx(tx, oldBookingID); err != nil {
-			tx.Rollback()
-			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	id := 0
+	if operation != "create" {
+		id = helpers.RouteID(w, r)
+		if id <= 0 {
 			return
 		}
 	}
-
-	if err := tx.Commit(); err != nil {
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	helpers.WriteJSON(w, http.StatusOK, record)
-}
-
-func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
-	id := dbStandardTemplate.GetID(w, r)
-	if id == 0 {
-		return
-	}
-
-	tx, err := h.appConf.Db.Beginx()
-	if err != nil {
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	bookingID, err := helpers.GetBookingIDByRefundIDTx(tx, id)
-	if err != nil {
-		tx.Rollback()
-		if err == sql.ErrNoRows {
-			http.Error(w, "Record not found", http.StatusNotFound)
+	var input paymentLedger.RefundWrite
+	if operation != "delete" {
+		if err := helpers.DecodeJSONBody(r, &input); err != nil {
+			helpers.WriteError(w, 400, "invalid_request", "Invalid request payload")
 			return
 		}
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	}
+	session := r.Context().Value(h.appConf.SessionIDKey).(*models.Session)
+	id, err := (finance.Service{DB: h.appConf.Db}).Refund(r.Context(), session.UserID, r.Header.Get("X-Change-Reason"), operation, id, input)
+	if err != nil {
+		helpers.WriteDataError(w, err)
 		return
 	}
-
-	if _, err := tx.Exec(qryDelete, id); err != nil {
-		tx.Rollback()
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	if operation == "delete" {
+		w.WriteHeader(200)
 		return
 	}
-
-	if err := helpers.SyncBookingPaymentStatusTx(tx, bookingID); err != nil {
-		tx.Rollback()
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	if operation == "create" {
+		helpers.WriteJSON(w, 201, id)
 		return
 	}
-
-	if err := tx.Commit(); err != nil {
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+	response := models.PaymentRefund{ID: id, PaymentID: input.PaymentID, RefundDate: input.RefundDate, Amount: input.Amount, Reason: input.Reason, ExternalRef: input.ExternalRef}
+	helpers.WriteJSON(w, 200, response)
 }

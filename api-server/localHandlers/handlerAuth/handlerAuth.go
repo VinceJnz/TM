@@ -2,22 +2,32 @@ package handlerAuth
 
 import (
 	"api-server/v2/app/appCore"
+	authService "api-server/v2/app/services/authentication"
 	handlerHelpers "api-server/v2/localHandlers/helpers"
-	"api-server/v2/modelMethods/dbAuthTemplate"
+	authStore "api-server/v2/modelMethods/authentication"
+
 	"api-server/v2/models"
-	"encoding/json"
+	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gorilla/mux"
 	"golang.org/x/crypto/bcrypt"
 )
 
 const debugTag = "handlerAuth."
+
+func (h *Handler) authentication() authService.Service {
+	return authService.Service{Store: authStore.Store{DB: h.appConf.Db}}
+}
+
+func (h *Handler) loginAccount(ctx context.Context, username, email string) (models.User, error) {
+	username, email = strings.TrimSpace(username), strings.TrimSpace(email)
+	preferEmail := handlerHelpers.IsValidEmail(email) && username == email
+	return h.authentication().LoginAccount(ctx, username, email, preferEmail)
+}
 
 type Handler struct {
 	appConf *appCore.Config
@@ -45,6 +55,8 @@ func (h *Handler) RegisterRoutesPublic(r *mux.Router, baseURL string) {
 	// Password-based login endpoints
 	r.HandleFunc(baseURL+"/login-password", h.LoginWithPassword).Methods("POST")
 	r.HandleFunc(baseURL+"/verify-password-otp", h.VerifyPasswordOTP).Methods("POST")
+	r.HandleFunc(baseURL+"/forgot-password", h.ForgotPassword).Methods("POST")
+	r.HandleFunc(baseURL+"/reset-password", h.ResetPassword).Methods("POST")
 	// Token request (for existing users)
 	r.HandleFunc(baseURL+"/requestToken/", h.RequestLoginToken).Methods("POST")
 }
@@ -52,12 +64,21 @@ func (h *Handler) RegisterRoutesPublic(r *mux.Router, baseURL string) {
 // RegisterRoutesProtected registers protected authentication routes (requires auth middleware)
 func (h *Handler) RegisterRoutesProtected(r *mux.Router, baseURL string) {
 	// Protected endpoints - require valid authentication
-	r.HandleFunc(baseURL+"/logout/", h.AuthLogout).Methods("Get")
-	r.HandleFunc(baseURL+"/menuList/", h.MenuListGet).Methods("Get")
+	// Logout is a session-owned operation registered on sessionRoutes.
+}
+
+// RegisterRoutesSession registers session metadata that belongs to the signed-in user.
+func (h *Handler) RegisterRoutesSession(r *mux.Router, baseURL string) {
+	r.HandleFunc(baseURL+"/menuList/", h.MenuListGet).Methods(http.MethodGet)
+	r.HandleFunc(baseURL+"/logout/", h.AuthLogout).Methods(http.MethodPost, http.MethodGet)
 }
 
 // RequestLoginToken accepts {"username":"..."} or {"email":"..."} and sends a one-time token
 func (h *Handler) RequestLoginToken(w http.ResponseWriter, r *http.Request) {
+	if h.appConf == nil || h.appConf.EmailService() == nil {
+		http.Error(w, "email service unavailable", 503)
+		return
+	}
 	var payload struct {
 		Username string `json:"username"`
 		Email    string `json:"email"`
@@ -67,7 +88,7 @@ func (h *Handler) RequestLoginToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := handlerHelpers.FindUserByUsernameOrEmail(debugTag+"RequestLoginToken:", h.appConf.Db, payload.Username, payload.Email)
+	user, err := h.loginAccount(r.Context(), payload.Username, payload.Email)
 	if err != nil {
 		log.Printf("%v failed to find user: %v", debugTag, err)
 		if payload.Username == "" && payload.Email == "" {
@@ -83,28 +104,10 @@ func (h *Handler) RequestLoginToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create one-time email token valid for 1 hour
-	tokenCookie, err := dbAuthTemplate.CreateNamedToken(debugTag+"RequestLoginToken:CreateNamedToken", h.appConf.Db, true, user.ID, h.appConf.Settings.Host, "_temp_email_token", time.Now().Add(1*time.Hour))
-	if err != nil {
-		log.Printf("%vRequestLoginToken failed to create email token: %v", debugTag, err)
+	if err := h.authentication().SendLegacyLoginToken(r.Context(), h.appConf.EmailService(), h.appConf.Settings.Host, user); err != nil {
+		log.Print("failed to create legacy login token")
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
-	}
-
-	// Compose email
-	subject := "Your one-time login token"
-	body := fmt.Sprintf("Hi %s,\n\nUse this one-time token to log in: %s\n\nThis token expires in 1 hour.", user.Name, tokenCookie.Value)
-
-	// Send email using configured EmailSvc
-	if h.appConf.EmailSvc != nil {
-		if success, err := h.appConf.EmailSvc.SendMail(user.Email.String, subject, body); err != nil {
-			log.Printf("%vRequestLoginToken failed to send login token email: %v", debugTag, err)
-			// Fall back to logging the token for debugging
-		} else {
-			log.Printf("%vRequestLoginToken email sent successfully: %v", debugTag, success)
-		}
-	} else {
-		log.Printf("%vRequestLoginToken EmailSvc not configured; token for %v not sent", debugTag, user.Email.String)
 	}
 
 	w.WriteHeader(http.StatusAccepted)
@@ -112,15 +115,15 @@ func (h *Handler) RequestLoginToken(w http.ResponseWriter, r *http.Request) {
 }
 
 // Register handles new user registration with email/username.
-// Expects: {"username": "...", "email": "...", "name": "..." (optional), "password": "..."}
+// Expects profile fields and optional "user_password", hashed before persistence.
 // Returns: registration pending, check email for verification token
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
-	var payload models.User
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	var payload registrationRequest
 	if err := handlerHelpers.DecodeJSONBody(r, &payload); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	log.Printf("%vRegister payload received: %+v", debugTag, payload)
 
 	// Validate input
 	payload.Email.SetValid(strings.TrimSpace(payload.Email.String))
@@ -137,8 +140,8 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if payload.Password.String != "" && len(payload.Password.String) < 8 {
-		http.Error(w, "password must be at least 8 characters", http.StatusBadRequest)
+	if payload.Password.String != "" && (len(payload.Password.String) < 8 || len(payload.Password.String) > 72) {
+		http.Error(w, "password must be between 8 and 72 bytes", http.StatusBadRequest)
 		return
 	}
 
@@ -153,85 +156,35 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fetch the age group to validate it exists and get its name
-	ageGroupName, err := handlerHelpers.GetAgeGroupByID(h.appConf.Db, payload.UserAgeGroupID.Int64)
-	if err != nil {
-		log.Printf("%vRegister failed to fetch age group %d: %v", debugTag, payload.UserAgeGroupID.Int64, err)
-		http.Error(w, "invalid age group", http.StatusBadRequest)
+	if h.appConf == nil || h.appConf.EmailService() == nil {
+		http.Error(w, "email service unavailable", 503)
+		return
+	}
+	if err := h.authentication().ValidateAgeGroup(r.Context(), payload.BirthDate.Time, payload.UserAgeGroupID.Int64); err != nil {
+		if errors.Is(err, authService.ErrAgeGroupMismatch) {
+			http.Error(w, authService.ErrAgeGroupMismatch.Error(), http.StatusBadRequest)
+		} else {
+			http.Error(w, authService.ErrAgeGroupUnavailable.Error(), http.StatusBadRequest)
+		}
 		return
 	}
 
-	// Validate that the birthdate matches the selected age group
-	isValid, errValidate := handlerHelpers.ValidateAgeGroupForBirthDate(payload.BirthDate.Time, payload.UserAgeGroupID.Int64, ageGroupName)
-	if errValidate != nil || !isValid {
-		log.Printf("%vRegister age validation failed: %v", debugTag, errValidate)
-		http.Error(w, "birthdate does not match the selected age group", http.StatusBadRequest)
+	err := h.authentication().SendRegistration(r.Context(), h.appConf.EmailService(), h.appConf.Settings.Host, payload)
+	payload.Password = registrationRequest{}.Password
+	switch {
+	case errors.Is(err, authService.ErrUsernameTaken):
+		handlerHelpers.WriteError(w, http.StatusConflict, "username_taken", "That username is already taken.")
 		return
-	}
-
-	// Check if username already exists
-	_, err = dbAuthTemplate.UserNameReadQry(debugTag+"Register:checkUsername ", h.appConf.Db, payload.Username)
-	if err == nil {
-		// Username exists
-		http.Error(w, "this username is already taken", http.StatusConflict)
+	case errors.Is(err, authService.ErrRegistrationDelivery):
+		http.Error(w, "failed to send verification email", http.StatusInternalServerError)
 		return
-	}
-
-	// Check if email already exists
-	_, err = dbAuthTemplate.UserEmailReadQry(debugTag+"Register:checkEmail ", h.appConf.Db, payload.Email.String)
-	if err == nil {
-		// Email exists
+	case errors.Is(err, authService.ErrEmailTaken):
 		http.Error(w, "an account with this email address already exists", http.StatusConflict)
 		return
-	}
-
-	regDataJSON, _ := json.Marshal(payload)
-
-	tokenCookie, err := dbAuthTemplate.CreateNamedToken(
-		debugTag+"Register:CreateNamedToken",
-		h.appConf.Db,
-		true,
-		0, // UserID = 0 (temporary token for unauthenticated registration)
-		h.appConf.Settings.Host,
-		"registration-verification",
-		time.Now().Add(24*time.Hour),
-	)
-	if err != nil {
-		log.Printf("%vRegister failed to create registration token: %v", debugTag, err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+	case err != nil:
+		log.Printf("%vRegister failed to stage pending registration", debugTag)
+		http.Error(w, "failed to process registration", http.StatusInternalServerError)
 		return
-	}
-
-	// Store registration data in the token's SessionData field so it can be retrieved during verification
-	tok, err := dbAuthTemplate.FindToken(debugTag+"Register:findTokenToUpdate", h.appConf.Db, "registration-verification", tokenCookie.Value)
-	if err == nil {
-		tok.SessionData.SetValid(string(regDataJSON))
-		if _, err := dbAuthTemplate.TokenWriteQry(debugTag+"Register:updateSessionData", h.appConf.Db, tok); err != nil {
-			log.Printf("%vRegister failed to update token SessionData: %v", debugTag, err)
-		}
-	} else {
-		log.Printf("%vRegister registration token created but failed to locate DB token to store session data: %v", debugTag, err)
-	}
-
-	// Send verification email
-	subject := "Verify your email to complete registration"
-	body := fmt.Sprintf("Hi %s,\n\nVerify your email using this code: %s\n\nThis code expires in 24 hours.\n\nIf you didn't register, you can ignore this email.", payload.Username, tokenCookie.Value)
-
-	if h.appConf.EmailSvc != nil {
-		if success, err := h.appConf.EmailSvc.SendMail(payload.Email.String, subject, body); err != nil {
-			log.Printf("%vRegister failed to send registration verification email: %v", debugTag, err)
-			// Delete the token if email failed
-			tok, err := dbAuthTemplate.FindToken(debugTag+"Register:findTokenForDeletion", h.appConf.Db, "registration-verification", tokenCookie.Value) // Find the token to get its ID for deletion
-			if err == nil {
-				_ = dbAuthTemplate.TokenDeleteQry(debugTag+"Register:del_on_email_failure", h.appConf.Db, tok.ID)
-			}
-			http.Error(w, "failed to send verification email", http.StatusInternalServerError)
-			return
-		} else {
-			log.Printf("%vRegister registration verification email sent: %v", debugTag, success)
-		}
-	} else {
-		log.Printf("%vRegister EmailSvc not configured; registration token for %s: %s", debugTag, payload.Email.String, tokenCookie.Value)
 	}
 
 	handlerHelpers.WriteAcceptedJSON(w, map[string]string{
@@ -244,129 +197,35 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 // Expects: {"token": "...", "username": "...", "email": "..."}
 // Returns: user account created and verified, pending admin approval for activation
 func (h *Handler) VerifyRegistration(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var payload struct {
 		Token string `json:"token"`
+		Email string `json:"email"`
 	}
 	if err := handlerHelpers.DecodeJSONBody(r, &payload); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
 
-	log.Printf("%vVerifyRegistration payload received: %+v", debugTag, payload)
 	if payload.Token == "" {
 		http.Error(w, "verification token is required", http.StatusBadRequest)
 		return
 	}
 
-	// Find registration-verification token
-	tok, err := dbAuthTemplate.FindToken(debugTag+"VerifyRegistration:find", h.appConf.Db, "registration-verification", payload.Token)
+	userID, err := (authService.Service{Store: authStore.Store{DB: h.appConf.Db}}).Register(r.Context(), payload.Token, strings.TrimSpace(payload.Email))
 	if err != nil {
-		log.Printf("%vVerifyRegistration registration verification token not found: %v", debugTag, err)
-		http.Error(w, "invalid or expired verification token", http.StatusForbidden)
-		return
-	}
-
-	// Verify token hasn't been used and is for registration
-	if tok.UserID != 0 {
-		log.Printf("%vVerifyRegistration registration token has invalid UserID: %d", debugTag, tok.UserID)
-		http.Error(w, "invalid verification token", http.StatusForbidden)
-		return
-	}
-	log.Printf("%vVerifyRegistration registration token found: %+v", debugTag, tok)
-
-	var user models.User
-	// Read username/email/name/password from token SessionData (persisted at registration)
-	if err := json.Unmarshal([]byte(tok.SessionData.String), &user); err != nil {
-		log.Printf("%vVerifyRegistration failed to extract user data from token SessionData: %v", debugTag, err)
-		http.Error(w, "invalid registration token data", http.StatusBadRequest)
-		return
-	}
-
-	// Validate required fields
-	if user.Email.String == "" || user.Name == "" {
-		log.Printf("%vVerifyRegistration missing required user fields: email=%q name=%q",
-			debugTag, user.Email.String, user.Name)
-		http.Error(w, "incomplete registration data", http.StatusBadRequest)
-		return
-	}
-
-	// Validate email format
-	if !handlerHelpers.IsValidEmail(user.Email.String) {
-		log.Printf("%vVerifyRegistration invalid email format: %q", debugTag, user.Email.String)
-		http.Error(w, "invalid email format", http.StatusBadRequest)
-		return
-	}
-
-	user.AccountStatusID.SetValid(int64(models.AccountVerified)) // Email verified, pending admin approval
-
-	// Generate a unique member code
-	memberCode, err := handlerHelpers.GenerateMemberCode(h.appConf.Db)
-	if err != nil {
-		log.Printf("%vVerifyRegistration failed to generate member code: %v", debugTag, err)
-		http.Error(w, "failed to generate member code", http.StatusInternalServerError)
-		return
-	}
-	user.MemberCode.SetValid(memberCode)
-
-	// Validate age group matches birthdate
-	if user.UserAgeGroupID.Valid && user.UserAgeGroupID.Int64 > 0 && user.BirthDate.Valid {
-		ageGroupName, err := handlerHelpers.GetAgeGroupByID(h.appConf.Db, user.UserAgeGroupID.Int64)
-		if err != nil {
-			log.Printf("%vVerifyRegistration failed to fetch age group: %v", debugTag, err)
-			http.Error(w, "invalid age group in registration data", http.StatusBadRequest)
-			return
+		switch {
+		case errors.Is(err, authService.ErrToken):
+			handlerHelpers.WriteError(w, 403, "invalid_token", "Invalid or expired verification token")
+		case errors.Is(err, authService.ErrRegistration):
+			handlerHelpers.WriteError(w, 400, "invalid_registration", "Registration data is invalid; register again")
+		case handlerHelpers.IsUsernameConflict(err):
+			handlerHelpers.WriteDataError(w, err)
+		default:
+			handlerHelpers.WriteError(w, 500, "registration_failed", "Failed to create user account; please retry")
 		}
-
-		isValid, err := handlerHelpers.ValidateAgeGroupForBirthDate(user.BirthDate.Time, user.UserAgeGroupID.Int64, ageGroupName)
-		if err != nil || !isValid {
-			log.Printf("%vVerifyRegistration age validation failed: %v", debugTag, err)
-			http.Error(w, "age group validation failed", http.StatusBadRequest)
-			return
-		}
-	}
-
-	// Hash password if provided
-	if user.Password.String != "" {
-		if len(user.Password.String) < 8 {
-			http.Error(w, "password must be at least 8 characters", http.StatusBadRequest)
-			return
-		}
-		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(user.Password.String), bcrypt.DefaultCost)
-		if err != nil {
-			log.Printf("%vVerifyRegistration failed to hash password: %v", debugTag, err)
-			http.Error(w, "failed to process password", http.StatusInternalServerError)
-			return
-		}
-		user.Password.SetValid(string(hashedPassword))
-	}
-
-	// Create user in database
-	log.Printf("%vVerifyRegistration creating user account for user=%+v", debugTag, user)
-	userID, err := dbAuthTemplate.UserWriteQry(debugTag+"VerifyRegistration:create", h.appConf.Db, user)
-	if err != nil {
-		log.Printf("%vVerifyRegistration failed to create user: %v", debugTag, err)
-		http.Error(w, "failed to create user account", http.StatusInternalServerError)
 		return
 	}
-
-	// Delete the registration verification token (one-time use)
-	_ = dbAuthTemplate.TokenDeleteQry(debugTag+"VerifyRegistration:del", h.appConf.Db, tok.ID)
-
-	log.Printf("%vVerifyRegistration user registered and verified: userID=%d, user %+v (pending admin activation)", debugTag, userID, user)
-
-	if err := handlerHelpers.NotifyAdminsUserReviewRequired(
-		debugTag+"VerifyRegistration:",
-		h.appConf.Db,
-		h.appConf.EmailSvc,
-		h.appConf.Settings.AdminNotifyGroup,
-		userID,
-		user.Username,
-		user.Email.String,
-		user.Name,
-	); err != nil {
-		log.Printf("%vVerifyRegistration failed to send admin notification: %v", debugTag, err)
-	}
-
 	handlerHelpers.WriteJSON(w, http.StatusCreated, map[string]any{
 		"status":  "account_verified",
 		"message": "account created and verified, pending admin approval",
@@ -378,6 +237,10 @@ func (h *Handler) VerifyRegistration(w http.ResponseWriter, r *http.Request) {
 // Expects: {"username": "..."} or {"email": "..."}
 // Returns: OTP sent to email
 func (h *Handler) LoginSendOTP(w http.ResponseWriter, r *http.Request) {
+	if h.appConf == nil || h.appConf.EmailService() == nil {
+		http.Error(w, "email service unavailable", 503)
+		return
+	}
 	var payload struct {
 		Username string `json:"username"`
 		Email    string `json:"email"`
@@ -387,7 +250,7 @@ func (h *Handler) LoginSendOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := handlerHelpers.FindUserByUsernameOrEmail(debugTag+"LoginSendOTP:", h.appConf.Db, payload.Username, payload.Email)
+	user, err := h.loginAccount(r.Context(), payload.Username, payload.Email)
 	if err != nil && payload.Username == "" && payload.Email == "" {
 		http.Error(w, "username or email required", http.StatusBadRequest)
 		return
@@ -409,22 +272,7 @@ func (h *Handler) LoginSendOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create OTP token valid for 15 minutes and send email
-	subject := "Your one-time password (OTP)"
-	_, emailSent, err := handlerHelpers.CreateNamedTokenAndSendEmail(
-		debugTag+"LoginSendOTP:",
-		h.appConf.Db,
-		h.appConf.EmailSvc,
-		user.ID,
-		h.appConf.Settings.Host,
-		"login-otp",
-		time.Now().Add(15*time.Minute),
-		user.Email.String,
-		subject,
-		func(token string) string {
-			return fmt.Sprintf("Hi %s,\n\nYour one-time password is: %s\n\nThis code expires in 15 minutes. Enter this code to log in.\n\nIf you didn't request this, please ignore this email.", user.Name, token)
-		},
-		true,
-	)
+	emailSent, err := h.authentication().SendOTP(r.Context(), h.appConf.EmailService(), h.appConf.Settings.Host, "login-otp", user, true)
 	if err != nil {
 		log.Printf("%vLoginSendOTP failed to create OTP token: %v", debugTag, err)
 		handlerHelpers.WriteInternalServerError(w, "failed to send OTP email")
@@ -443,58 +291,7 @@ func (h *Handler) LoginSendOTP(w http.ResponseWriter, r *http.Request) {
 // Expects: {"token": "...", "remember_me": true/false}
 // Returns: session cookie with user info
 func (h *Handler) VerifyOTP(w http.ResponseWriter, r *http.Request) {
-	var payload struct {
-		Token      string `json:"token"`
-		RememberMe bool   `json:"remember_me"`
-	}
-	if err := handlerHelpers.DecodeJSONBody(r, &payload); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
-		return
-	}
-
-	if payload.Token == "" {
-		http.Error(w, "OTP token is required", http.StatusBadRequest)
-		return
-	}
-
-	userID, user, err := handlerHelpers.VerifyOTPTokenAndLoadUser(debugTag+"VerifyOTP:", h.appConf.Db, "login-otp", payload.Token, false)
-	if err != nil {
-		if errors.Is(err, handlerHelpers.ErrAuthTokenInvalid) {
-			log.Printf("%vVerifyOTP OTP token not found: %v", debugTag, err)
-			http.Error(w, "invalid or expired OTP", http.StatusForbidden)
-			return
-		}
-
-		if errors.Is(err, handlerHelpers.ErrAuthUserNotFound) {
-			log.Printf("%vVerifyOTP failed to read user: %v", debugTag, err)
-			http.Error(w, "user not found", http.StatusInternalServerError)
-			return
-		}
-
-		log.Printf("%vVerifyOTP unexpected verification failure: %v", debugTag, err)
-		http.Error(w, "failed to verify OTP", http.StatusInternalServerError)
-		return
-	}
-
-	// Create session with appropriate expiry
-	sessionExpiry := handlerHelpers.SessionExpiryFromRememberMe(payload.RememberMe)
-
-	if err := handlerHelpers.CreateAndSetSessionCookie(debugTag+"VerifyOTP:", w, h.appConf.Db, userID, h.appConf.Settings.Host, sessionExpiry); err != nil {
-		log.Printf("%vVerifyOTP failed to create session token: %v", debugTag, err)
-		http.Error(w, "failed to create session", http.StatusInternalServerError)
-		return
-	}
-
-	log.Printf("%vVerifyOTP OTP verified and session created for user %d (remember_me=%v)", debugTag, userID, payload.RememberMe)
-
-	// Return user info
-	handlerHelpers.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":   "logged_in",
-		"user_id":  user.ID,
-		"username": user.Username,
-		"email":    user.Email.String,
-		"name":     user.Name,
-	})
+	h.verifyLoginOTP(w, r, "login-otp")
 }
 
 type RestResource struct {
@@ -507,90 +304,45 @@ type RestResource struct {
 // This is used to determine if a user is permitted to access the resource
 // func setRestResource(session *mdlSession.Session, r *http.Request) error {
 func (h *Handler) setRestResource(r *http.Request) (RestResource, error) {
-	var err error
-	var urlSplit []string
-	var apiVersion string
-	var control RestResource
-
-	control.PrevURL = r.URL.Path //PrevURL is written to some of the forms in the browser so that it can be supplied back to the server when a form is submitted
-	urlSplit = strings.Split(control.PrevURL, "/")
-	if len(urlSplit) == 0 {
-		log.Printf("%v %v %v %v %+v %v %v %+v %v %+v", debugTag+"SetRestResource ", "err =", err, "urlSplit =", urlSplit, len(urlSplit), "control =", control, "r =", r)
-		err = errors.New(debugTag + "SetRestResource - Resource info not found") //this is the error returned if a valid resource is not identified
-		return RestResource{}, err
+	route := mux.CurrentRoute(r)
+	if route == nil {
+		return RestResource{}, errors.New("route capability is not declared")
 	}
-	control.AccessMethod = r.Method // get, put, post, del, ...
-	switch urlSplit[1] {
-	case "api":
-		apiVersion = urlSplit[2]
-		switch apiVersion {
-		case "v1":
-			switch len(urlSplit) {
-			case 3:
-				control.ResourceName = urlSplit[3]
-			case 4:
-				control.ResourceName = urlSplit[3]
-			case 5:
-				control.ResourceName = urlSplit[3]
-			case 6:
-				control.ResourceName = urlSplit[3]
-			case 7:
-				if urlSplit[4] == "checkout" {
-					// Keep checkout actions (create/check/success/cancel) bound to the bookings resource.
-					control.ResourceName = urlSplit[3]
-				} else {
-					control.ResourceName = urlSplit[5]
-				}
-			default:
-				log.Printf("%v %v %v %v %+v %v %v %+v %v %+v", debugTag+"SetRestResource invalid url: ", "err =", err, "urlSplit =", urlSplit, len(urlSplit), "control =", control, "r =", r)
-				return RestResource{}, errors.New(debugTag + "setRestResource invalid url")
-			}
-		default:
-			log.Printf("%v %v %v %v %+v %v %v %+v %v %+v", debugTag+"SetRestResource invalid url: ", "err =", err, "urlSplit =", urlSplit, len(urlSplit), "control =", control, "r =", r)
-			return RestResource{}, errors.New(debugTag + "setRestResource invalid url")
-		}
-	default:
-		log.Printf("%v %v %v %v %+v %v %v %+v %v %+v", debugTag+"SetRestResource invalid url: ", "err =", err, "urlSplit =", urlSplit, len(urlSplit), "control =", control, "r =", r)
-		return RestResource{}, errors.New(debugTag + "setRestResource invalid url")
+	name := route.GetName()
+	if !strings.HasPrefix(name, "capability:") || strings.TrimPrefix(name, "capability:") == "" {
+		return RestResource{}, errors.New("route capability is not declared")
 	}
-
-	// Reuse existing own-scope profile capability model via myBookings resource.
-	if strings.EqualFold(control.ResourceName, "myProfile") {
-		control.ResourceName = "myBookings"
-	}
-
-	return control, err
+	return RestResource{PrevURL: r.URL.Path, ResourceName: strings.TrimPrefix(name, "capability:"), AccessMethod: r.Method}, nil
 }
 
 // SessionCheck is used by the client to see if the token it is using is still valid, if it is valid the the client is still logged in.
 func (h *Handler) SessionCheck(w http.ResponseWriter, r *http.Request) {
 	var err error
-	var token models.Token
 	var user models.User
-	restResource, err := h.setRestResource(r) //stores prev-URL for redirect
+	_, err = h.setRestResource(r)
 	if err != nil {
-		log.Println(debugTag+"Handler.SessionCheckRestHandler", "err =", err, "restResource =", restResource, "r =", r)
+		log.Print(debugTag + "request authorization failed")
 	}
 	sessionToken, err := r.Cookie("session")
 	if err == http.ErrNoCookie { // If there is no session cookie
-		log.Println(debugTag+"Handler.SessionCheckRestHandler - Authentication required ", "sessionToken=", sessionToken, "err =", err)
+		log.Print(debugTag + "SessionCheck authentication required")
 		w.WriteHeader(http.StatusNetworkAuthenticationRequired)
 		w.Write([]byte("Logon required - You don't have access to the requested resource."))
 		return
 	} else { // If there is a session cookie try to find it in the repository
 		//token, err = h.FindSessionToken(sessionToken.Value) //This succeeds if the cookie is in the DB and the user is current
-		token, err = dbAuthTemplate.FindSessionToken(debugTag, h.appConf.Db, sessionToken.Value)
+		principal, err := (authService.Service{Store: authStore.Store{DB: h.appConf.Db}}).Session(r.Context(), sessionToken.Value)
 		//user.User.ID = user.Session.UserID
 		if err != nil { // could not find user sessionToken so user is not authorised
-			log.Println(debugTag+"Handler.SessionCheckRestHandler - Not authorised ", "token =", token, "err =", err)
+			log.Print(debugTag + "SessionCheck invalid session")
 			w.WriteHeader(http.StatusNetworkAuthenticationRequired)
 			w.Write([]byte("Token not authorised - You don't have access to the requested resource."))
 			return
 		} else { //Session cookie found, get user details and return to client
 			//user, err = h.UserReadQry(token.UserID)
-			user, err := dbAuthTemplate.UserReadQry(debugTag+"Handler.AccountValidate ", h.appConf.Db, token.UserID)
+			user, err = (authStore.Store{DB: h.appConf.Db}).User(r.Context(), principal.ID)
 			if err != nil {
-				log.Printf("%v %v %v %v %+v %v %+v", debugTag+"Handler.SessionCheckRestHandler - User not found", "err =", err, "user =", user, "sessionToken =", sessionToken)
+				log.Print(debugTag + "SessionCheck user lookup failed")
 				w.WriteHeader(http.StatusInternalServerError)
 				w.Write([]byte("User not found."))
 				return
@@ -604,6 +356,10 @@ func (h *Handler) SessionCheck(w http.ResponseWriter, r *http.Request) {
 // Expects: {"username": "...", "password": "..."}
 // Returns: OTP sent to registered email
 func (h *Handler) LoginWithPassword(w http.ResponseWriter, r *http.Request) {
+	if h.appConf == nil || h.appConf.EmailService() == nil {
+		http.Error(w, "email service unavailable", 503)
+		return
+	}
 	var payload models.LoginWithPasswordPayload
 	if err := handlerHelpers.DecodeJSONBody(r, &payload); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -616,7 +372,7 @@ func (h *Handler) LoginWithPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Look up user by username or email
-	user, err := handlerHelpers.FindUserByUsernameOrEmail(debugTag+"LoginWithPassword:", h.appConf.Db, payload.Username, payload.Email)
+	user, err := h.loginAccount(r.Context(), payload.Username, payload.Email)
 	if err != nil {
 		// Don't reveal whether user exists - send generic response for security
 		log.Printf("%vLoginWithPassword user not found for password login: %v", debugTag, err)
@@ -647,22 +403,7 @@ func (h *Handler) LoginWithPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Password is valid; now create and send OTP token
-	subject := "Your one-time password (OTP)"
-	_, emailSent, err := handlerHelpers.CreateNamedTokenAndSendEmail(
-		debugTag+"LoginWithPassword:",
-		h.appConf.Db,
-		h.appConf.EmailSvc,
-		user.ID,
-		h.appConf.Settings.Host,
-		"password-login-otp",
-		time.Now().Add(15*time.Minute),
-		user.Email.String,
-		subject,
-		func(token string) string {
-			return fmt.Sprintf("Hi %s,\n\nYour one-time password is: %s\n\nThis code expires in 15 minutes. Enter this code to log in.\n\nIf you didn't request this, please ignore this email.", user.Name, token)
-		},
-		!h.appConf.Settings.DevMode,
-	)
+	emailSent, err := h.authentication().SendOTP(r.Context(), h.appConf.EmailService(), h.appConf.Settings.Host, "password-login-otp", user, !h.appConf.Settings.DevMode)
 	if err != nil {
 		log.Printf("%vLoginWithPassword failed to send OTP email: %v", debugTag, err)
 		if h.appConf.Settings.DevMode {
@@ -696,62 +437,5 @@ func (h *Handler) LoginWithPassword(w http.ResponseWriter, r *http.Request) {
 // Expects: {"token": "...", "remember_me": true/false}
 // Returns: session cookie with user info
 func (h *Handler) VerifyPasswordOTP(w http.ResponseWriter, r *http.Request) {
-	var payload struct {
-		Token      string `json:"token"`
-		RememberMe bool   `json:"remember_me"`
-	}
-	if err := handlerHelpers.DecodeJSONBody(r, &payload); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
-		return
-	}
-
-	if payload.Token == "" {
-		http.Error(w, "token required", http.StatusBadRequest)
-		return
-	}
-
-	userID, user, err := handlerHelpers.VerifyOTPTokenAndLoadUser(debugTag+"VerifyPasswordOTP:", h.appConf.Db, "password-login-otp", payload.Token, true)
-	if err != nil {
-		if errors.Is(err, handlerHelpers.ErrAuthTokenInvalid) {
-			log.Printf("%v OTP token not found or invalid: %v", debugTag, err)
-			http.Error(w, "invalid or expired OTP", http.StatusForbidden)
-			return
-		}
-
-		if errors.Is(err, handlerHelpers.ErrAuthUserNotFound) {
-			log.Printf("%v failed to read user: %v", debugTag, err)
-			http.Error(w, "user not found", http.StatusInternalServerError)
-			return
-		}
-
-		if errors.Is(err, handlerHelpers.ErrAuthUserInactive) {
-			log.Printf("%v user account not active", debugTag)
-			http.Error(w, "user account not active", http.StatusForbidden)
-			return
-		}
-
-		log.Printf("%v unexpected verification failure: %v", debugTag, err)
-		http.Error(w, "failed to verify OTP", http.StatusInternalServerError)
-		return
-	}
-
-	// Create session with appropriate expiry
-	sessionExpiry := handlerHelpers.SessionExpiryFromRememberMe(payload.RememberMe)
-
-	if err := handlerHelpers.CreateAndSetSessionCookie(debugTag+"VerifyPasswordOTP:", w, h.appConf.Db, userID, h.appConf.Settings.Host, sessionExpiry); err != nil {
-		log.Printf("%v failed to create session token: %v", debugTag, err)
-		http.Error(w, "failed to create session", http.StatusInternalServerError)
-		return
-	}
-
-	log.Printf("%v password OTP verified and session created for user %d (remember_me=%v)", debugTag, userID, payload.RememberMe)
-
-	// Return user info
-	handlerHelpers.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":   "logged_in",
-		"user_id":  user.ID,
-		"username": user.Username,
-		"email":    user.Email.String,
-		"name":     user.Name,
-	})
+	h.verifyLoginOTP(w, r, "password-login-otp")
 }

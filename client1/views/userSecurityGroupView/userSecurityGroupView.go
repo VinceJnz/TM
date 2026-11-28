@@ -1,16 +1,18 @@
 package userSecurityGroupView
 
 import (
+	"client1/v2/app/api"
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/securityGroupView"
 	"client1/v2/views/utils/viewHelpers"
+	safehtml "html"
 	"log"
 	"net/http"
 	"strconv"
 	"syscall/js"
-	"time"
 )
 
 const debugTag = "userSecurityGroupView."
@@ -49,15 +51,7 @@ type GroupRecord struct {
 	Name string `json:"name"`
 }
 
-type TableData struct {
-	ID       int       `json:"id"`
-	UserID   int       `json:"user_id"`
-	User     string    `json:"user_name"`
-	GroupID  int       `json:"group_id"`
-	Group    string    `json:"group_name"`
-	Created  time.Time `json:"created"`
-	Modified time.Time `json:"modified"`
-}
+type TableData = api.UserGroupDTO
 
 type UI struct {
 	GroupID js.Value
@@ -68,6 +62,8 @@ type children struct {
 }
 
 type ItemEditor struct {
+	load httpProcessor.LoadScope
+
 	appCore  *appCore.AppCore
 	client   *httpProcessor.Client
 	document js.Value
@@ -86,6 +82,7 @@ type ItemEditor struct {
 	RecordState   RecordState
 	Children      children
 	GroupRecords  []GroupRecord
+	Page          httpProcessor.Page
 }
 
 // New creates a new ItemEditor instance
@@ -129,6 +126,10 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 }
 
 func (editor *ItemEditor) ResetView() {
+	viewHelpers.CancelDialogs(editor.Div)
+	editor.load.Cancel()
+	editor.RecordState = RecordStateReloadRequired
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.EditDiv.Set("innerHTML", "")
 	editor.ListDiv.Set("innerHTML", "")
@@ -149,6 +150,10 @@ func (editor *ItemEditor) Toggle() {
 }
 
 func (editor *ItemEditor) Hide() {
+	viewHelpers.CancelDialogs(editor.Div)
+	editor.load.Cancel()
+	editor.RecordState = RecordStateReloadRequired
+
 	editor.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -185,15 +190,13 @@ func (editor *ItemEditor) NewDropdown(value int, labelText, htmlID string) (obje
 	stateDropDown.Set("id", htmlID)
 
 	// Create the elements to put in the select element
-	for _, item := range editor.GroupRecords {
+	for _, item := range viewHelpers.AlphabeticalChoices(editor.GroupRecords, func(group GroupRecord) string { return group.Name }) {
 		optionElement := editor.document.Call("createElement", "option")
 		optionElement.Set("value", item.ID)
 		optionElement.Set("text", item.Name)
-		if value == item.ID {
-			optionElement.Set("selected", true)
-		}
 		stateDropDown.Call("appendChild", optionElement)
 	}
+	viewHelpers.SelectRecord(stateDropDown, value, true)
 	fieldset.Call("appendChild", stateDropDown)
 
 	// Create an span element of error messages
@@ -210,6 +213,11 @@ func (editor *ItemEditor) onCompletionMsg(Msg string) {
 
 // populateEditForm populates the item edit form with the current item's data
 func (editor *ItemEditor) populateEditForm() {
+	method := "POST"
+	if editor.CurrentRecord.ID > 0 {
+		method = "PUT"
+	}
+	defer viewHelpers.ResourceActions(editor.EditDiv, editor.appCore, ApiURL, method)
 	editor.EditDiv.Set("innerHTML", "") // Clear existing content
 	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "editForm")
 
@@ -277,7 +285,6 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 		editor.onCompletionMsg("Invalid item state for submission")
 	}
 
-	editor.resetEditForm()
 	return nil
 }
 
@@ -290,7 +297,18 @@ func (editor *ItemEditor) cancelItemEdit(this js.Value, p []js.Value) interface{
 // UpdateItem updates an existing item record in the item list
 func (editor *ItemEditor) UpdateItem(item TableData) {
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item)
+	if err := editor.client.Request(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, api.MembershipPayload(item)); err != nil {
+		editor.updateStateDisplay(ItemStateEditing)
+		viewHelpers.ConflictReload(editor.Div, err, func() {
+			editor.resetEditForm()
+			editor.RecordState = RecordStateReloadRequired
+			editor.FetchItems()
+		})
+		editor.onCompletionMsg("Change failed. " + err.Error())
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(ItemStateNone)
@@ -300,7 +318,13 @@ func (editor *ItemEditor) UpdateItem(item TableData) {
 // AddItem adds a new item to the item list
 func (editor *ItemEditor) AddItem(item TableData) {
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPost, ApiURL, nil, &item)
+	if err := editor.client.Request(http.MethodPost, ApiURL, nil, api.MembershipPayload(item)); err != nil {
+		editor.updateStateDisplay(ItemStateAdding)
+		editor.onCompletionMsg("Change failed; please retry.")
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(ItemStateNone)
@@ -308,46 +332,53 @@ func (editor *ItemEditor) AddItem(item TableData) {
 }
 
 func (editor *ItemEditor) FetchItems() {
-	if editor.RecordState == RecordStateReloadRequired {
-		editor.RecordState = RecordStateCurrent
-		editor.updateStateDisplay(ItemStateFetching)
-		log.Printf("%sFetchItems() ParentID=%d", debugTag, editor.ParentID)
-		// Fetch child data first
-		editor.Children.Group.FetchItems()
-		// Fetch group records and security user group records in parallel
-		var groupRecs []GroupRecord
-		var records []TableData
-		// Create a channel for synchronization
-		done := make(chan bool, 2)
-		// Fetch available groups for dropdown
-		go func() {
-			editor.client.NewRequest(http.MethodGet, groupApiURL, &groupRecs, nil)
-			editor.GroupRecords = groupRecs
-			log.Printf("%sFetchItems() GroupRecords fetched, count=%d", debugTag, len(groupRecs))
-			done <- true
-		}()
-		// Fetch user's security group assignments
-		go func() {
-			editor.client.NewRequest(http.MethodGet, ApiURL, &records, nil)
-			editor.Records = records
-			log.Printf("%sFetchItems() UserGroupAssignments fetched, count=%d", debugTag, len(records))
-			done <- true
-		}()
-		// Wait for both fetches to complete
-		go func() {
-			<-done
-			<-done
-			log.Printf("%sFetchItems() Both fetches complete, calling populateItemList", debugTag)
-			editor.populateItemList()
-			editor.updateStateDisplay(ItemStateNone)
-		}()
+	if editor.RecordState != RecordStateReloadRequired {
+		return
 	}
+	editor.RecordState = RecordStateCurrent
+	editor.Children.Group.FetchItems()
+	ticket := editor.load.Start()
+	pending := editor.Page.Snapshot()
+	path := ApiURL
+	if editor.ParentID > 0 {
+		path += "?user_id=" + strconv.Itoa(editor.ParentID)
+	}
+	editor.updateStateDisplay(ItemStateFetching)
+	go func() {
+		var records []TableData
+		err := editor.client.PageRequestContext(ticket.Context, &pending, http.MethodGet, path, &records, nil)
+		var groupRecs []GroupRecord
+		if err == nil {
+			err = editor.client.RequestContext(ticket.Context, http.MethodGet, groupApiURL, &groupRecs, nil)
+		}
+		if !ticket.Finish(err) {
+			return
+		}
+		if err != nil {
+			editor.RecordState = RecordStateReloadRequired
+			editor.updateStateDisplay(ItemStateNone)
+			viewHelpers.RenderRetry(editor.ListDiv, editor.FetchItems)
+			return
+		}
+		editor.Page = pending
+		editor.GroupRecords = groupRecs
+		editor.Records = records
+		editor.populateItemList()
+		editor.updateStateDisplay(ItemStateNone)
+	}()
 }
-
 func (editor *ItemEditor) deleteItem(itemID int) {
 	go func() {
+		if !viewHelpers.Confirm(editor.Div, "Delete this record?") {
+			return
+		}
 		editor.updateStateDisplay(ItemStateDeleting)
-		editor.client.NewRequest(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil)
+		if err := editor.client.Request(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil); err != nil {
+			editor.updateStateDisplay(ItemStateNone)
+			editor.onCompletionMsg("Change failed; please retry.")
+			return
+		}
+
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(ItemStateNone)
@@ -356,12 +387,15 @@ func (editor *ItemEditor) deleteItem(itemID int) {
 }
 
 func (editor *ItemEditor) populateItemList() {
+	defer viewHelpers.ResourceActions(editor.ListDiv, editor.appCore, ApiURL, "")
+	defer viewHelpers.EmptyState(editor.ListDiv, len(editor.Records))
 	editor.ListDiv.Set("innerHTML", "") // Clear existing content
 	log.Printf("%spopulateItemList() ParentID=%d, Total Records=%d", debugTag, editor.ParentID, len(editor.Records))
 
 	// Add New Item button (only if ParentID is set)
 	if editor.ParentID > 0 {
-		addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add Security Group", "addNewItemButton")
+		addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add security group membership", "addNewItemButton")
+		viewHelpers.Action(addNewItemButton, "POST")
 		editor.ListDiv.Call("appendChild", addNewItemButton)
 	}
 
@@ -375,11 +409,11 @@ func (editor *ItemEditor) populateItemList() {
 		groupDiv := editor.document.Call("createElement", "div")
 		groupDiv.Set("id", debugTag+"groupDiv_"+strconv.Itoa(record.ID))
 		viewHelpers.SetStyles(groupDiv, map[string]string{
-			"border":          "1px solid #dbe4ef",
+			"border":          "1px solid var(--tm-border)",
 			"border-radius":   "6px",
 			"padding":         "8px",
 			"margin":          "4px 0",
-			"background":      "#fbfdff",
+			"background":      "var(--tm-surface)",
 			"font-size":       "0.9em",
 			"display":         "flex",
 			"align-items":     "center",
@@ -388,10 +422,10 @@ func (editor *ItemEditor) populateItemList() {
 		})
 
 		groupNameDiv := editor.document.Call("createElement", "div")
-		groupNameDiv.Set("innerHTML", "<strong>"+record.Group+"</strong>")
+		groupNameDiv.Set("innerHTML", "<strong>"+safehtml.EscapeString(record.Group)+"</strong>")
 		viewHelpers.SetStyles(groupNameDiv, map[string]string{
 			"flex-grow": "1",
-			"color":     "#1d2f45",
+			"color":     "var(--tm-text)",
 		})
 		groupDiv.Call("appendChild", groupNameDiv)
 
@@ -402,32 +436,34 @@ func (editor *ItemEditor) populateItemList() {
 		editButton := editor.document.Call("createElement", "button")
 		editButton.Set("innerHTML", "Edit")
 		editButton.Set("className", "btn btn-secondary")
+		viewHelpers.Action(editButton, "PUT")
 		viewHelpers.SetStyles(editButton, map[string]string{
 			"padding":   "2px 6px",
 			"font-size": "0.8em",
 		})
-		editButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		domEvents.Listen(editButton, "click", func(this js.Value, args []js.Value) interface{} {
 			if len(args) > 0 {
 				args[0].Call("stopPropagation")
 			}
-			editor.toggleGroupEditForm(record)
+			editor.toggleGroupEditForm(record, editButton)
 			return nil
-		}))
+		})
 
 		deleteButton := editor.document.Call("createElement", "button")
 		deleteButton.Set("innerHTML", "Delete")
 		deleteButton.Set("className", "btn btn-danger")
+		viewHelpers.Action(deleteButton, "DELETE")
 		viewHelpers.SetStyles(deleteButton, map[string]string{
 			"padding":   "2px 6px",
 			"font-size": "0.8em",
 		})
-		deleteButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		domEvents.Listen(deleteButton, "click", func(this js.Value, args []js.Value) interface{} {
 			if len(args) > 0 {
 				args[0].Call("stopPropagation")
 			}
 			editor.deleteItem(record.ID)
 			return nil
-		}))
+		})
 
 		actionDiv.Call("appendChild", editButton)
 		actionDiv.Call("appendChild", deleteButton)
@@ -440,9 +476,9 @@ func (editor *ItemEditor) populateItemList() {
 		viewHelpers.SetStyles(editContainer, map[string]string{
 			"display":                    "none",
 			"padding":                    "8px",
-			"background":                 "#f8fafb",
+			"background":                 "var(--tm-surface-muted)",
 			"margin":                     "-4px 0 4px 0",
-			"border":                     "1px solid #dbe4ef",
+			"border":                     "1px solid var(--tm-border)",
 			"border-top":                 "none",
 			"border-bottom-left-radius":  "6px",
 			"border-bottom-right-radius": "6px",
@@ -450,9 +486,15 @@ func (editor *ItemEditor) populateItemList() {
 		editor.ListDiv.Call("appendChild", editContainer)
 	}
 	log.Printf("%spopulateItemList() Complete, displayed items for ParentID=%d", debugTag, editor.ParentID)
+	viewHelpers.PageControls(editor.ListDiv,
+		&editor.Page, len(editor.Records), func() {
+			editor.RecordState = RecordStateReloadRequired
+			editor.FetchItems()
+		})
+
 }
 
-func (editor *ItemEditor) toggleGroupEditForm(record TableData) {
+func (editor *ItemEditor) toggleGroupEditForm(record TableData, trigger js.Value) {
 	editContainer := editor.document.Call("getElementById", debugTag+"editContainer_"+strconv.Itoa(record.ID))
 
 	// Check if edit form is already displayed
@@ -463,29 +505,41 @@ func (editor *ItemEditor) toggleGroupEditForm(record TableData) {
 		editContainer.Get("style").Call("setProperty", "display", "none")
 		editContainer.Set("innerHTML", "")
 	} else {
-		// Show the form
-		editor.CurrentRecord = record
-		editor.updateStateDisplay(ItemStateEditing)
-		editor.renderInlineGroupEditForm(editContainer, record)
 		editContainer.Get("style").Call("setProperty", "display", "block")
+		editor.renderInlineGroupEditForm(editContainer, record, trigger)
 	}
 }
 
-func (editor *ItemEditor) renderInlineGroupEditForm(container js.Value, record TableData) {
+func (editor *ItemEditor) renderInlineGroupEditForm(container js.Value, record TableData, trigger js.Value) {
 	container.Set("innerHTML", "") // Clear container
 
-	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "groupEditForm_"+strconv.Itoa(record.ID))
-
-	var localObjs UI
-
-	localObjs.GroupID, editor.UiComponents.GroupID = editor.NewDropdown(editor.CurrentRecord.GroupID, "Security Group", "itemGroup")
-	editor.UiComponents.GroupID.Call("setAttribute", "required", "true")
-
-	form.Call("appendChild", localObjs.GroupID)
+	controlID := debugTag + "membership_" + strconv.Itoa(record.ID)
+	field, input := editor.NewDropdown(record.GroupID, "Security Group", controlID)
+	input.Set("required", true)
+	form := viewHelpers.Form(func(_ js.Value, args []js.Value) any {
+		args[0].Call("preventDefault")
+		if editor.ItemState == ItemStateSaving || !input.Call("reportValidity").Bool() {
+			return nil
+		}
+		groupID, err := strconv.Atoi(input.Get("value").String())
+		if err != nil {
+			return nil
+		}
+		item := record
+		item.GroupID = groupID
+		go editor.UpdateItem(item)
+		return nil
+	}, editor.document, controlID+"_form")
+	form.Call("appendChild", field)
 
 	// Create submit and cancel buttons
-	submitBtn := viewHelpers.SubmitButton(editor.document, "Submit", "submitGroupEditBtn")
-	cancelBtn := viewHelpers.Button(editor.cancelInlineGroupEdit, editor.document, "Cancel", "cancelGroupEditBtn")
+	submitBtn := viewHelpers.SubmitButton(editor.document, "Submit", controlID+"_submit")
+	cancelBtn := viewHelpers.Button(func(js.Value, []js.Value) any {
+		container.Get("style").Call("setProperty", "display", "none")
+		container.Set("innerHTML", "")
+		trigger.Call("focus")
+		return nil
+	}, editor.document, "Cancel", controlID+"_cancel")
 
 	viewHelpers.StyleButtonPrimary(submitBtn)
 	viewHelpers.StyleButtonSecondary(cancelBtn)
@@ -493,17 +547,10 @@ func (editor *ItemEditor) renderInlineGroupEditForm(container js.Value, record T
 	form.Call("appendChild", buttonRow)
 
 	container.Call("appendChild", form)
-}
-
-func (editor *ItemEditor) cancelInlineGroupEdit(this js.Value, p []js.Value) interface{} {
-	if editor.CurrentRecord.ID > 0 {
-		editContainer := editor.document.Call("getElementById", debugTag+"editContainer_"+strconv.Itoa(editor.CurrentRecord.ID))
-		editContainer.Get("style").Call("setProperty", "display", "none")
-		editContainer.Set("innerHTML", "")
-	}
-	return nil
+	input.Call("focus")
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState ItemState) {
-	viewHelpers.SetItemStateFromLocal(editor.events, &editor.ItemState, newState, debugTag)
+	viewHelpers.Pending(editor.Div, int(newState) == 1 || int(newState) == 4 || int(newState) == 5)
+	editor.ItemState = newState
 }

@@ -1,16 +1,18 @@
 package securityGroupView
 
 import (
+	"client1/v2/app/api"
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/securityGroupResourceView"
 	"client1/v2/views/utils/viewHelpers"
+	safehtml "html"
 	"log"
 	"net/http"
 	"strconv"
 	"syscall/js"
-	"time"
 )
 
 const debugTag = "securityGroupView."
@@ -43,13 +45,7 @@ const (
 
 const ApiURL = "/securityGroup"
 
-type TableData struct {
-	ID          int       `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Created     time.Time `json:"created"`
-	Modified    time.Time `json:"modified"`
-}
+type TableData = api.GroupDTO
 
 type UI struct {
 	Name        js.Value
@@ -60,6 +56,10 @@ type children struct {
 }
 
 type ItemEditor struct {
+	nestedLoads []*securityGroupResourceView.ItemEditor
+	load        httpProcessor.LoadScope
+	Page        httpProcessor.Page
+
 	appCore  *appCore.AppCore
 	client   *httpProcessor.Client
 	document js.Value
@@ -71,6 +71,7 @@ type ItemEditor struct {
 	UiComponents  UI
 	Div           js.Value
 	EditDiv       js.Value
+	rowEditor     viewHelpers.RowEditor
 	ListDiv       js.Value
 	StateDiv      js.Value
 	ParentID      int
@@ -97,7 +98,7 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 	// Create a div for displayingthe editor
 	editor.EditDiv = editor.document.Call("createElement", "div")
 	editor.EditDiv.Set("id", debugTag+"itemEditDiv")
-	editor.Div.Call("appendChild", editor.EditDiv)
+	editor.rowEditor.Mount(editor.Div, editor.EditDiv)
 
 	// Create a div for displaying the list
 	editor.ListDiv = editor.document.Call("createElement", "div")
@@ -120,6 +121,15 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 }
 
 func (editor *ItemEditor) ResetView() {
+	editor.rowEditor.CloseIfInline()
+	viewHelpers.CancelDialogs(editor.Div)
+	for _, child := range editor.nestedLoads {
+		child.Hide()
+	}
+	editor.nestedLoads = nil
+	editor.load.Cancel()
+	editor.RecordState = RecordStateReloadRequired
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.EditDiv.Set("innerHTML", "")
 	editor.ListDiv.Set("innerHTML", "")
@@ -140,6 +150,13 @@ func (editor *ItemEditor) Toggle() {
 }
 
 func (editor *ItemEditor) Hide() {
+	viewHelpers.CancelDialogs(editor.Div)
+	for _, child := range editor.nestedLoads {
+		child.Hide()
+	}
+	editor.load.Cancel()
+	editor.RecordState = RecordStateReloadRequired
+
 	editor.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -151,6 +168,9 @@ func (editor *ItemEditor) Display() {
 
 // NewItemData initializes a new item for adding
 func (editor *ItemEditor) NewItemData(this js.Value, p []js.Value) interface{} {
+	if editor.ItemState == ItemStateSaving || !editor.rowEditor.Open(js.Undefined(), this) {
+		return nil
+	}
 	editor.updateStateDisplay(ItemStateAdding)
 	editor.CurrentRecord = TableData{}
 
@@ -171,15 +191,13 @@ func (editor *ItemEditor) NewDropdown(value int, labelText, htmlID string) (obje
 	StateDropDown.Set("id", htmlID)
 
 	// Create the elements to put in the select element
-	for _, item := range editor.Records {
+	for _, item := range viewHelpers.AlphabeticalChoices(editor.Records, func(item TableData) string { return item.Name }) {
 		optionElement := editor.document.Call("createElement", "option")
 		optionElement.Set("value", item.ID)
 		optionElement.Set("text", item.Name)
-		if value == item.ID {
-			optionElement.Set("selected", true)
-		}
 		StateDropDown.Call("appendChild", optionElement)
 	}
+	viewHelpers.SelectRecord(StateDropDown, value, true)
 	fieldset.Call("appendChild", StateDropDown)
 
 	// Create an span element of error messages
@@ -196,6 +214,11 @@ func (editor *ItemEditor) onCompletionMsg(Msg string) {
 
 // populateEditForm populates the item edit form with the current item's data
 func (editor *ItemEditor) populateEditForm() {
+	method := "POST"
+	if editor.CurrentRecord.ID > 0 {
+		method = "PUT"
+	}
+	defer viewHelpers.ResourceActions(editor.EditDiv, editor.appCore, ApiURL, method)
 	editor.EditDiv.Set("innerHTML", "") // Clear existing content
 	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "editForm")
 
@@ -222,6 +245,7 @@ func (editor *ItemEditor) populateEditForm() {
 
 	// Append form to editor div
 	editor.EditDiv.Call("appendChild", form)
+	editor.rowEditor.Focus()
 
 	// Make sure the form is visible
 	editor.EditDiv.Get("style").Set("display", "block")
@@ -229,7 +253,7 @@ func (editor *ItemEditor) populateEditForm() {
 
 func (editor *ItemEditor) resetEditForm() {
 	// Clear existing content
-	editor.EditDiv.Set("innerHTML", "")
+	editor.rowEditor.Close(true)
 
 	// Reset CurrentItem
 	editor.CurrentRecord = TableData{}
@@ -262,7 +286,6 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 		editor.onCompletionMsg("Invalid item state for submission")
 	}
 
-	editor.resetEditForm()
 	return nil
 }
 
@@ -275,7 +298,18 @@ func (editor *ItemEditor) cancelItemEdit(this js.Value, p []js.Value) interface{
 // UpdateItem updates an existing item record in the item list
 func (editor *ItemEditor) UpdateItem(item TableData) {
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item)
+	if err := editor.client.Request(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, api.GroupPayload(item)); err != nil {
+		editor.updateStateDisplay(ItemStateEditing)
+		viewHelpers.ConflictReload(editor.EditDiv, err, func() {
+			editor.resetEditForm()
+			editor.RecordState = RecordStateReloadRequired
+			editor.FetchItems()
+		})
+		editor.onCompletionMsg("Change failed. " + err.Error())
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(ItemStateNone)
@@ -285,7 +319,13 @@ func (editor *ItemEditor) UpdateItem(item TableData) {
 // AddItem adds a new item to the item list
 func (editor *ItemEditor) AddItem(item TableData) {
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPost, ApiURL, nil, &item)
+	if err := editor.client.Request(http.MethodPost, ApiURL, nil, api.GroupPayload(item)); err != nil {
+		editor.updateStateDisplay(ItemStateAdding)
+		editor.onCompletionMsg("Change failed; please retry.")
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(ItemStateNone)
@@ -293,24 +333,46 @@ func (editor *ItemEditor) AddItem(item TableData) {
 }
 
 func (editor *ItemEditor) FetchItems() {
-	if editor.RecordState == RecordStateReloadRequired {
-		editor.RecordState = RecordStateCurrent
-		// Fetch child data
-		go func() {
-			var records []TableData
-			editor.updateStateDisplay(ItemStateFetching)
-			editor.client.NewRequest(http.MethodGet, ApiURL, &records, nil)
-			editor.Records = records
-			editor.populateItemList()
-			editor.updateStateDisplay(ItemStateNone)
-		}()
+	if editor.RecordState != RecordStateReloadRequired {
+		return
 	}
-}
+	editor.RecordState = RecordStateCurrent
 
+	ticket := editor.load.Start()
+	pending := editor.Page.Snapshot()
+	editor.updateStateDisplay(ItemStateFetching)
+	go func() {
+		var records []TableData
+		err := editor.client.PageRequestContext(ticket.Context, &pending, http.MethodGet, ApiURL, &records, nil)
+
+		if !ticket.Finish(err) {
+			return
+		}
+		if err != nil {
+			editor.RecordState = RecordStateReloadRequired
+			editor.updateStateDisplay(ItemStateNone)
+			viewHelpers.RenderRetry(editor.ListDiv, editor.FetchItems)
+			return
+		}
+		editor.Page = pending
+
+		editor.Records = records
+		editor.populateItemList()
+		editor.updateStateDisplay(ItemStateNone)
+	}()
+}
 func (editor *ItemEditor) deleteItem(itemID int) {
 	go func() {
+		if !viewHelpers.Confirm(editor.Div, "Delete this record?") {
+			return
+		}
 		editor.updateStateDisplay(ItemStateDeleting)
-		editor.client.NewRequest(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil)
+		if err := editor.client.Request(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil); err != nil {
+			editor.updateStateDisplay(ItemStateNone)
+			editor.onCompletionMsg("Change failed; please retry.")
+			return
+		}
+
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(ItemStateNone)
@@ -319,10 +381,18 @@ func (editor *ItemEditor) deleteItem(itemID int) {
 }
 
 func (editor *ItemEditor) populateItemList() {
+	editor.rowEditor.CloseIfInline()
+	defer viewHelpers.ResourceActions(editor.ListDiv, editor.appCore, ApiURL, "")
+	defer viewHelpers.EmptyState(editor.ListDiv, len(editor.Records))
+	for _, child := range editor.nestedLoads {
+		child.Hide()
+	}
+	editor.nestedLoads = nil
 	editor.ListDiv.Set("innerHTML", "") // Clear existing content
 
-	// Add New Item button
-	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add New Item", "addNewItemButton")
+	// Create action
+	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add security group", "addNewItemButton")
+	viewHelpers.Action(addNewItemButton, "POST")
 	editor.ListDiv.Call("appendChild", addNewItemButton)
 
 	for _, i := range editor.Records {
@@ -331,90 +401,89 @@ func (editor *ItemEditor) populateItemList() {
 		// Create main group card
 		groupCard := editor.document.Call("createElement", "div")
 		groupCard.Set("id", debugTag+"groupCard")
-		viewHelpers.SetStyles(groupCard, map[string]string{
-			"border":        "1px solid #cfd9e6",
-			"border-radius": "8px",
-			"padding":       "8px",
-			"margin-bottom": "8px",
-			"background":    "#ffffff",
-		})
+		groupCard.Set("className", "tm-card")
 
 		// Header with toggle and group name
 		headerDiv := editor.document.Call("createElement", "div")
-		headerDiv.Get("style").Call("setProperty", "display", "flex")
-		headerDiv.Get("style").Call("setProperty", "align-items", "center")
-		headerDiv.Get("style").Call("setProperty", "gap", "8px")
+		headerDiv.Set("className", "tm-admin-record-header")
 
 		toggleIndicator := editor.document.Call("createElement", "span")
-		toggleIndicator.Set("innerHTML", "▶")
-		viewHelpers.SetStyles(toggleIndicator, map[string]string{
-			"font-size": "0.8em",
-			"color":     "#4f647a",
-			"width":     "12px",
-		})
-		headerDiv.Call("appendChild", toggleIndicator)
+		toggleIndicator.Set("textContent", "\u25b6")
+		toggleIndicator.Call("setAttribute", "aria-hidden", "true")
+		toggleIndicator.Set("className", "tm-disclosure-indicator")
 
-		groupName := editor.document.Call("createElement", "div")
-		groupName.Set("innerHTML", "<strong>"+record.Name+"</strong>")
+		groupName := editor.document.Call("createElement", "button")
+		groupName.Set("type", "button")
+		groupName.Set("className", "tm-disclosure")
+		groupName.Call("setAttribute", "aria-expanded", "false")
+		groupName.Set("innerHTML", "<strong>"+safehtml.EscapeString(record.Name)+"</strong>")
 		viewHelpers.SetStyles(groupName, map[string]string{
 			"font-size": "0.98em",
-			"color":     "#1d2f45",
+			"color":     "var(--tm-text)",
 			"flex-grow": "1",
 		})
+		groupName.Call("prepend", toggleIndicator)
 		headerDiv.Call("appendChild", groupName)
 
 		// Edit button
 		editButton := editor.document.Call("createElement", "button")
 		editButton.Set("innerHTML", "Edit")
 		editButton.Set("className", "btn btn-secondary")
+		viewHelpers.Action(editButton, "PUT")
 		viewHelpers.SetStyles(editButton, map[string]string{
 			"padding":   "4px 8px",
 			"font-size": "0.82em",
 		})
-		editButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		domEvents.Listen(editButton, "click", func(this js.Value, args []js.Value) interface{} {
 			if len(args) > 0 {
 				args[0].Call("stopPropagation")
+			}
+			if editor.ItemState == ItemStateSaving || !editor.rowEditor.Open(groupCard, editButton) {
+				return nil
 			}
 			editor.CurrentRecord = record
 			editor.updateStateDisplay(ItemStateEditing)
 			editor.populateEditForm()
 			return nil
-		}))
+		})
 		headerDiv.Call("appendChild", editButton)
 
 		// Delete button
 		deleteButton := editor.document.Call("createElement", "button")
 		deleteButton.Set("innerHTML", "Delete")
 		deleteButton.Set("className", "btn btn-danger")
+		viewHelpers.Action(deleteButton, "DELETE")
 		viewHelpers.SetStyles(deleteButton, map[string]string{
 			"padding":   "4px 8px",
 			"font-size": "0.82em",
 		})
-		deleteButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		domEvents.Listen(deleteButton, "click", func(this js.Value, args []js.Value) interface{} {
 			if len(args) > 0 {
 				args[0].Call("stopPropagation")
 			}
 			editor.deleteItem(record.ID)
 			return nil
-		}))
+		})
 		headerDiv.Call("appendChild", deleteButton)
 
 		groupCard.Call("appendChild", headerDiv)
 
 		// Resources container (initially hidden)
 		resourcesContainer := editor.document.Call("createElement", "div")
+		resourcesContainer.Set("id", "securityGroupView-details-"+strconv.Itoa(record.ID))
+		groupName.Call("setAttribute", "aria-controls", resourcesContainer.Get("id"))
 		resourcesContainer.Get("style").Call("setProperty", "display", "none")
 		resourcesContainer.Get("style").Call("setProperty", "margin-top", "8px")
 		viewHelpers.SetStyles(resourcesContainer, map[string]string{
-			"border-top":  "1px solid #e0e8f0",
+			"border-top":  "1px solid var(--tm-border)",
 			"padding-top": "8px",
 		})
-		resourcesContainer.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		domEvents.Listen(resourcesContainer, "click", func(this js.Value, args []js.Value) interface{} {
 			if len(args) > 0 {
 				args[0].Call("stopPropagation")
 			}
 			return nil
-		}))
+		})
 		groupCard.Call("appendChild", resourcesContainer)
 
 		groupID := record.ID
@@ -422,17 +491,29 @@ func (editor *ItemEditor) populateItemList() {
 		// Create a resource editor for this group, append its UI into the resources container
 		resourceEditor := securityGroupResourceView.New(editor.document, editor.events, editor.appCore, record.ID)
 		resourceEditor.Hide()
+		editor.nestedLoads = append(editor.nestedLoads, resourceEditor)
 		resourcesContainer.Call("appendChild", resourceEditor.Div)
 
 		// Set up toggle handler
-		groupCard.Call("addEventListener", "click", editor.createGroupToggleHandler(groupID, resourcesContainer, toggleIndicator, resourceEditor))
+		domEvents.Listen(groupName, "click", func(this js.Value, args []js.Value) any {
+			if len(args) > 0 {
+				args[0].Call("stopPropagation")
+			}
+			result := editor.createGroupToggleHandler(groupID, resourcesContainer, toggleIndicator, resourceEditor)(this, args)
+			groupName.Call("setAttribute", "aria-expanded", editor.groupExpanded[groupID])
+			return result
+		})
 
 		editor.ListDiv.Call("appendChild", groupCard)
 	}
+	viewHelpers.PageControls(editor.ListDiv, &editor.Page, len(editor.Records), func() {
+		editor.RecordState = RecordStateReloadRequired
+		editor.FetchItems()
+	})
 }
 
-func (editor *ItemEditor) createGroupToggleHandler(groupID int, resourcesContainer js.Value, toggleIndicator js.Value, resourceEditor *securityGroupResourceView.ItemEditor) js.Func {
-	return js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+func (editor *ItemEditor) createGroupToggleHandler(groupID int, resourcesContainer js.Value, toggleIndicator js.Value, resourceEditor *securityGroupResourceView.ItemEditor) func(js.Value, []js.Value) any {
+	return func(this js.Value, args []js.Value) interface{} {
 		isExpanded := editor.groupExpanded[groupID]
 		editor.groupExpanded[groupID] = !isExpanded
 
@@ -442,17 +523,19 @@ func (editor *ItemEditor) createGroupToggleHandler(groupID int, resourcesContain
 			resourceEditor.FetchItems()
 			resourceEditor.Display()
 			resourcesContainer.Get("style").Call("setProperty", "display", "block")
-			toggleIndicator.Set("innerHTML", "▼")
+			toggleIndicator.Set("textContent", "\u25bc")
 		} else {
 			// Hide resources
 			resourceEditor.Hide()
 			resourcesContainer.Get("style").Call("setProperty", "display", "none")
-			toggleIndicator.Set("innerHTML", "▶")
+			toggleIndicator.Set("textContent", "\u25b6")
+			toggleIndicator.Call("setAttribute", "aria-hidden", "true")
 		}
 		return nil
-	})
+	}
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState ItemState) {
-	viewHelpers.SetItemStateFromLocal(editor.events, &editor.ItemState, newState, debugTag)
+	viewHelpers.Pending(editor.Div, int(newState) == 1 || int(newState) == 4 || int(newState) == 5)
+	editor.ItemState = newState
 }

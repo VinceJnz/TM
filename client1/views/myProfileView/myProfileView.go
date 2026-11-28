@@ -1,11 +1,13 @@
 package myProfileView
 
 import (
+	"client1/v2/app/api"
 	"client1/v2/app/appCore"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/utils/viewHelpers"
-	"log"
+	safehtml "html"
+
 	"net/http"
 	"syscall/js"
 	"time"
@@ -29,24 +31,9 @@ const (
 	RecordStateCurrent
 )
 
-type TableData struct {
-	ID            int       `json:"id"`
-	Name          string    `json:"name"`
-	Username      string    `json:"username"`
-	Email         string    `json:"email"`
-	Address       string    `json:"user_address"`
-	MemberCode    string    `json:"member_code"`
-	BirthDate     time.Time `json:"user_birth_date"`
-	AccountHidden bool      `json:"user_account_hidden"`
-}
+type TableData = api.ProfileDTO
 
-type UpdateRequest struct {
-	Name          string `json:"name"`
-	Email         string `json:"email"`
-	Address       string `json:"user_address"`
-	BirthDate     string `json:"user_birth_date"`
-	AccountHidden bool   `json:"user_account_hidden"`
-}
+type UpdateRequest = api.ProfileWrite
 
 type UI struct {
 	Name          js.Value
@@ -57,6 +44,8 @@ type UI struct {
 }
 
 type ItemEditor struct {
+	load     httpProcessor.LoadScope
+	command  httpProcessor.LoadScope
 	appCore  *appCore.AppCore
 	client   *httpProcessor.Client
 	document js.Value
@@ -90,6 +79,10 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 }
 
 func (editor *ItemEditor) ResetView() {
+	viewHelpers.CancelDialogs(editor.Div)
+	editor.load.Cancel()
+	editor.command.Cancel()
+	editor.RecordState = RecordStateReloadRequired
 	editor.RecordState = RecordStateReloadRequired
 	editor.EditDiv.Set("innerHTML", "")
 }
@@ -99,6 +92,10 @@ func (editor *ItemEditor) GetDiv() js.Value {
 }
 
 func (editor *ItemEditor) Hide() {
+	viewHelpers.CancelDialogs(editor.Div)
+	editor.load.Cancel()
+	editor.command.Cancel()
+	editor.RecordState = RecordStateReloadRequired
 	editor.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -112,54 +109,49 @@ func (editor *ItemEditor) FetchItems() {
 	if editor.RecordState == RecordStateCurrent {
 		return
 	}
-
+	ticket := editor.load.Start()
+	editor.updateStateDisplay(viewHelpers.ItemStateFetching)
 	go func() {
-		editor.updateStateDisplay(viewHelpers.ItemStateFetching)
 		var record TableData
-
-		success := func(err error) {
-			if err != nil {
-				log.Printf("%sFetchItems success callback err: %v", debugTag, err)
-			}
-			editor.CurrentRecord = record
-			editor.RecordState = RecordStateCurrent
-			editor.populateEditForm()
-			editor.updateStateDisplay(viewHelpers.ItemStateNone)
+		err := editor.client.RequestContext(ticket.Context, http.MethodGet, ApiURL, &record, nil)
+		if !ticket.Finish(err) {
+			return
 		}
-
-		fail := func(err error) {
-			log.Printf("%sFetchItems failed: %v", debugTag, err)
-			editor.updateStateDisplay(viewHelpers.ItemStateNone)
+		editor.updateStateDisplay(viewHelpers.ItemStateNone)
+		if err != nil {
 			editor.onCompletionMsg("Unable to load profile data from server")
+			return
 		}
-
-		editor.client.NewRequest(http.MethodGet, ApiURL, &record, nil, success, fail)
+		editor.CurrentRecord = record
+		editor.RecordState = RecordStateCurrent
+		editor.populateEditForm()
 	}()
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState viewHelpers.ItemState) {
-	editor.events.ProcessEvent(eventProcessor.Event{Type: eventProcessor.EventTypeUpdateStatus, DebugTag: debugTag, Data: newState})
+	viewHelpers.Pending(editor.Div, newState == viewHelpers.ItemStateSaving || newState == viewHelpers.ItemStateFetching)
 }
 
 func (editor *ItemEditor) onCompletionMsg(msg string) {
+	viewHelpers.Feedback(editor.Div, msg)
 	editor.events.ProcessEvent(eventProcessor.Event{Type: eventProcessor.EventTypeDisplayMessage, DebugTag: debugTag, Data: msg})
 }
 
 func (editor *ItemEditor) populateEditForm() {
 	editor.EditDiv.Set("innerHTML", "")
 	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "myProfileEditForm")
+	form.Set("className", "tm-member-form")
+	card := editor.document.Call("createElement", "section")
+	card.Set("className", "tm-card tm-member-card")
 
 	title := editor.document.Call("createElement", "h2")
 	title.Set("innerHTML", "My Profile")
-	editor.EditDiv.Call("appendChild", title)
+	card.Call("appendChild", title)
 
 	readonly := editor.document.Call("createElement", "div")
-	readonly.Set("innerHTML", "<p><strong>Username:</strong> "+editor.CurrentRecord.Username+"</p><p><strong>Member Code:</strong> "+editor.CurrentRecord.MemberCode+"</p>")
-	viewHelpers.SetStyles(readonly, map[string]string{
-		"margin-bottom": "16px",
-		"color":         "#4a5a6a",
-	})
-	editor.EditDiv.Call("appendChild", readonly)
+	readonly.Set("innerHTML", "<p><strong>Username:</strong> "+safehtml.EscapeString(editor.CurrentRecord.Username)+"</p><p><strong>Member Code:</strong> "+safehtml.EscapeString(editor.CurrentRecord.MemberCode)+"</p>")
+	readonly.Set("className", "tm-member-facts tm-trip-meta")
+	card.Call("appendChild", readonly)
 
 	var localObjs UI
 
@@ -170,6 +162,7 @@ func (editor *ItemEditor) populateEditForm() {
 	editor.UiComponents.Email.Call("setAttribute", "required", "true")
 
 	localObjs.Address, editor.UiComponents.Address = viewHelpers.StringEdit(editor.CurrentRecord.Address, editor.document, "Address", "text", "profileAddress")
+	editor.UiComponents.Address.Set("maxLength", 255)
 
 	birthDateValue := ""
 	if !editor.CurrentRecord.BirthDate.IsZero() {
@@ -178,25 +171,39 @@ func (editor *ItemEditor) populateEditForm() {
 	localObjs.BirthDate, editor.UiComponents.BirthDate = viewHelpers.StringEdit(birthDateValue, editor.document, "Birth Date", "date", "profileBirthDate")
 	editor.UiComponents.BirthDate.Call("setAttribute", "required", "true")
 
-	localObjs.AccountHidden, editor.UiComponents.AccountHidden = viewHelpers.BooleanEdit(editor.CurrentRecord.AccountHidden, editor.document, "Hide Details", "checkbox", "profileHidden")
+	localObjs.AccountHidden, editor.UiComponents.AccountHidden = viewHelpers.AccountPrivacyEdit(editor.document, editor.CurrentRecord.AccountHidden, "profileHidden")
 
-	form.Call("appendChild", localObjs.Name)
-	form.Call("appendChild", localObjs.Email)
-	form.Call("appendChild", localObjs.Address)
-	form.Call("appendChild", localObjs.BirthDate)
-	form.Call("appendChild", localObjs.AccountHidden)
+	fields := editor.document.Call("createElement", "div")
+	fields.Set("className", "tm-booking-fields")
+	localObjs.Address.Get("classList").Call("add", "tm-field-wide")
+	localObjs.AccountHidden.Get("classList").Call("add", "tm-field-wide")
+	fields.Call("append", localObjs.Name, localObjs.Email, localObjs.Address, localObjs.BirthDate, localObjs.AccountHidden)
+	form.Call("appendChild", fields)
 
-	submitBtn := viewHelpers.SubmitButton(editor.document, "Save", "submitProfileEditBtn")
-	viewHelpers.StyleButtonPrimary(submitBtn)
-	buttonRow := viewHelpers.FormButtonRow(editor.document, submitBtn)
-	form.Call("appendChild", buttonRow)
+	if editor.canEditProfile() {
+		submitBtn := viewHelpers.SubmitButton(editor.document, "Save profile", "submitProfileEditBtn")
+		viewHelpers.StyleButtonPrimary(submitBtn)
+		buttonRow := viewHelpers.FormButtonRow(editor.document, submitBtn)
+		form.Call("appendChild", buttonRow)
+	} else {
+		for _, input := range []js.Value{
+			editor.UiComponents.Name, editor.UiComponents.Email, editor.UiComponents.Address,
+			editor.UiComponents.BirthDate, editor.UiComponents.AccountHidden,
+		} {
+			input.Set("disabled", true)
+		}
+	}
 
-	editor.EditDiv.Call("appendChild", form)
+	card.Call("appendChild", form)
+	editor.EditDiv.Call("appendChild", card)
 }
 
 func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{} {
 	if len(p) > 0 {
 		p[0].Call("preventDefault")
+	}
+	if !editor.canEditProfile() {
+		return nil
 	}
 
 	name := editor.UiComponents.Name.Get("value").String()
@@ -206,42 +213,73 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 	hidden := editor.UiComponents.AccountHidden.Get("checked").Bool()
 
 	if name == "" || email == "" || birthDateRaw == "" {
-		js.Global().Call("alert", "name, email and birth date are required")
+		viewHelpers.Feedback(editor.Div, "name, email and birth date are required")
 		return nil
 	}
 
 	birthDate, err := time.Parse(viewHelpers.Layout, birthDateRaw)
 	if err != nil {
-		js.Global().Call("alert", "invalid birth date")
+		viewHelpers.Feedback(editor.Div, "invalid birth date")
 		return nil
 	}
 
 	payload := UpdateRequest{
+		Version:       editor.CurrentRecord.Version,
 		Name:          name,
-		Email:         email,
+		Email:         editor.CurrentRecord.Email,
 		Address:       address,
 		BirthDate:     birthDate.Format(time.RFC3339),
 		AccountHidden: hidden,
 	}
 
+	editor.load.Cancel()
+	ticket := editor.command.Start()
 	go func() {
 		editor.updateStateDisplay(viewHelpers.ItemStateSaving)
-		success := func(err error) {
-			if err != nil {
-				log.Printf("%sSubmitItemEdit success callback err: %v", debugTag, err)
+		defer func() {
+			if ticket.Finish(nil) {
+				editor.updateStateDisplay(viewHelpers.ItemStateNone)
 			}
-			editor.onCompletionMsg("Profile updated successfully")
-			editor.RecordState = RecordStateReloadRequired
-			editor.updateStateDisplay(viewHelpers.ItemStateNone)
-			editor.FetchItems()
+		}()
+		if err := editor.client.RequestContext(ticket.Context, http.MethodPut, ApiURL, nil, &payload); err != nil {
+			if ticket.Current() {
+				editor.onCompletionMsg("Unable to update profile: " + err.Error())
+			}
+			return
 		}
-		fail := func(err error) {
-			log.Printf("%sSubmitItemEdit failed: %v", debugTag, err)
-			editor.onCompletionMsg("Unable to update profile")
-			editor.updateStateDisplay(viewHelpers.ItemStateNone)
+		var saved TableData
+		if err := editor.client.RequestContext(ticket.Context, http.MethodGet, ApiURL, &saved, nil); err != nil {
+			return
 		}
-		editor.client.NewRequest(http.MethodPut, ApiURL, nil, &payload, success, fail)
+		if !ticket.Current() {
+			return
+		}
+		editor.CurrentRecord = saved
+		editor.populateEditForm()
+		if email != editor.CurrentRecord.Email {
+			if err := editor.client.RequestContext(ticket.Context, http.MethodPost, ApiURL+"/email-change", nil, map[string]string{"email": email}); err != nil {
+				if ticket.Current() {
+					editor.onCompletionMsg("Details saved; email unchanged. " + err.Error())
+				}
+				return
+			}
+			if !ticket.Current() {
+				return
+			}
+			editor.renderEmailVerification()
+			editor.onCompletionMsg("Details saved. Enter the approval codes sent to your current and new email addresses.")
+			return
+		}
+		if !ticket.Current() {
+			return
+		}
+		editor.onCompletionMsg("Profile updated successfully")
+		editor.RecordState = RecordStateReloadRequired
+		editor.FetchItems()
 	}()
-
 	return nil
+}
+
+func (editor *ItemEditor) canEditProfile() bool {
+	return editor.appCore.HasAccess("myProfile", []string{http.MethodPut}, []string{"own", "any"})
 }

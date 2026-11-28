@@ -1,9 +1,11 @@
 package viewHelpers
 
-import "syscall/js"
-
-// These are composite view helpers that are used to create more complex UI components.
-// They add themselves to the DOM via the parent parameter.
+import (
+	"client1/v2/app/domEvents"
+	"syscall/js"
+	// These are composite view helpers that are used to create more complex UI components.
+	// They add themselves to the DOM via the parent parameter.
+)
 
 // StringEdit creates a fieldset with a label and an input element for editing a string value.
 func StringEdit(value string, document js.Value, labelText string, inputType string, htmlID string) (object, inputObj js.Value) {
@@ -21,6 +23,20 @@ func StringEdit(value string, document js.Value, labelText string, inputType str
 
 	// Create an span element of error messages
 	span := Span(document, htmlID+"-error")
+	input.Call("setAttribute", "aria-describedby", htmlID+"-error")
+	span.Call("setAttribute", "role", "alert")
+	domEvents.Listen(input, "invalid", func(js.Value, []js.Value) any {
+		input.Call("setAttribute", "aria-invalid", "true")
+		span.Set("textContent", input.Get("validationMessage").String())
+		return nil
+	})
+	domEvents.Listen(input, "input", func(js.Value, []js.Value) any {
+		if input.Get("validity").Get("valid").Bool() {
+			input.Call("removeAttribute", "aria-invalid")
+			span.Set("textContent", "")
+		}
+		return nil
+	})
 	fieldset.Call("appendChild", span)
 
 	return fieldset, input
@@ -44,6 +60,17 @@ func BooleanEdit(value bool, document js.Value, labelText string, inputType stri
 	fieldset.Call("appendChild", span)
 
 	return fieldset, input
+}
+
+func AccountPrivacyEdit(document js.Value, hidden bool, id string) (js.Value, js.Value) {
+	field, input := BooleanEdit(hidden, document, "Hide my name in trip reports and booking searches", "checkbox", id)
+	hint := document.Call("createElement", "p")
+	hint.Set("id", id+"-hint")
+	hint.Set("className", "tm-trip-meta")
+	hint.Set("textContent", "Your place still appears in trip participant reports as “name hidden.” Other members won’t find you by name when adding someone to a booking. You can change this in My Profile.")
+	input.Call("setAttribute", "aria-describedby", id+"-hint")
+	field.Call("appendChild", hint)
+	return field, input
 }
 
 // ActionGroup creates a fieldset to group action buttons.
@@ -110,8 +137,8 @@ func StyleSubmitButton(button js.Value) {
 	SetStyles(button, map[string]string{
 		"width":           "100%",
 		"padding":         "12px",
-		"backgroundColor": "#4285f4",
-		"color":           "white",
+		"backgroundColor": "var(--tm-primary)",
+		"color":           "var(--tm-on-action)",
 		"border":          "none",
 		"borderRadius":    "4px",
 		"fontSize":        "16px",
@@ -140,26 +167,28 @@ func ItemList(document js.Value, debugTag, itemTitle string, editFn, deleteFn fu
 	itemDiv := document.Call("createElement", "div")
 	itemDiv.Set("id", debugTag+"itemDiv")
 
-	itemDiv.Set("innerHTML", itemTitle)
-	itemDiv.Set("style", "cursor: pointer; margin: 5px; padding: 5px; border: 1px solid #ccc;")
+	itemDiv.Set("textContent", itemTitle)
+	itemDiv.Set("style", "cursor: pointer; margin: 5px; padding: 5px; border: 1px solid var(--tm-border);")
 
 	// Create an edit button
 	editButton := document.Call("createElement", "button")
 	editButton.Set("innerHTML", "Edit")
 	editButton.Set("className", "btn btn-secondary")
-	editButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+	Action(editButton, "PUT")
+	domEvents.Listen(editButton, "click", func(this js.Value, args []js.Value) interface{} {
 		editFn()
 		return nil
-	}))
+	})
 
 	// Create a delete button
 	deleteButton := document.Call("createElement", "button")
 	deleteButton.Set("innerHTML", "Delete")
 	deleteButton.Set("className", "btn btn-danger")
-	deleteButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+	Action(deleteButton, "DELETE")
+	domEvents.Listen(deleteButton, "click", func(this js.Value, args []js.Value) interface{} {
 		deleteFn()
 		return nil
-	}))
+	})
 
 	itemDiv.Call("appendChild", editButton)
 	itemDiv.Call("appendChild", deleteButton)

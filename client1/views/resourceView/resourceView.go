@@ -47,6 +47,7 @@ type children struct {
 }
 
 type ItemEditor struct {
+	load     httpProcessor.LoadScope
 	appCore  *appCore.AppCore
 	client   *httpProcessor.Client
 	document js.Value
@@ -58,6 +59,7 @@ type ItemEditor struct {
 	UiComponents  UI
 	Div           js.Value
 	EditDiv       js.Value
+	rowEditor     viewHelpers.RowEditor
 	ListDiv       js.Value
 	StateDiv      js.Value
 	ParentID      int
@@ -83,7 +85,7 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 	// Create a div for displaying the editor
 	editor.EditDiv = editor.document.Call("createElement", "div")
 	editor.EditDiv.Set("id", debugTag+"itemEditDiv")
-	editor.Div.Call("appendChild", editor.EditDiv)
+	editor.rowEditor.Mount(editor.Div, editor.EditDiv)
 
 	// Create a div for displaying the list
 	editor.ListDiv = editor.document.Call("createElement", "div")
@@ -105,6 +107,10 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 }
 
 func (editor *ItemEditor) ResetView() {
+	editor.rowEditor.CloseIfInline()
+	viewHelpers.CancelDialogs(editor.Div)
+	editor.load.Cancel()
+	editor.RecordState = RecordStateReloadRequired
 	editor.RecordState = RecordStateReloadRequired
 	editor.EditDiv.Set("innerHTML", "")
 	editor.ListDiv.Set("innerHTML", "")
@@ -125,6 +131,10 @@ func (editor *ItemEditor) Toggle() {
 }
 
 func (editor *ItemEditor) Hide() {
+	viewHelpers.CancelDialogs(editor.Div)
+	editor.updateStateDisplay(viewHelpers.ItemStateNone)
+	editor.load.Cancel()
+	editor.RecordState = RecordStateReloadRequired
 	editor.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -136,6 +146,9 @@ func (editor *ItemEditor) Display() {
 
 // NewItemData initializes a new item for adding
 func (editor *ItemEditor) NewItemData(this js.Value, p []js.Value) interface{} {
+	if editor.ItemState == viewHelpers.ItemStateSaving || !editor.rowEditor.Open(js.Undefined(), this) {
+		return nil
+	}
 	editor.updateStateDisplay(viewHelpers.ItemStateAdding)
 	editor.CurrentRecord = TableData{}
 
@@ -156,15 +169,13 @@ func (editor *ItemEditor) NewDropdown(value int, labelText, htmlID string) (obje
 	StateDropDown.Set("id", htmlID)
 
 	// Create the elements to put in the select element
-	for _, item := range editor.Records {
+	for _, item := range viewHelpers.AlphabeticalChoices(editor.Records, func(item TableData) string { return item.Name }) {
 		optionElement := editor.document.Call("createElement", "option")
 		optionElement.Set("value", item.ID)
 		optionElement.Set("text", item.Name)
-		if value == item.ID {
-			optionElement.Set("selected", true)
-		}
 		StateDropDown.Call("appendChild", optionElement)
 	}
+	viewHelpers.SelectRecord(StateDropDown, value, true)
 	fieldset.Call("appendChild", StateDropDown)
 
 	// Create an span element of error messages
@@ -181,6 +192,11 @@ func (editor *ItemEditor) onCompletionMsg(Msg string) {
 
 // populateEditForm populates the item edit form with the current item's data
 func (editor *ItemEditor) populateEditForm() {
+	method := "POST"
+	if editor.CurrentRecord.ID > 0 {
+		method = "PUT"
+	}
+	defer viewHelpers.ResourceActions(editor.EditDiv, editor.appCore, ApiURL, method)
 	editor.EditDiv.Set("innerHTML", "") // Clear existing content
 	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "editForm")
 
@@ -207,6 +223,7 @@ func (editor *ItemEditor) populateEditForm() {
 
 	// Append form to editor div
 	editor.EditDiv.Call("appendChild", form)
+	editor.rowEditor.Focus()
 
 	// Make sure the form is visible
 	editor.EditDiv.Get("style").Set("display", "block")
@@ -214,7 +231,7 @@ func (editor *ItemEditor) populateEditForm() {
 
 func (editor *ItemEditor) resetEditForm() {
 	// Clear existing content
-	editor.EditDiv.Set("innerHTML", "")
+	editor.rowEditor.Close(true)
 
 	// Reset CurrentItem
 	editor.CurrentRecord = TableData{}
@@ -247,7 +264,6 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 		editor.onCompletionMsg("Invalid item state for submission")
 	}
 
-	editor.resetEditForm()
 	return nil
 }
 
@@ -260,7 +276,14 @@ func (editor *ItemEditor) cancelItemEdit(this js.Value, p []js.Value) interface{
 // UpdateItem updates an existing item record in the item list
 func (editor *ItemEditor) UpdateItem(item TableData) {
 	editor.updateStateDisplay(viewHelpers.ItemStateSaving)
-	editor.client.NewRequest(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item)
+	if err := editor.client.Request(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item); err != nil {
+		editor.updateStateDisplay(viewHelpers.ItemStateEditing)
+		editor.onCompletionMsg(
+			"Change failed; please retry.")
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -271,7 +294,14 @@ func (editor *ItemEditor) UpdateItem(item TableData) {
 func (editor *ItemEditor) AddItem(item TableData) {
 	go func() {
 		editor.updateStateDisplay(viewHelpers.ItemStateSaving)
-		editor.client.NewRequest(http.MethodPost, ApiURL, nil, &item)
+		if err := editor.client.Request(http.MethodPost, ApiURL, nil, &item); err != nil {
+			editor.updateStateDisplay(viewHelpers.ItemStateAdding)
+			editor.onCompletionMsg(
+				"Change failed; please retry.")
+			return
+		}
+		editor.resetEditForm()
+
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -283,10 +313,22 @@ func (editor *ItemEditor) FetchItems() {
 	if editor.RecordState == RecordStateReloadRequired {
 		editor.RecordState = RecordStateCurrent
 		// Fetch child data
+		ticket := editor.load.Start()
+		editor.updateStateDisplay(viewHelpers.ItemStateFetching)
 		go func() {
 			var records []TableData
 			editor.updateStateDisplay(viewHelpers.ItemStateFetching)
-			editor.client.NewRequest(http.MethodGet, ApiURL, &records, nil)
+			err := editor.client.RequestContext(ticket.Context, http.MethodGet, ApiURL, &records, nil)
+			if !ticket.Finish(err) {
+				return
+			}
+			if err != nil {
+				editor.RecordState = RecordStateReloadRequired
+				editor.updateStateDisplay(viewHelpers.ItemStateNone)
+				viewHelpers.RenderRetry(editor.ListDiv, editor.FetchItems)
+				return
+			}
+
 			editor.Records = records
 			editor.populateItemList()
 			editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -297,7 +339,13 @@ func (editor *ItemEditor) FetchItems() {
 func (editor *ItemEditor) deleteItem(itemID int) {
 	go func() {
 		editor.updateStateDisplay(viewHelpers.ItemStateDeleting)
-		editor.client.NewRequest(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil)
+		if err := editor.client.Request(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil); err != nil {
+			editor.updateStateDisplay(viewHelpers.ItemStateNone)
+			editor.onCompletionMsg(
+				"Change failed; please retry.")
+			return
+		}
+
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -306,16 +354,24 @@ func (editor *ItemEditor) deleteItem(itemID int) {
 }
 
 func (editor *ItemEditor) populateItemList() {
+	editor.rowEditor.CloseIfInline()
+	defer viewHelpers.ResourceActions(editor.ListDiv, editor.appCore, ApiURL, "")
+	defer viewHelpers.EmptyState(editor.ListDiv, len(editor.Records))
 	editor.ListDiv.Set("innerHTML", "") // Clear existing content
 
-	// Add New Item button
-	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add New Item", "addNewItemButton")
+	// Create action
+	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add resource", "addNewItemButton")
+	viewHelpers.Action(addNewItemButton, "POST")
 	editor.ListDiv.Call("appendChild", addNewItemButton)
 
 	for _, i := range editor.Records {
 		record := i // Capture loop value so callbacks use the correct record.
 
+		var itemDiv js.Value
 		editFn := func() {
+			if editor.ItemState == viewHelpers.ItemStateSaving || !editor.rowEditor.Open(itemDiv, itemDiv.Call("querySelector", "button[data-tm-action=PUT]")) {
+				return
+			}
 			editor.CurrentRecord = record // When this function is called the record value is assigned to the CurrentRecord.
 			editor.updateStateDisplay(viewHelpers.ItemStateEditing)
 			editor.populateEditForm()
@@ -325,11 +381,13 @@ func (editor *ItemEditor) populateItemList() {
 			editor.deleteItem(record.ID)
 		}
 
-		itemDiv := viewHelpers.ItemList(editor.document, debugTag, record.Name, editFn, deleteFn)
+		itemDiv = viewHelpers.ItemList(editor.document, debugTag, record.Name, editFn, deleteFn)
+		itemDiv.Call("removeAttribute", "style")
+		viewHelpers.LayoutAdminRecord(itemDiv)
 		editor.ListDiv.Call("appendChild", itemDiv)
 	}
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState viewHelpers.ItemState) {
-	viewHelpers.SetItemState(editor.events, &editor.ItemState, newState, debugTag)
+	editor.ItemState = newState
 }

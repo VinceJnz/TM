@@ -2,6 +2,7 @@ package basicAuthLoginView
 
 import (
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/utils/viewHelpers"
@@ -82,6 +83,7 @@ type UI struct {
 }
 
 type viewElements struct {
+	Title    js.Value
 	Div      js.Value
 	EditDiv  js.Value
 	ListDiv  js.Value
@@ -123,6 +125,10 @@ type ItemEditor struct {
 	msgHandler           js.Func
 	msgHandlerSet        bool
 	oauthMessageReceived bool
+	oauthPopup           js.Value
+	removePasswordReset  func()
+	loadAgeGroups        func()
+	cancelAgeGroups      func()
 }
 
 func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appCore.AppCore) *ItemEditor {
@@ -168,12 +174,9 @@ func (editor *ItemEditor) setupOAuthPopupMessageListener() {
 		}
 
 		evt := args[0]
-		origin := evt.Get("origin")
-		if origin.Truthy() {
-			expected := js.Global().Get("location").Get("origin").String()
-			if origin.String() != expected {
-				return nil
-			}
+		expected := js.Global().Get("location").Get("origin").String()
+		if evt.Get("origin").String() != expected || !editor.oauthPopup.Truthy() || !evt.Get("source").Equal(editor.oauthPopup) {
+			return nil
 		}
 
 		data := evt.Get("data")
@@ -192,25 +195,15 @@ func (editor *ItemEditor) setupOAuthPopupMessageListener() {
 		}
 
 		statusVal := data.Get("status")
-		if statusVal.Truthy() && statusVal.String() != "success" {
+		if statusVal.String() == "pending_approval" && msgType == "registrationComplete" {
+			editor.oauthMessageReceived = true
+			editor.showRegistrationComplete("Your Google account is verified. You can sign in after an administrator activates your Trip Manager account.")
 			return nil
 		}
-
-		name := "authenticated"
-		if nameVal := data.Get("name"); nameVal.Truthy() && nameVal.Type() == js.TypeString {
-			if s := nameVal.String(); s != "" {
-				name = s
-			}
+		if statusVal.String() == "success" {
+			editor.oauthMessageReceived = true
+			editor.fallbackCheckOAuthSession()
 		}
-		if usernameVal := data.Get("username"); usernameVal.Truthy() && usernameVal.Type() == js.TypeString && name == "authenticated" {
-			if s := usernameVal.String(); s != "" {
-				name = s
-			}
-		}
-
-		log.Printf("%s received OAuth popup completion message (%s), triggering loginComplete", debugTag, msgType)
-		editor.oauthMessageReceived = true
-		editor.events.ProcessEvent(eventProcessor.Event{Type: eventProcessor.EventTypeLoginComplete, DebugTag: debugTag, Data: name})
 		return nil
 	})
 
@@ -219,6 +212,8 @@ func (editor *ItemEditor) setupOAuthPopupMessageListener() {
 }
 
 func (editor *ItemEditor) ResetView() {
+	editor.clearAgeGroupLookup()
+	editor.clearPasswordReset()
 	editor.Elements.EditDiv.Set("innerHTML", "")
 	editor.Elements.ListDiv.Set("innerHTML", "")
 }
@@ -238,6 +233,9 @@ func (editor *ItemEditor) Toggle() {
 }
 
 func (editor *ItemEditor) Hide() {
+	if editor.cancelAgeGroups != nil {
+		editor.cancelAgeGroups()
+	}
 	editor.Elements.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -245,6 +243,17 @@ func (editor *ItemEditor) Hide() {
 func (editor *ItemEditor) Display() {
 	editor.Elements.Div.Get("style").Call("setProperty", "display", "block")
 	editor.ViewState = ViewStateBlock
+	if editor.loadAgeGroups != nil {
+		editor.loadAgeGroups()
+	}
+}
+
+func (editor *ItemEditor) clearAgeGroupLookup() {
+	if editor.cancelAgeGroups != nil {
+		editor.cancelAgeGroups()
+		editor.cancelAgeGroups = nil
+		editor.loadAgeGroups = nil
+	}
 }
 
 func (editor *ItemEditor) onCompletionMsg(Msg string) {
@@ -253,6 +262,8 @@ func (editor *ItemEditor) onCompletionMsg(Msg string) {
 
 // populateEditForm populates the item edit form with the current item's data
 func (editor *ItemEditor) populateEditForm() {
+	editor.clearAgeGroupLookup()
+	editor.clearPasswordReset()
 	editor.Elements.EditDiv.Set("innerHTML", "") // Clear existing content
 
 	// Create a centered container
@@ -263,6 +274,7 @@ func (editor *ItemEditor) populateEditForm() {
 	// Add title
 	title := editor.document.Call("createElement", "h1")
 	title.Set("innerHTML", "Sign in to TM")
+	editor.Elements.Title = title
 	container.Call("appendChild", title)
 
 	// Create form container
@@ -270,12 +282,15 @@ func (editor *ItemEditor) populateEditForm() {
 	editor.Elements.AuthDiv.Set("className", "auth-form")
 	container.Call("appendChild", editor.Elements.AuthDiv)
 
-	// Render initial login form
 	editor.renderForm("login")
+	editor.Elements.EditDiv.Get("style").Set("display", "block")
+}
 
+func (editor *ItemEditor) googleSignInOptions() js.Value {
 	// Add OAuth section
 	oauthContainer := editor.document.Call("createElement", "div")
 	oauthContainer.Set("className", "oauth-options")
+	editor.Elements.OauthDiv = oauthContainer
 
 	// "or" separator
 	orDiv := editor.document.Call("createElement", "div")
@@ -287,16 +302,28 @@ func (editor *ItemEditor) populateEditForm() {
 	loginButton := editor.document.Call("createElement", "button")
 	loginButton.Set("innerHTML", "Continue with Google")
 	loginButton.Set("className", "btn btn-primary oauth-btn")
-	loginButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+	oauthStatus := editor.document.Call("createElement", "p")
+	oauthStatus.Call("setAttribute", "role", "status")
+	domEvents.Listen(loginButton, "click", func(this js.Value, args []js.Value) any {
+		if editor.oauthPopup.Truthy() && !editor.oauthPopup.Get("closed").Bool() {
+			editor.oauthPopup.Call("focus")
+			return nil
+		}
+		oauthStatus.Set("textContent", "")
 		editor.oauthMessageReceived = false
-		popup := js.Global().Call("open", "/api/v1/auth/oauth/login", "oauth", "width=600,height=800")
+		popup := js.Global().Call("open", editor.client.Endpoint(ApiURL+"/oauth/login"), "oauth", "width=600,height=800")
+		if !popup.Truthy() {
+			oauthStatus.Set("textContent", "Your browser blocked the Google window. Allow pop-ups for this site, then try again.")
+			return nil
+		}
+		editor.oauthPopup = popup
 		editor.startOAuthPopupCloseWatcher(popup)
 		return nil
-	}))
+	})
 	oauthContainer.Call("appendChild", loginButton)
+	oauthContainer.Call("appendChild", oauthStatus)
 
-	container.Call("appendChild", oauthContainer)
-	editor.Elements.EditDiv.Get("style").Set("display", "block")
+	return oauthContainer
 }
 
 // startOAuthPopupCloseWatcher polls popup.closed and runs a fallback auth check
@@ -340,7 +367,7 @@ func (editor *ItemEditor) fallbackCheckOAuthSession() {
 		Email  string `json:"email"`
 	}
 
-	editor.client.NewRequest(http.MethodGet, ApiURL+"/menuUser/", &menuUser, nil,
+	go editor.client.NewRequest(http.MethodGet, ApiURL+"/menuUser/", &menuUser, nil,
 		func(err error) {
 			if err != nil {
 				return
@@ -369,44 +396,83 @@ func (editor *ItemEditor) fallbackCheckOAuthSession() {
 }
 
 func (editor *ItemEditor) renderForm(mode string) {
+	editor.clearAgeGroupLookup()
+	editor.clearPasswordReset()
 	editor.authMode = mode
 	editor.UiComponents = UI{}
 	editor.CurrentRecord = TableData{}
 	if editor.Elements.AuthDiv.Truthy() {
 		editor.Elements.AuthDiv.Set("innerHTML", "")
 	}
+	if mode == "recovery" {
+		editor.Elements.Title.Set("textContent", "Reset your password")
+		editor.Elements.AuthDiv.Call("append", editor.passwordResetForm(), editor.backToSignIn("backFromRecovery"))
+		editor.Elements.AuthDiv.Call("querySelector", "#resetEmail").Call("focus")
+		return
+	}
+	editor.Elements.OauthDiv = editor.googleSignInOptions()
 	if mode == "register" {
+		editor.Elements.Title.Set("textContent", "Create an account")
 		editor.Elements.AuthDiv.Call("appendChild", editor.regForm())
+		editor.Elements.AuthDiv.Call("appendChild", editor.Elements.OauthDiv)
 		// Add link to login
 		link := editor.document.Call("createElement", "a")
 		link.Set("href", "#")
 		link.Set("innerHTML", "Already have an account? Sign in")
-		link.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+		domEvents.Listen(link, "click", func(this js.Value, args []js.Value) any {
 			if len(args) > 0 {
 				args[0].Call("preventDefault")
 			}
 			editor.renderForm("login")
+			editor.UiComponents.Username.Call("focus")
 			return nil
-		}))
+		})
 		editor.Elements.AuthDiv.Call("appendChild", link)
 	} else {
-		editor.Elements.AuthDiv.Call("appendChild", editor.loginForm())
+		editor.Elements.Title.Set("textContent", "Sign in to TM")
+		editor.Elements.AuthDiv.Call("append", editor.passwordSignIn(), editor.Elements.OauthDiv)
 		// Add link to register
 		link := editor.document.Call("createElement", "a")
 		link.Set("href", "#")
-		link.Set("innerHTML", "New to TM? Create an account")
-		link.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+		link.Set("id", "createAccountLink")
+		link.Set("textContent", "Create an account")
+		domEvents.Listen(link, "click", func(this js.Value, args []js.Value) any {
 			if len(args) > 0 {
 				args[0].Call("preventDefault")
 			}
 			editor.renderForm("register")
+			editor.UiComponents.Username.Call("focus")
 			return nil
-		}))
+		})
 		editor.Elements.AuthDiv.Call("appendChild", link)
 	}
 }
 
+func (editor *ItemEditor) backToSignIn(id string) js.Value {
+	return viewHelpers.Button2(func() any {
+		editor.renderForm("login")
+		editor.UiComponents.Username.Call("focus")
+		return nil
+	}, editor.document, "Back to sign in", id)
+}
+
+func (editor *ItemEditor) showRegistrationComplete(message string) {
+	editor.clearAgeGroupLookup()
+	editor.authMode = "registrationComplete"
+	editor.UiComponents = UI{}
+	editor.CurrentRecord = TableData{}
+	editor.Elements.Title.Set("textContent", "Registration complete")
+	editor.Elements.AuthDiv.Set("textContent", "")
+	status := editor.document.Call("createElement", "p")
+	status.Call("setAttribute", "role", "status")
+	status.Set("textContent", message)
+	back := editor.backToSignIn("regBackToLogin")
+	editor.Elements.AuthDiv.Call("append", status, back)
+	back.Call("focus")
+}
+
 func (editor *ItemEditor) resetEditForm() {
+	editor.clearPasswordReset()
 	editor.Elements.EditDiv.Set("innerHTML", "")
 	editor.UiComponents = UI{}
 	editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -436,19 +502,7 @@ func (editor *ItemEditor) setActiveButtons(activeID string, buttonIDs ...string)
 }
 
 func (editor *ItemEditor) renderAuthForm(mode string) {
-	editor.authMode = mode
-	editor.UiComponents = UI{}
-	editor.CurrentRecord = TableData{}
-	if editor.Elements.AuthDiv.Truthy() {
-		editor.Elements.AuthDiv.Set("innerHTML", "")
-	}
-	if mode == "login" {
-		editor.Elements.AuthDiv.Call("appendChild", editor.loginForm())
-		editor.setActiveButtons("showLogin", "showRegister", "showLogin")
-		return
-	}
-	editor.Elements.AuthDiv.Call("appendChild", editor.regForm())
-	editor.setActiveButtons("showRegister", "showRegister", "showLogin")
+	editor.renderForm(mode)
 }
 
 func (editor *ItemEditor) showBasicTab(this js.Value, args []js.Value) interface{} {
@@ -492,11 +546,11 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 			"credentials": "include",
 			"headers":     map[string]any{"Authorization": "Basic " + enc},
 		})
-		pfetch.Call("then", js.FuncOf(func(this js.Value, args []js.Value) any {
+		domEvents.Then(pfetch, func(this js.Value, args []js.Value) any {
 			resp := args[0]
 			if resp.Get("ok").Bool() {
 				jsonP := resp.Call("json")
-				jsonP.Call("then", js.FuncOf(func(this js.Value, args []js.Value) any {
+				domEvents.Then(jsonP, func(this js.Value, args []js.Value) any {
 					data := args[0]
 					name := ""
 					if n := data.Get("name"); n.Truthy() {
@@ -513,12 +567,12 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 					editor.LoggedIn = true
 					editor.onCompletionMsg(debugTag + "Basic auth/token login successful." + " Welcome, " + name + "!")
 					return nil
-				}))
+				})
 			} else {
 				editor.onCompletionMsg(debugTag + "Basic auth/token login failed; please try again.")
 			}
 			return nil
-		}))
+		})
 		editor.resetEditForm()
 		return nil
 	}
@@ -544,5 +598,5 @@ func (editor *ItemEditor) FetchItems() {
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState viewHelpers.ItemState) {
-	viewHelpers.SetItemState(editor.events, &editor.ItemState, newState, debugTag)
+	editor.ItemState = newState
 }

@@ -2,16 +2,17 @@ package helpers
 
 import (
 	"api-server/v2/app/appCore"
+	"api-server/v2/internal/observability"
 	"api-server/v2/models"
-	"bytes"
 	"encoding/json"
 	"log"
 	"net/http"
-	"strings"
+	"net/url"
 	"time"
 )
 
 type HTTPInfo struct {
+	RequestID     string          `json:"RequestID"`
 	LogTag        string          `json:"LogTag,omitempty"`
 	Duration      time.Duration   `json:"Duration"` // how long did it take to
 	URL           string          `json:"URL"`
@@ -35,14 +36,15 @@ type HTTPInfo struct {
 func LogRequest(next http.Handler, sessionIDKey appCore.ContextKey, logTag string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := &HTTPInfo{
+			RequestID:     observability.RequestID(r.Context()),
 			LogTag:        logTag,
 			Duration:      0,
-			URL:           r.URL.String(),
+			URL:           r.URL.EscapedPath(),
 			Host:          r.Host,
 			Cookie:        "",
 			Method:        r.Method,
-			RequestURI:    r.RequestURI, // "",
-			Referer:       r.Referer(),  // r.Header.Get("Referer"),
+			RequestURI:    r.URL.EscapedPath(),
+			Referer:       logSafeURL(r.Referer()),
 			Protocol:      "",
 			RemoteAddress: r.RemoteAddr,
 			Size:          0,
@@ -54,23 +56,15 @@ func LogRequest(next http.Handler, sessionIDKey appCore.ContextKey, logTag strin
 		start := time.Now()
 
 		// Create a response writer that captures the status code and body
-		lrw := &loggingResponseWriter{ResponseWriter: w, body: bytes.NewBuffer(nil)}
+		lrw := &loggingResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 		next.ServeHTTP(lrw, r)
 
-		// Log the response status code and body
-		//log.Printf(debugTag+`LogRequest Response status: %d`, lrw.statusCode)
-		if lrw.statusCode != 0 && lrw.statusCode != 200 {
-			text := lrw.body.String()
-			cleaned := strings.ReplaceAll(text, "\r\n", "<p>")
-			cleaned = strings.ReplaceAll(cleaned, "\n", "<p>")
-			info.ResponseBody = cleaned
-		}
-
+		// Log metadata only; never retain or log response bodies.
 		// SECURITY: Session cookie should not be logged for security reasons
 		// User identification is available via info.UserID from context
 		info.StatusCode = lrw.statusCode
 		info.Protocol = r.Proto
-		info.Size = r.ContentLength
+		info.Size = lrw.bytesWritten
 		if r.TLS != nil {
 			info.TLSProtocol = r.TLS.NegotiatedProtocol
 		}
@@ -94,21 +88,46 @@ func LogRequest(next http.Handler, sessionIDKey appCore.ContextKey, logTag strin
 	})
 }
 
+// OAuth codes, callback state and email tokens may appear in query strings.
+func logSafeURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.User = nil
+	return u.String()
+}
+
 type loggingResponseWriter struct {
 	http.ResponseWriter
-	statusCode int
-	body       *bytes.Buffer
+	statusCode   int
+	bytesWritten int64
+	wroteHeader  bool
 }
 
-func (lrw *loggingResponseWriter) WriteHeader(code int) {
-	lrw.statusCode = code
-	lrw.ResponseWriter.WriteHeader(code)
+func (w *loggingResponseWriter) WriteHeader(code int) {
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	w.statusCode = code
+	w.ResponseWriter.WriteHeader(code)
 }
-
-func (lrw *loggingResponseWriter) Write(b []byte) (int, error) {
-	lrw.body.Write(b)
-	return lrw.ResponseWriter.Write(b)
+func (w *loggingResponseWriter) Write(data []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	n, err := w.ResponseWriter.Write(data)
+	w.bytesWritten += int64(n)
+	return n, err
 }
+func (w *loggingResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 type Stats struct {
 	Time     time.Time `json:"Time"`

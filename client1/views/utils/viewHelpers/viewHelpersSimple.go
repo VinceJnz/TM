@@ -1,8 +1,45 @@
 package viewHelpers
 
 import (
+	"client1/v2/app/domEvents"
+	"strconv"
 	"syscall/js"
 )
+
+// NoRecordSelection represents an unchosen value even when 0 is a valid ID.
+const NoRecordSelection = -1
+
+// SelectRecord restores the requested ID after populating a record selector.
+// Optional fields use 0 for an intentionally unset value.
+func SelectRecord(selectEl js.Value, id int, required bool) {
+	doc := selectEl.Get("ownerDocument")
+	if !required {
+		unset := doc.Call("createElement", "option")
+		unset.Set("value", "0")
+		unset.Set("textContent", "Not set")
+		selectEl.Call("prepend", unset)
+	}
+
+	selectEl.Set("value", strconv.Itoa(id))
+	found := selectEl.Get("selectedIndex").Int() >= 0
+	missing := id > 0 && !found
+	selectEl.Set("required", required || missing)
+	if !required && !missing {
+		return
+	}
+
+	prompt := doc.Call("createElement", "option")
+	prompt.Set("value", "")
+	prompt.Set("textContent", "Select an option")
+	prompt.Set("disabled", true)
+	if missing {
+		prompt.Set("textContent", "Saved selection unavailable")
+	}
+	selectEl.Call("prepend", prompt)
+	if !found {
+		selectEl.Set("value", "")
+	}
+}
 
 const debugTag = "viewHelpers."
 
@@ -25,7 +62,7 @@ func newButtonElement(doc js.Value, buttonType, className, displayText, htmlID s
 	button.Set("id", htmlID)
 	button.Set("type", buttonType)
 	button.Set("className", className)
-	button.Set("innerHTML", displayText)
+	button.Set("textContent", displayText)
 	return button
 }
 
@@ -65,13 +102,13 @@ func InputCheckBox(value bool, doc js.Value, labelText string, inputType string,
 func Form(onSubmit func(this js.Value, args []js.Value) interface{}, doc js.Value, htmlID string) js.Value {
 	Form := doc.Call("createElement", "form")
 	Form.Set("id", htmlID)
-	Form.Call("addEventListener", "submit", js.FuncOf(onSubmit))
+	domEvents.Listen(Form, "submit", onSubmit)
 	return Form
 }
 
 func Button(onClick func(this js.Value, args []js.Value) interface{}, doc js.Value, displayText, htmlID string) js.Value {
 	button := newButtonElement(doc, "button", "btn", displayText, htmlID)
-	button.Call("addEventListener", "click", js.FuncOf(onClick))
+	domEvents.Listen(button, "click", onClick)
 	return button
 }
 
@@ -81,7 +118,7 @@ func Button2(onClick func() interface{}, doc js.Value, displayText, htmlID strin
 		onClick()
 		return nil
 	}
-	button.Call("addEventListener", "click", js.FuncOf(f))
+	domEvents.Listen(button, "click", f)
 	return button
 }
 
@@ -96,7 +133,7 @@ func SubmitValidateButton(onClick func(), doc js.Value, displayText, htmlID stri
 			onClick()
 			return nil
 		}
-		button.Call("addEventListener", "click", js.FuncOf(f))
+		domEvents.Listen(button, "click", f)
 	}
 	return button
 }
@@ -108,7 +145,7 @@ func SubmitValidateButton2(onClick func(this js.Value, args []js.Value) any, doc
 			onClick(this, args)
 			return nil
 		}
-		button.Call("addEventListener", "click", js.FuncOf(f))
+		domEvents.Listen(button, "click", f)
 	}
 	return button
 }
@@ -124,7 +161,7 @@ func Div(doc js.Value, className string, htmlID string) js.Value {
 func HRef(onClick func(), doc js.Value, displayText, htmlID string) js.Value {
 	link := doc.Call("createElement", "a")
 	link.Set("href", "#")
-	link.Set("innerHTML", displayText)
+	link.Set("textContent", displayText)
 	link.Set("id", htmlID)
 	f := func(this js.Value, args []js.Value) any {
 		if len(args) > 0 {
@@ -133,6 +170,6 @@ func HRef(onClick func(), doc js.Value, displayText, htmlID string) js.Value {
 		onClick()
 		return nil
 	}
-	link.Call("addEventListener", "click", js.FuncOf(f))
+	domEvents.Listen(link, "click", f)
 	return link
 }

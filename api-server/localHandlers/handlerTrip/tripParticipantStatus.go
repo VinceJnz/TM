@@ -1,77 +1,88 @@
 package handlerTrip
 
 import (
-	"api-server/v2/modelMethods/dbStandardTemplate"
+	"api-server/v2/localHandlers/helpers"
+	"api-server/v2/modelMethods/tripreport"
 	"api-server/v2/models"
-	"log"
 	"net/http"
+	"strconv"
+	"strings"
 )
 
-const (
-	sqlGetParticipantStatus = `WITH booking_order AS (
-			SELECT 
-				atb.trip_id,
-				atb.booking_status_id,
-				atb.payment_date,
-				atb.id as booking_id,
-				atbp.id as participant_id,
-				atbp.person_id as person_id,
-				--ROW_NUMBER() OVER (PARTITION BY atb.trip_id ORDER BY atb.booking_date ASC, atb.booking_status_id DESC, atbp.id ASC) AS booking_position
-				ROW_NUMBER() OVER (PARTITION BY atb.trip_id ORDER BY atb.payment_date ASC, atbp.id ASC) AS booking_position
-			FROM public.at_booking_people atbp
-			JOIN public.at_bookings atb ON atb.id=atbp.booking_id
-			)
-			SELECT 
-				att.id AS trip_id,
-				att.trip_name,
-				att.from_date,
-				att.to_date,
-				att.max_participants,
-				booking_order.booking_id,
-				participant_id,
-				booking_order.person_id,
-				--stu.name as person_name,
-				CASE
-				WHEN stu.user_account_hidden AND LOWER($1)='any' THEN 'name hidden'
-                    ELSE stu.name
-                END as person_name,
-				--booking_order.booking_status_id,
-				booking_position,
-				CASE
-					WHEN (booking_position <= att.max_participants AND payment_date IS NOT NULL)  THEN 'before_threshold_paid' 
-					WHEN (booking_position <= att.max_participants)  THEN 'before_threshold' 
-					WHEN (booking_position > att.max_participants) THEN 'after_threshold'
-					ELSE 'n/a'
-				END AS booking_status
-			FROM public.at_trips att
-			LEFT JOIN booking_order ON att.id=booking_order.trip_id
-			LEFT JOIN public.st_users stu ON stu.id=booking_order.person_id
-			ORDER BY trip_id, booking_position;`
-)
-
-// GetBookingStatus: retrieves and returns all records with the status of each users booking (trip participant booking status list)
 func (h *Handler) GetParticipantStatus(w http.ResponseWriter, r *http.Request) {
-	session := dbStandardTemplate.GetSession(w, r, h.appConf.SessionIDKey)
-	if session == nil || session.UserID == 0 {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	session, ok := r.Context().Value(h.appConf.SessionIDKey).(*models.Session)
+	if !ok || session == nil || session.UserID <= 0 {
+		helpers.WriteError(w, 401, "unauthorized", "Authentication required")
 		return
 	}
-	log.Printf("%vGetParticipantStatus session=%+v\n", debugTag, session)
-	dbStandardTemplate.GetList(w, r, debugTag, h.appConf.Db, &[]models.TripParticipantStatus{}, sqlGetParticipantStatus, session.AccessScope)
-	/*
-		records := []models.TripParticipantStatus{}
-		err := h.appConf.Db.Select(&records, sqlGetParticipantStatus)
-
-		if err == sql.ErrNoRows {
-			http.Error(w, "Record not found", http.StatusNotFound)
-			return
-		} else if err != nil {
-			log.Printf("%v.GetBookingStatus %v\n", debugTag, err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+	if !strings.EqualFold(strings.TrimSpace(session.AccessScope), "any") {
+		helpers.WriteError(w, 403, "forbidden", "Global trip report requires any scope")
+		return
+	}
+	limit, offset := 100, 0
+	for name, target := range map[string]*int{"limit": &limit, "offset": &offset} {
+		if raw := r.URL.Query().Get(name); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil {
+				helpers.WriteError(w, 400, "invalid_pagination", "limit must be 1..500 and offset 0..1000000")
+				return
+			}
+			*target = n
+		}
+	}
+	if limit < 1 || limit > 500 || offset < 0 || offset > 1000000 {
+		helpers.WriteError(w, 400, "invalid_pagination", "limit must be 1..500 and offset 0..1000000")
+		return
+	}
+	var items []models.TripParticipantStatus
+	var more bool
+	var err error
+	store := tripreport.Store{DB: h.appConf.Db}
+	switch {
+	case r.URL.Query().Get("view") == "filters":
+		options, err := store.Filters(r.Context())
+		if err != nil {
+			helpers.WriteDataError(w, err)
 			return
 		}
+		helpers.WriteJSON(w, 200, options)
+		return
+	case r.URL.Query().Get("view") == "schedule":
+		filter, valid := helpers.ReadScheduleFilter(w, r.URL.Query(), "upcoming")
+		if !valid {
+			return
+		}
+		filter.ActorID = session.UserID
+		summaries, more, err := store.Schedule(r.Context(), filter, limit, offset)
+		if err != nil {
+			helpers.WriteDataError(w, err)
+			return
+		}
+		writeReportPage(w, limit, offset, more, summaries)
+		return
+	case r.URL.Query().Get("view") == "trips":
+		items, more, err = store.Trips(r.Context(), limit, offset)
+	case r.URL.Query().Get("trip_id") != "":
+		id, e := strconv.Atoi(r.URL.Query().Get("trip_id"))
+		if e != nil || id <= 0 {
+			helpers.WriteError(w, 400, "invalid_trip", "A positive trip ID is required")
+			return
+		}
+		items, more, err = store.Participants(r.Context(), id, limit, offset)
+	default:
+		items, more, err = store.List(r.Context(), limit, offset)
+	}
+	if err != nil {
+		helpers.WriteDataError(w, err)
+		return
+	}
+	writeReportPage(w, limit, offset, more, items)
+}
 
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(records)
-	*/
+func writeReportPage(w http.ResponseWriter, limit, offset int, more bool, items any) {
+	w.Header().Set("X-Page-Limit", strconv.Itoa(limit))
+	if more {
+		w.Header().Set("X-Next-Offset", strconv.Itoa(offset+limit))
+	}
+	helpers.WriteJSON(w, 200, items)
 }

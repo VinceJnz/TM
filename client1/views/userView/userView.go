@@ -1,7 +1,9 @@
 package userView
 
 import (
+	"client1/v2/app/api"
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/userAccountStatusView"
@@ -9,8 +11,9 @@ import (
 	"client1/v2/views/userMemberStatusView"
 	"client1/v2/views/userSecurityGroupView"
 	"client1/v2/views/utils/viewHelpers"
+	safehtml "html"
 	"log"
-	"math/big"
+
 	"net/http"
 	"strconv"
 	"syscall/js"
@@ -47,36 +50,20 @@ const (
 
 const ApiURL = "/users"
 
-type TableData struct {
-	ID                  int       `json:"id"`
-	Name                string    `json:"name"`
-	Username            string    `json:"username"`
-	Email               string    `json:"email"`
-	Address             string    `json:"user_address"`
-	MemberCode          string    `json:"member_code"`
-	BirthDate           time.Time `json:"user_birth_date"` //This can be used to calculate what age group to apply
-	UserAgeGroupID      int       `json:"user_age_group_id"`
-	MemberStatusID      int       `json:"member_status_id"`
-	Password            string    `json:"user_password"` //This will probably not be used (see: salt, verifier)
-	Salt                []byte    `json:"salt"`
-	Verifier            *big.Int  `json:"verifier"` //[]byte can be converted to/from *big.Int using GobEncode(), GobDecode()
-	UserAccountStatusID int       `json:"user_account_status_id"`
-	UserAccountHidden   bool      `json:"user_account_hidden"`
-	Created             time.Time `json:"created"`
-	Modified            time.Time `json:"modified"`
-}
+type TableData = api.AccountDTO
 
 type UI struct {
-	Name                js.Value
-	Username            js.Value
-	Email               js.Value
-	Address             js.Value
-	MemberCode          js.Value
-	BirthDate           js.Value
-	UserAgeGroupID      js.Value
-	MemberStatusID      js.Value
-	UserAccountStatusID js.Value
-	UserAccountHidden   js.Value
+	ChangeReason    js.Value
+	Name            js.Value
+	Username        js.Value
+	Email           js.Value
+	Address         js.Value
+	MemberCode      js.Value
+	BirthDate       js.Value
+	UserAgeGroupID  js.Value
+	MemberStatusID  js.Value
+	AccountStatusID js.Value
+	AccountHidden   js.Value
 }
 
 type children struct {
@@ -87,6 +74,9 @@ type children struct {
 }
 
 type ItemEditor struct {
+	nestedLoads []*userSecurityGroupView.ItemEditor
+	load        httpProcessor.LoadScope
+
 	appCore  *appCore.AppCore
 	client   *httpProcessor.Client
 	document js.Value
@@ -104,6 +94,7 @@ type ItemEditor struct {
 	RecordState   RecordState
 	Children      children
 	userExpanded  map[int]bool
+	Page          httpProcessor.Page
 }
 
 // NewItemEditor creates a new ItemEditor instance
@@ -149,6 +140,14 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 }
 
 func (editor *ItemEditor) ResetView() {
+	viewHelpers.CancelDialogs(editor.Div)
+	for _, child := range editor.nestedLoads {
+		child.Hide()
+	}
+	editor.nestedLoads = nil
+	editor.load.Cancel()
+	editor.RecordState = RecordStateReloadRequired
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.EditDiv.Set("innerHTML", "")
 	editor.ListDiv.Set("innerHTML", "")
@@ -169,6 +168,13 @@ func (editor *ItemEditor) Toggle() {
 }
 
 func (editor *ItemEditor) Hide() {
+	viewHelpers.CancelDialogs(editor.Div)
+	for _, child := range editor.nestedLoads {
+		child.Hide()
+	}
+	editor.load.Cancel()
+	editor.RecordState = RecordStateReloadRequired
+
 	editor.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -181,36 +187,13 @@ func (editor *ItemEditor) Display() {
 // NewItemData initializes a new item for adding
 func (editor *ItemEditor) NewItemData(this js.Value, p []js.Value) interface{} {
 	editor.updateStateDisplay(ItemStateAdding)
-	editor.CurrentRecord = TableData{}
+	editor.CurrentRecord = TableData{
+		MemberStatusID:  viewHelpers.NoRecordSelection,
+		AccountStatusID: viewHelpers.NoRecordSelection,
+	}
 
 	editor.populateEditForm()
 	return nil
-}
-func (editor *ItemEditor) NewDropdown(value int, labelText, htmlID string) (object, inputObj js.Value) {
-	// Create a div for displaying Dropdown
-	fieldset := editor.document.Call("createElement", "fieldset")
-	fieldset.Set("className", "input-group")
-
-	StateDropDown := editor.document.Call("createElement", "select")
-	StateDropDown.Set("id", htmlID)
-
-	for _, item := range editor.Records {
-		optionElement := editor.document.Call("createElement", "option")
-		optionElement.Set("value", item.ID)
-		optionElement.Set("text", item.Name+" ("+item.Email+")")
-		if value == item.ID {
-			optionElement.Set("selected", true)
-		}
-		StateDropDown.Call("appendChild", optionElement)
-	}
-
-	// Create a label element
-	label := viewHelpers.Label(editor.document, labelText, htmlID)
-	fieldset.Call("appendChild", label)
-
-	fieldset.Call("appendChild", StateDropDown)
-
-	return fieldset, StateDropDown
 }
 
 // onCompletionMsg handles sending an event to display a message (e.g. error message or success message)
@@ -220,6 +203,11 @@ func (editor *ItemEditor) onCompletionMsg(Msg string) {
 
 // populateEditForm populates the item edit form with the current item's data
 func (editor *ItemEditor) populateEditForm() {
+	method := "POST"
+	if editor.CurrentRecord.ID > 0 {
+		method = "PUT"
+	}
+	defer viewHelpers.ResourceActions(editor.EditDiv, editor.appCore, ApiURL, method)
 	editor.EditDiv.Set("innerHTML", "") // Clear existing content
 	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "editForm")
 
@@ -235,7 +223,7 @@ func (editor *ItemEditor) populateEditForm() {
 	editor.UiComponents.Email.Call("setAttribute", "required", "true")
 
 	localObjs.Address, editor.UiComponents.Address = viewHelpers.StringEdit(editor.CurrentRecord.Address, editor.document, "Address", "text", "itemAddress")
-	editor.UiComponents.Address.Call("setAttribute", "required", "true")
+	editor.UiComponents.Address.Set("maxLength", 255)
 
 	localObjs.MemberCode, editor.UiComponents.MemberCode = viewHelpers.StringEdit(editor.CurrentRecord.MemberCode, editor.document, "MemberCode", "text", "itemMemberCode")
 	editor.UiComponents.MemberCode.Call("setAttribute", "required", "true")
@@ -243,13 +231,13 @@ func (editor *ItemEditor) populateEditForm() {
 	localObjs.BirthDate, editor.UiComponents.BirthDate = viewHelpers.StringEdit(editor.CurrentRecord.BirthDate.Format(viewHelpers.Layout), editor.document, "Birth Date", "date", "itemBirthDate")
 	editor.UiComponents.BirthDate.Call("setAttribute", "required", "true")
 
-	localObjs.UserAgeGroupID, editor.UiComponents.UserAgeGroupID = editor.Children.userAgeGroup.NewDropdown(editor.CurrentRecord.UserAgeGroupID, "Age Group", "itemAgeGroup")
+	localObjs.UserAgeGroupID, editor.UiComponents.UserAgeGroupID = editor.Children.userAgeGroup.NewDropdown(editor.CurrentRecord.UserAgeGroupID, "Age Group", "itemAgeGroup", false)
 
 	localObjs.MemberStatusID, editor.UiComponents.MemberStatusID = editor.Children.userMemberStatus.NewDropdown(editor.CurrentRecord.MemberStatusID, "Member Status", "itemMemberStatus")
 
-	localObjs.UserAccountStatusID, editor.UiComponents.UserAccountStatusID = editor.Children.userAccountStatus.NewDropdown(editor.CurrentRecord.UserAccountStatusID, "Account Status", "itemAccountStatus")
+	localObjs.AccountStatusID, editor.UiComponents.AccountStatusID = editor.Children.userAccountStatus.NewDropdown(editor.CurrentRecord.AccountStatusID, "Account Status", "itemAccountStatus")
 
-	localObjs.UserAccountHidden, editor.UiComponents.UserAccountHidden = viewHelpers.BooleanEdit(editor.CurrentRecord.UserAccountHidden, editor.document, "Hide Details", "checkbox", "itemAccountHidden")
+	localObjs.AccountHidden, editor.UiComponents.AccountHidden = viewHelpers.BooleanEdit(editor.CurrentRecord.AccountHidden, editor.document, "Hide Details", "checkbox", "itemAccountHidden")
 
 	form.Call("appendChild", localObjs.Name)
 	form.Call("appendChild", localObjs.Username)
@@ -259,8 +247,8 @@ func (editor *ItemEditor) populateEditForm() {
 	form.Call("appendChild", localObjs.BirthDate)
 	form.Call("appendChild", localObjs.UserAgeGroupID)
 	form.Call("appendChild", localObjs.MemberStatusID)
-	form.Call("appendChild", localObjs.UserAccountStatusID)
-	form.Call("appendChild", localObjs.UserAccountHidden)
+	form.Call("appendChild", localObjs.AccountStatusID)
+	form.Call("appendChild", localObjs.AccountHidden)
 
 	// Add Security Groups section if user is being edited (has an ID)
 	if editor.CurrentRecord.ID > 0 {
@@ -276,7 +264,7 @@ func (editor *ItemEditor) populateEditForm() {
 			"margin-top":    "16px",
 			"margin-bottom": "8px",
 			"font-size":     "1.1em",
-			"color":         "#1d2f45",
+			"color":         "var(--tm-text)",
 		})
 		form.Call("appendChild", groupHeader)
 
@@ -288,6 +276,13 @@ func (editor *ItemEditor) populateEditForm() {
 		form.Call("appendChild", editor.Children.userSecurityGroup.GetDiv())
 	}
 
+	if editor.CurrentRecord.ID > 0 {
+		reasonRow, reason := viewHelpers.StringEdit("", editor.document, "Reason for account change", "text", "accountChangeReason")
+		reason.Set("required", true)
+		reason.Set("maxLength", 500)
+		editor.UiComponents.ChangeReason = reason
+		form.Call("appendChild", reasonRow)
+	}
 	// Create submit button
 	submitBtn := viewHelpers.SubmitButton(editor.document, "Submit", "submitEditBtn")
 	cancelBtn := viewHelpers.Button(editor.cancelItemEdit, editor.document, "Cancel", "cancelEditBtn")
@@ -349,24 +344,23 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 		log.Println("Error parsing User Status:", err)
 		return nil
 	}
-	editor.CurrentRecord.UserAccountStatusID, err = strconv.Atoi(editor.UiComponents.UserAccountStatusID.Get("value").String())
+	editor.CurrentRecord.AccountStatusID, err = strconv.Atoi(editor.UiComponents.AccountStatusID.Get("value").String())
 	if err != nil {
 		log.Println("Error parsing User Account Status:", err)
 		return nil
 	}
-	editor.CurrentRecord.UserAccountHidden = editor.UiComponents.UserAccountHidden.Get("checked").Bool()
+	editor.CurrentRecord.AccountHidden = editor.UiComponents.AccountHidden.Get("checked").Bool()
 
 	// Use CurrentRecord snapshot for async calls to avoid later UI mutations affecting payload.
 	switch editor.ItemState {
 	case ItemStateEditing:
-		go editor.UpdateItem(editor.CurrentRecord)
+		go editor.UpdateItem(editor.CurrentRecord, editor.UiComponents.ChangeReason.Get("value").String())
 	case ItemStateAdding:
 		go editor.AddItem(editor.CurrentRecord)
 	default:
 		editor.onCompletionMsg("Invalid item state for submission")
 	}
 
-	editor.resetEditForm()
 	return nil
 }
 
@@ -377,9 +371,16 @@ func (editor *ItemEditor) cancelItemEdit(this js.Value, p []js.Value) interface{
 }
 
 // UpdateItem updates an existing item record in the item list
-func (editor *ItemEditor) UpdateItem(item TableData) {
+func (editor *ItemEditor) UpdateItem(item TableData, reason string) {
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item)
+	if err := editor.client.RequestWithHeaders(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, api.AccountPayload(item), map[string]string{"X-Change-Reason": reason}); err != nil {
+		editor.updateStateDisplay(ItemStateEditing)
+		editor.onCompletionMsg("Change failed; please retry. " + err.Error())
+		viewHelpers.ConflictReload(editor.Div, err, func() { editor.resetEditForm(); editor.RecordState = RecordStateReloadRequired; editor.FetchItems() })
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(ItemStateNone)
@@ -389,7 +390,13 @@ func (editor *ItemEditor) UpdateItem(item TableData) {
 // AddItem adds a new item to the item list
 func (editor *ItemEditor) AddItem(item TableData) {
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPost, ApiURL, nil, &item)
+	if err := editor.client.Request(http.MethodPost, ApiURL, nil, api.AccountPayload(item)); err != nil {
+		editor.updateStateDisplay(ItemStateAdding)
+		editor.onCompletionMsg("Change failed; please retry. " + err.Error())
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(ItemStateNone)
@@ -397,28 +404,49 @@ func (editor *ItemEditor) AddItem(item TableData) {
 }
 
 func (editor *ItemEditor) FetchItems() {
-	if editor.RecordState == RecordStateReloadRequired {
-		editor.RecordState = RecordStateCurrent
-		// Fetch child data
-		editor.Children.userAgeGroup.FetchItems()
-		editor.Children.userMemberStatus.FetchItems()
-		editor.Children.userAccountStatus.FetchItems()
-
-		go func() {
-			var records []TableData
-			editor.updateStateDisplay(ItemStateFetching)
-			editor.client.NewRequest(http.MethodGet, ApiURL, &records, nil)
-			editor.Records = records
-			editor.populateItemList()
-			editor.updateStateDisplay(ItemStateNone)
-		}()
+	if editor.RecordState != RecordStateReloadRequired {
+		return
 	}
-}
+	editor.RecordState = RecordStateCurrent
+	editor.Children.userAgeGroup.FetchItems()
+	editor.Children.userMemberStatus.FetchChoices(ApiURL + "/member-status-choices")
+	editor.Children.userAccountStatus.FetchChoices(ApiURL + "/account-status-choices")
+	ticket := editor.load.Start()
+	pending := editor.Page.Snapshot()
+	editor.updateStateDisplay(ItemStateFetching)
+	go func() {
+		var records []TableData
+		err := editor.client.PageRequestContext(ticket.Context, &pending, http.MethodGet, ApiURL, &records, nil)
 
+		if !ticket.Finish(err) {
+			return
+		}
+		if err != nil {
+			editor.RecordState = RecordStateReloadRequired
+			editor.updateStateDisplay(ItemStateNone)
+			viewHelpers.RenderRetry(editor.ListDiv, editor.FetchItems)
+			return
+		}
+		editor.Page = pending
+
+		editor.Records = records
+		editor.populateItemList()
+		editor.updateStateDisplay(ItemStateNone)
+	}()
+}
 func (editor *ItemEditor) deleteItem(itemID int) {
 	go func() {
+		reason, ok := viewHelpers.RequestReason(editor.Div, "Delete this account?")
+		if !ok {
+			return
+		}
 		editor.updateStateDisplay(ItemStateDeleting)
-		editor.client.NewRequest(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil)
+		if err := editor.client.RequestWithHeaders(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil, map[string]string{"X-Change-Reason": reason}); err != nil {
+			editor.updateStateDisplay(ItemStateNone)
+			editor.onCompletionMsg("Change failed; please retry. " + err.Error())
+			return
+		}
+
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(ItemStateNone)
@@ -427,10 +455,17 @@ func (editor *ItemEditor) deleteItem(itemID int) {
 }
 
 func (editor *ItemEditor) populateItemList() {
+	defer viewHelpers.ResourceActions(editor.ListDiv, editor.appCore, ApiURL, "")
+	defer viewHelpers.EmptyState(editor.ListDiv, len(editor.Records))
+	for _, child := range editor.nestedLoads {
+		child.Hide()
+	}
+	editor.nestedLoads = nil
 	editor.ListDiv.Set("innerHTML", "") // Clear existing content
 
-	// Add New Item button
-	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add New Item", "addNewItemButton")
+	// Create action
+	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add user", "addNewItemButton")
+	viewHelpers.Action(addNewItemButton, "POST")
 	editor.ListDiv.Call("appendChild", addNewItemButton)
 
 	for _, i := range editor.Records {
@@ -438,40 +473,33 @@ func (editor *ItemEditor) populateItemList() {
 
 		userCard := editor.document.Call("createElement", "div")
 		userCard.Set("id", debugTag+"userCard")
-		viewHelpers.SetStyles(userCard, map[string]string{
-			"border":        "1px solid #cfd9e6",
-			"border-radius": "8px",
-			"padding":       "8px",
-			"margin-bottom": "8px",
-			"background":    "#ffffff",
-		})
+		userCard.Set("className", "tm-card")
 
 		headerDiv := editor.document.Call("createElement", "div")
-		headerDiv.Get("style").Call("setProperty", "display", "flex")
-		headerDiv.Get("style").Call("setProperty", "align-items", "center")
-		headerDiv.Get("style").Call("setProperty", "gap", "8px")
+		headerDiv.Set("className", "tm-admin-record-header")
 
 		toggleIndicator := editor.document.Call("createElement", "span")
-		toggleIndicator.Set("innerHTML", "▶")
-		viewHelpers.SetStyles(toggleIndicator, map[string]string{
-			"font-size": "0.8em",
-			"color":     "#4f647a",
-			"width":     "12px",
-		})
-		headerDiv.Call("appendChild", toggleIndicator)
+		toggleIndicator.Set("textContent", "\u25b6")
+		toggleIndicator.Call("setAttribute", "aria-hidden", "true")
+		toggleIndicator.Set("className", "tm-disclosure-indicator")
 
-		userName := editor.document.Call("createElement", "div")
-		userName.Set("innerHTML", "<strong>"+record.Name+"</strong> ("+record.Email+")")
+		userName := editor.document.Call("createElement", "button")
+		userName.Set("type", "button")
+		userName.Set("className", "tm-disclosure")
+		userName.Call("setAttribute", "aria-expanded", "false")
+		userName.Set("innerHTML", "<strong>"+safehtml.EscapeString(record.Name)+"</strong> ("+safehtml.EscapeString(record.Email)+")")
 		viewHelpers.SetStyles(userName, map[string]string{
 			"font-size": "0.98em",
-			"color":     "#1d2f45",
+			"color":     "var(--tm-text)",
 			"flex-grow": "1",
 		})
+		userName.Call("prepend", toggleIndicator)
 		headerDiv.Call("appendChild", userName)
 
 		editButton := editor.document.Call("createElement", "button")
 		editButton.Set("innerHTML", "Edit")
 		editButton.Set("className", "btn btn-secondary")
+		viewHelpers.Action(editButton, "PUT")
 		viewHelpers.SetStyles(editButton, map[string]string{
 			"padding":   "4px 8px",
 			"font-size": "0.82em",
@@ -481,28 +509,37 @@ func (editor *ItemEditor) populateItemList() {
 		deleteButton := editor.document.Call("createElement", "button")
 		deleteButton.Set("innerHTML", "Delete")
 		deleteButton.Set("className", "btn btn-danger")
+		viewHelpers.Action(deleteButton, "DELETE")
 		viewHelpers.SetStyles(deleteButton, map[string]string{
 			"padding":   "4px 8px",
 			"font-size": "0.82em",
 		})
 		headerDiv.Call("appendChild", deleteButton)
 
+		const activeAccountStatus = 2 // AccountActive in the account status API.
+		if record.AccountStatusID == activeAccountStatus && record.Email != "" &&
+			editor.appCore.HasAccess("users", []string{"POST"}, []string{"any"}) {
+			editor.addApprovalEmailAction(headerDiv, userCard, record.ID)
+		}
+
 		userCard.Call("appendChild", headerDiv)
 
 		// Child area under row: edit form + group list
 		childContainer := editor.document.Call("createElement", "div")
+		childContainer.Set("id", "userView-details-"+strconv.Itoa(record.ID))
+		userName.Call("setAttribute", "aria-controls", childContainer.Get("id"))
 		childContainer.Get("style").Call("setProperty", "display", "none")
 		childContainer.Get("style").Call("setProperty", "margin-top", "8px")
 		viewHelpers.SetStyles(childContainer, map[string]string{
-			"border-top":  "1px solid #e0e8f0",
+			"border-top":  "1px solid var(--tm-border)",
 			"padding-top": "8px",
 		})
-		childContainer.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		domEvents.Listen(childContainer, "click", func(this js.Value, args []js.Value) interface{} {
 			if len(args) > 0 {
 				args[0].Call("stopPropagation")
 			}
 			return nil
-		}))
+		})
 		userCard.Call("appendChild", childContainer)
 
 		// Inline edit host, hidden until Edit is clicked
@@ -513,12 +550,19 @@ func (editor *ItemEditor) populateItemList() {
 
 		groupEditor := userSecurityGroupView.New(editor.document, editor.events, editor.appCore, record.ID)
 		groupEditor.Hide()
+		editor.nestedLoads = append(editor.nestedLoads, groupEditor)
 		childContainer.Call("appendChild", groupEditor.GetDiv())
 
 		userID := record.ID
-		userCard.Call("addEventListener", "click", editor.createUserToggleHandler(userID, childContainer, toggleIndicator, groupEditor))
-
-		editButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		domEvents.Listen(userName, "click", func(this js.Value, args []js.Value) any {
+			if len(args) > 0 {
+				args[0].Call("stopPropagation")
+			}
+			result := editor.createUserToggleHandler(userID, childContainer, toggleIndicator, groupEditor)(this, args)
+			userName.Call("setAttribute", "aria-expanded", editor.userExpanded[userID])
+			return result
+		})
+		domEvents.Listen(editButton, "click", func(this js.Value, args []js.Value) interface{} {
 			if len(args) > 0 {
 				args[0].Call("stopPropagation")
 			}
@@ -526,7 +570,8 @@ func (editor *ItemEditor) populateItemList() {
 			// Edit should never auto-show group list.
 			editor.userExpanded[userID] = false
 			groupEditor.Hide()
-			toggleIndicator.Set("innerHTML", "▶")
+			toggleIndicator.Set("textContent", "\u25b6")
+			toggleIndicator.Call("setAttribute", "aria-hidden", "true")
 			childContainer.Get("style").Call("setProperty", "display", "block")
 
 			isVisible := editContainer.Get("style").Get("display").String() == "block"
@@ -541,22 +586,27 @@ func (editor *ItemEditor) populateItemList() {
 			editor.renderInlineEditForm(editContainer, record)
 			editContainer.Get("style").Call("setProperty", "display", "block")
 			return nil
-		}))
-
-		deleteButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		})
+		domEvents.Listen(deleteButton, "click", func(this js.Value, args []js.Value) interface{} {
 			if len(args) > 0 {
 				args[0].Call("stopPropagation")
 			}
 			editor.deleteItem(record.ID)
 			return nil
-		}))
+		})
 
 		editor.ListDiv.Call("appendChild", userCard)
 	}
+	viewHelpers.PageControls(editor.ListDiv, &editor.Page,
+		len(editor.Records), func() {
+			editor.RecordState = RecordStateReloadRequired
+			editor.FetchItems()
+		})
+
 }
 
-func (editor *ItemEditor) createUserToggleHandler(userID int, childContainer js.Value, toggleIndicator js.Value, groupEditor *userSecurityGroupView.ItemEditor) js.Func {
-	return js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+func (editor *ItemEditor) createUserToggleHandler(userID int, childContainer js.Value, toggleIndicator js.Value, groupEditor *userSecurityGroupView.ItemEditor) func(js.Value, []js.Value) any {
+	return func(this js.Value, args []js.Value) interface{} {
 		isExpanded := editor.userExpanded[userID]
 		editor.userExpanded[userID] = !isExpanded
 
@@ -565,14 +615,15 @@ func (editor *ItemEditor) createUserToggleHandler(userID int, childContainer js.
 			groupEditor.FetchItems()
 			groupEditor.Display()
 			childContainer.Get("style").Call("setProperty", "display", "block")
-			toggleIndicator.Set("innerHTML", "▼")
+			toggleIndicator.Set("textContent", "\u25bc")
 		} else {
 			groupEditor.Hide()
 			childContainer.Get("style").Call("setProperty", "display", "none")
-			toggleIndicator.Set("innerHTML", "▶")
+			toggleIndicator.Set("textContent", "\u25b6")
+			toggleIndicator.Call("setAttribute", "aria-hidden", "true")
 		}
 		return nil
-	})
+	}
 }
 
 func (editor *ItemEditor) renderInlineEditForm(container js.Value, record TableData) {
@@ -581,41 +632,48 @@ func (editor *ItemEditor) renderInlineEditForm(container js.Value, record TableD
 	// Create form wrapper
 	formWrapper := editor.document.Call("createElement", "div")
 	viewHelpers.SetStyles(formWrapper, map[string]string{
-		"background":    "#f8fafb",
+		"background":    "var(--tm-surface-muted)",
 		"padding":       "12px",
 		"border-radius": "4px",
-		"border":        "1px solid #e0e8f0",
+		"border":        "1px solid var(--tm-border)",
 	})
 
-	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "inlineEditForm_"+strconv.Itoa(record.ID))
+	// Each form owns its record and field references, even when another row is edited.
+	var fields UI
+	form := viewHelpers.Form(func(this js.Value, args []js.Value) any {
+		editor.CurrentRecord = record
+		editor.UiComponents = fields
+		editor.ItemState = ItemStateEditing
+		return editor.SubmitItemEdit(this, args)
+	}, editor.document, "inlineEditForm_"+strconv.Itoa(record.ID))
 
 	var localObjs UI
 
-	localObjs.Name, editor.UiComponents.Name = viewHelpers.StringEdit(editor.CurrentRecord.Name, editor.document, "Name", "text", "itemName")
+	localObjs.Name, editor.UiComponents.Name = viewHelpers.StringEdit(editor.CurrentRecord.Name, editor.document, "Name", "text", "itemName-"+strconv.Itoa(record.ID))
 	editor.UiComponents.Name.Call("setAttribute", "required", "true")
 
-	localObjs.Username, editor.UiComponents.Username = viewHelpers.StringEdit(editor.CurrentRecord.Username, editor.document, "Username", "text", "itemUsername")
+	localObjs.Username, editor.UiComponents.Username = viewHelpers.StringEdit(editor.CurrentRecord.Username, editor.document, "Username", "text", "itemUsername-"+strconv.Itoa(record.ID))
 	editor.UiComponents.Username.Call("setAttribute", "required", "true")
 
-	localObjs.Email, editor.UiComponents.Email = viewHelpers.StringEdit(editor.CurrentRecord.Email, editor.document, "Email", "email", "itemEmail")
+	localObjs.Email, editor.UiComponents.Email = viewHelpers.StringEdit(editor.CurrentRecord.Email, editor.document, "Email", "email", "itemEmail-"+strconv.Itoa(record.ID))
 	editor.UiComponents.Email.Call("setAttribute", "required", "true")
 
-	localObjs.Address, editor.UiComponents.Address = viewHelpers.StringEdit(editor.CurrentRecord.Address, editor.document, "Address", "text", "itemAddress")
-	editor.UiComponents.Address.Call("setAttribute", "required", "true")
+	localObjs.Address, editor.UiComponents.Address = viewHelpers.StringEdit(editor.CurrentRecord.Address, editor.document, "Address", "text", "itemAddress-"+strconv.Itoa(record.ID))
+	editor.UiComponents.Address.Set("maxLength", 255)
 
-	localObjs.MemberCode, editor.UiComponents.MemberCode = viewHelpers.StringEdit(editor.CurrentRecord.MemberCode, editor.document, "MemberCode", "text", "itemMemberCode")
+	localObjs.MemberCode, editor.UiComponents.MemberCode = viewHelpers.StringEdit(editor.CurrentRecord.MemberCode, editor.document, "MemberCode", "text", "itemMemberCode-"+strconv.Itoa(record.ID))
 	editor.UiComponents.MemberCode.Call("setAttribute", "required", "true")
 
-	localObjs.BirthDate, editor.UiComponents.BirthDate = viewHelpers.StringEdit(editor.CurrentRecord.BirthDate.Format(viewHelpers.Layout), editor.document, "Birth Date", "date", "itemBirthDate")
+	localObjs.BirthDate, editor.UiComponents.BirthDate = viewHelpers.StringEdit(editor.CurrentRecord.BirthDate.Format(viewHelpers.Layout), editor.document, "Birth Date", "date", "itemBirthDate-"+strconv.Itoa(record.ID))
 	editor.UiComponents.BirthDate.Call("setAttribute", "required", "true")
 
-	localObjs.UserAgeGroupID, editor.UiComponents.UserAgeGroupID = editor.Children.userAgeGroup.NewDropdown(editor.CurrentRecord.UserAgeGroupID, "Age Group", "itemAgeGroup")
+	localObjs.UserAgeGroupID, editor.UiComponents.UserAgeGroupID = editor.Children.userAgeGroup.NewDropdown(editor.CurrentRecord.UserAgeGroupID, "Age Group", "itemAgeGroup-"+strconv.Itoa(record.ID), false)
 
-	localObjs.MemberStatusID, editor.UiComponents.MemberStatusID = editor.Children.userMemberStatus.NewDropdown(editor.CurrentRecord.MemberStatusID, "Member Status", "itemMemberStatus")
+	localObjs.MemberStatusID, editor.UiComponents.MemberStatusID = editor.Children.userMemberStatus.NewDropdown(editor.CurrentRecord.MemberStatusID, "Member Status", "itemMemberStatus-"+strconv.Itoa(record.ID))
 
-	localObjs.UserAccountStatusID, editor.UiComponents.UserAccountStatusID = editor.Children.userAccountStatus.NewDropdown(editor.CurrentRecord.UserAccountStatusID, "Account Status", "itemAccountStatus")
+	localObjs.AccountStatusID, editor.UiComponents.AccountStatusID = editor.Children.userAccountStatus.NewDropdown(editor.CurrentRecord.AccountStatusID, "Account Status", "itemAccountStatus-"+strconv.Itoa(record.ID))
 
-	localObjs.UserAccountHidden, editor.UiComponents.UserAccountHidden = viewHelpers.BooleanEdit(editor.CurrentRecord.UserAccountHidden, editor.document, "Hide Details", "checkbox", "itemAccountHidden")
+	localObjs.AccountHidden, editor.UiComponents.AccountHidden = viewHelpers.BooleanEdit(editor.CurrentRecord.AccountHidden, editor.document, "Hide Details", "checkbox", "itemAccountHidden-"+strconv.Itoa(record.ID))
 
 	form.Call("appendChild", localObjs.Name)
 	form.Call("appendChild", localObjs.Username)
@@ -625,22 +683,29 @@ func (editor *ItemEditor) renderInlineEditForm(container js.Value, record TableD
 	form.Call("appendChild", localObjs.BirthDate)
 	form.Call("appendChild", localObjs.UserAgeGroupID)
 	form.Call("appendChild", localObjs.MemberStatusID)
-	form.Call("appendChild", localObjs.UserAccountStatusID)
-	form.Call("appendChild", localObjs.UserAccountHidden)
+	form.Call("appendChild", localObjs.AccountStatusID)
+	form.Call("appendChild", localObjs.AccountHidden)
 
+	reasonRow, reason := viewHelpers.StringEdit("", editor.document, "Reason for account change", "text", "inlineChangeReason-"+strconv.Itoa(record.ID))
+	reason.Set("required", true)
+	reason.Set("maxLength", 500)
+	editor.UiComponents.ChangeReason = reason
+	form.Call("appendChild", reasonRow)
+	defer viewHelpers.ResourceActions(container, editor.appCore, ApiURL, "PUT")
 	// Create submit and cancel buttons
-	submitBtn := viewHelpers.SubmitButton(editor.document, "Submit", "submitEditBtn")
+	submitBtn := viewHelpers.SubmitButton(editor.document, "Submit", "submitEditBtn-"+strconv.Itoa(record.ID))
 	cancelBtn := viewHelpers.Button(func(this js.Value, p []js.Value) interface{} {
 		container.Get("style").Call("setProperty", "display", "none")
 		container.Set("innerHTML", "")
 		return nil
-	}, editor.document, "Cancel", "cancelEditBtn")
+	}, editor.document, "Cancel", "cancelEditBtn-"+strconv.Itoa(record.ID))
 
 	viewHelpers.StyleButtonPrimary(submitBtn)
 	viewHelpers.StyleButtonSecondary(cancelBtn)
 	buttonRow := viewHelpers.FormButtonRow(editor.document, submitBtn, cancelBtn)
 	form.Call("appendChild", buttonRow)
 
+	fields = editor.UiComponents
 	formWrapper.Call("appendChild", form)
 	container.Call("appendChild", formWrapper)
 
@@ -648,5 +713,6 @@ func (editor *ItemEditor) renderInlineEditForm(container js.Value, record TableD
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState ItemState) {
-	viewHelpers.SetItemStateFromLocal(editor.events, &editor.ItemState, newState, debugTag)
+	viewHelpers.Pending(editor.Div, int(newState) == 1 || int(newState) == 4 || int(newState) == 5)
+	editor.ItemState = newState
 }

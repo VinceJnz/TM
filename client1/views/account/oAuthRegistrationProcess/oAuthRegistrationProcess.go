@@ -2,6 +2,7 @@ package oAuthRegistrationProcess
 
 import (
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/utils/viewHelpers"
@@ -21,7 +22,7 @@ type RegistrationData struct {
 	Address        string    `json:"address,omitempty"`
 	BirthDate      time.Time `json:"birth_date,omitempty"`
 	UserAgeGroupID int64     `json:"user_age_group_id,omitempty"`
-	AccountHidden  bool      `json:"account_hidden,omitempty"`
+	AccountHidden  bool      `json:"account_hidden"`
 }
 
 type viewElements struct {
@@ -33,15 +34,17 @@ type viewElements struct {
 // - In parent window: Shows button to start OAuth, opens popup and waits for completion
 // - In popup window: Detects callback, shows form, submits, and closes
 type Process struct {
-	appCore       *appCore.AppCore
-	client        *httpProcessor.Client
-	document      js.Value
-	events        *eventProcessor.EventProcessor
-	Elements      viewElements
-	isPopup       bool
-	isVisible     bool
-	msgHandler    js.Func
-	msgHandlerSet bool
+	appCore         *appCore.AppCore
+	client          *httpProcessor.Client
+	document        js.Value
+	events          *eventProcessor.EventProcessor
+	Elements        viewElements
+	isPopup         bool
+	isVisible       bool
+	msgHandler      js.Func
+	msgHandlerSet   bool
+	timers          []func()
+	cancelAgeGroups func()
 }
 
 // New creates a new OAuth registration process view that implements editorElement interface
@@ -73,16 +76,16 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 
 	if hasLoginParam {
 		// Returning user - just notify parent and close
-		js.Global().Call("setTimeout", js.FuncOf(func(this js.Value, args []js.Value) any {
+		p.timers = append(p.timers, domEvents.Timeout(func(this js.Value, args []js.Value) any {
 			p.handleLoginComplete()
 			return nil
-		}), 500)
+		}, 500))
 	} else if hasRegisterParam {
 		// New user - show registration form
-		js.Global().Call("setTimeout", js.FuncOf(func(this js.Value, args []js.Value) any {
+		p.timers = append(p.timers, domEvents.Timeout(func(this js.Value, args []js.Value) any {
 			p.showRegistrationFormInPopup()
 			return nil
-		}), 500)
+		}, 500))
 	} else if !p.isPopup {
 		// We're in parent window, set up message listener
 		p.setupParentMessageListener()
@@ -132,11 +135,10 @@ func (p *Process) FetchItems() {
 	registerBtn := p.document.Call("createElement", "button")
 	registerBtn.Set("textContent", "Register with Google")
 	registerBtn.Set("className", "btn btn-primary")
-
-	registerBtn.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+	domEvents.Listen(registerBtn, "click", func(this js.Value, args []js.Value) any {
 		p.StartRegistration()
 		return nil
-	}))
+	})
 
 	container.Call("appendChild", registerBtn)
 	p.Elements.Content.Call("appendChild", container)
@@ -162,14 +164,14 @@ func (p *Process) handleLoginComplete() {
 			"status": "success",
 		}
 		opener := js.Global().Get("window").Get("opener")
-		opener.Call("postMessage", payload, "*")
+		opener.Call("postMessage", payload, js.Global().Get("location").Get("origin"))
 	}
 
 	// Close popup after delay
-	js.Global().Call("setTimeout", js.FuncOf(func(this js.Value, args []js.Value) any {
+	p.timers = append(p.timers, domEvents.Timeout(func(this js.Value, args []js.Value) any {
 		js.Global().Get("window").Call("close")
 		return nil
-	}), 1500)
+	}, 1500))
 }
 
 // StartRegistration initiates the OAuth registration flow by opening the OAuth popup.
@@ -274,17 +276,7 @@ func (p *Process) showRegistrationFormInPopup() {
 
 	// Create container
 	container := doc.Call("createElement", "div")
-	container.Set("className", "oauth-registration-container")
-	viewHelpers.SetStyles(container, map[string]string{
-		"maxWidth":        "400px",
-		"margin":          "40px auto",
-		"padding":         "30px",
-		"fontFamily":      "sans-serif",
-		"backgroundColor": "#ffffff",
-		"border":          "1px solid #d0d7de",
-		"borderRadius":    "10px",
-		"boxShadow":       "0 12px 30px rgba(15, 23, 42, 0.12)",
-	})
+	container.Set("className", "oauth-registration-container tm-card tm-member-card tm-member-popup")
 
 	// Title
 	title := doc.Call("createElement", "h2")
@@ -293,41 +285,41 @@ func (p *Process) showRegistrationFormInPopup() {
 
 	// Info message
 	info := doc.Call("createElement", "p")
-	info.Set("textContent", "Please provide additional information to complete your registration.")
-	viewHelpers.SetStyleProperty(info, "color", "#666")
+	info.Set("textContent", "Complete your Trip Manager profile. An administrator must activate a new account before you can sign in.")
+	info.Set("className", "tm-trip-meta")
 	container.Call("appendChild", info)
 
 	// Status message div
 	statusDiv := doc.Call("createElement", "div")
 	statusDiv.Set("id", "statusMessage")
+	statusDiv.Call("setAttribute", "role", "status")
 	viewHelpers.SetStyleProperty(statusDiv, "marginBottom", "15px")
 	container.Call("appendChild", statusDiv)
 
 	// Create form
 	form := doc.Call("createElement", "form")
 	form.Set("id", "registrationForm")
+	form.Set("className", "tm-member-form")
 
 	// Username field
-	usernameFieldset, usernameInput := viewHelpers.StringEdit("", doc, "Username (required)", "text", "username")
-	usernameLabel := usernameFieldset.Get("firstChild")
-	viewHelpers.StyleStringEdit(usernameFieldset, usernameLabel, usernameInput, true)
+	usernameFieldset, usernameInput := viewHelpers.StringEdit("", doc, "Username (3–50 characters)", "text", "username")
 	usernameInput.Set("required", true)
 	usernameInput.Set("minLength", 3)
-	usernameInput.Set("maxLength", 20)
+	usernameInput.Set("maxLength", 50)
+	usernameInput.Set("autocomplete", "username")
 	usernameInput.Set("placeholder", "Choose a username")
 	form.Call("appendChild", usernameFieldset)
 
 	// Address field (optional)
 	addressFieldset, addressInput := viewHelpers.StringEdit("", doc, "Address (optional)", "text", "address")
-	addressLabel := addressFieldset.Get("firstChild")
-	viewHelpers.StyleStringEdit(addressFieldset, addressLabel, addressInput, false)
 	addressInput.Set("placeholder", "Your address")
+	addressInput.Set("autocomplete", "street-address")
 	form.Call("appendChild", addressFieldset)
 
 	// Birth date field
 	birthDateFieldset, birthDateInput := viewHelpers.StringEdit("", doc, "Birth Date", "date", "birth_date")
-	birthDateLabel := birthDateFieldset.Get("firstChild")
-	viewHelpers.StyleStringEdit(birthDateFieldset, birthDateLabel, birthDateInput, false)
+	birthDateInput.Set("required", true)
+	birthDateInput.Set("autocomplete", "bday")
 	form.Call("appendChild", birthDateFieldset)
 
 	// Age group dropdown
@@ -339,24 +331,17 @@ func (p *Process) showRegistrationFormInPopup() {
 	ageGroupFieldset.Call("appendChild", ageGroupLabel)
 	ageGroupSelect := doc.Call("createElement", "select")
 	ageGroupSelect.Set("id", "user_age_group_id")
-	viewHelpers.SetStyles(ageGroupSelect, map[string]string{
-		"width":        "100%",
-		"padding":      "8px",
-		"marginBottom": "15px",
-		"boxSizing":    "border-box",
-	})
 	placeholderOpt := doc.Call("createElement", "option")
-	placeholderOpt.Set("value", "0")
+	placeholderOpt.Set("value", "")
 	placeholderOpt.Set("textContent", "-- Select Age Group --")
 	ageGroupSelect.Call("appendChild", placeholderOpt)
+	ageGroupSelect.Set("required", true)
 	ageGroupFieldset.Call("appendChild", ageGroupSelect)
 	form.Call("appendChild", ageGroupFieldset)
-	p.populateAgeGroupsDropdown(ageGroupSelect)
+	_, p.cancelAgeGroups = viewHelpers.LoadRegistrationAgeGroups(doc, ageGroupSelect, p.client)
 
 	// Account hidden checkbox
-	checkboxFieldset, accountHiddenInput := viewHelpers.BooleanEdit(false, doc, "Hide my account from public listings", "checkbox", "account_hidden")
-	checkboxLabel := checkboxFieldset.Get("firstChild")
-	viewHelpers.StyleBooleanEdit(checkboxFieldset, checkboxLabel, accountHiddenInput, "20px")
+	checkboxFieldset, accountHiddenInput := viewHelpers.AccountPrivacyEdit(doc, false, "account_hidden")
 	form.Call("appendChild", checkboxFieldset)
 
 	// Submit button
@@ -364,28 +349,24 @@ func (p *Process) showRegistrationFormInPopup() {
 	submitBtn.Set("id", "submitBtn")
 	submitBtn.Set("type", "submit")
 	submitBtn.Set("className", "btn btn-primary")
-	submitBtn.Set("textContent", "Submit")
-	viewHelpers.StyleSubmitButton(submitBtn)
-	viewHelpers.SetStyles(submitBtn, map[string]string{
-		"display":         "block",
-		"marginTop":       "12px",
-		"fontWeight":      "700",
-		"backgroundColor": "#1d4ed8",
-		"color":           "#ffffff",
-		"border":          "1px solid #1e40af",
-		"boxShadow":       "0 10px 24px rgba(29, 78, 216, 0.22)",
-	})
+	submitBtn.Set("textContent", "Complete registration")
+	restart := doc.Call("createElement", "a")
+	restart.Set("href", p.client.Endpoint(ApiURL+"/login"))
+	restart.Set("textContent", "Continue with Google again")
+	restart.Set("hidden", true)
+	form.Call("append", viewHelpers.FormButtonRow(doc, submitBtn), restart)
+	domEvents.
 
-	form.Call("appendChild", submitBtn)
-
-	// Handle form submission
-	form.Call("addEventListener", "submit", js.FuncOf(func(this js.Value, args []js.Value) any {
-		if len(args) > 0 {
-			args[0].Call("preventDefault")
-		}
-		p.handleFormSubmit(usernameInput, addressInput, birthDateInput, ageGroupSelect, accountHiddenInput, statusDiv, submitBtn)
-		return nil
-	}))
+		// Handle form submission
+		Listen(form, "submit", func(this js.Value, args []js.Value) any {
+			if len(args) > 0 {
+				args[0].Call("preventDefault")
+			}
+			if !submitBtn.Get("disabled").Bool() {
+				p.handleFormSubmit(usernameInput, addressInput, birthDateInput, ageGroupSelect, accountHiddenInput, statusDiv, submitBtn, restart)
+			}
+			return nil
+		})
 
 	container.Call("appendChild", form)
 	body.Call("appendChild", container)
@@ -394,17 +375,17 @@ func (p *Process) showRegistrationFormInPopup() {
 }
 
 // handleFormSubmit processes the registration form submission
-func (p *Process) handleFormSubmit(usernameInput, addressInput, birthDateInput, ageGroupSelect, accountHiddenInput, statusDiv, submitBtn js.Value) {
+func (p *Process) handleFormSubmit(usernameInput, addressInput, birthDateInput, ageGroupSelect, accountHiddenInput, statusDiv, submitBtn, restart js.Value) {
 	// Disable submit button
 	submitBtn.Set("disabled", true)
 	submitBtn.Set("textContent", "Saving...")
 
 	// Collect form data
 	username := usernameInput.Get("value").String()
-	if len(username) < 3 || len(username) > 20 {
-		p.showStatus(statusDiv, "Username must be 3-20 characters", "error")
+	if len(username) < 3 || len(username) > 50 {
+		p.showStatus(statusDiv, "Username must be 3–50 characters", "error")
 		submitBtn.Set("disabled", false)
-		submitBtn.Set("textContent", "Submit")
+		submitBtn.Set("textContent", "Complete registration")
 		return
 	}
 
@@ -417,14 +398,14 @@ func (p *Process) handleFormSubmit(usernameInput, addressInput, birthDateInput, 
 	if ageGroupIDStr == "" || ageGroupIDStr == "0" {
 		p.showStatus(statusDiv, "Age group is required", "error")
 		submitBtn.Set("disabled", false)
-		submitBtn.Set("textContent", "Submit")
+		submitBtn.Set("textContent", "Complete registration")
 		return
 	}
 	ageGroupID, err := strconv.ParseInt(ageGroupIDStr, 10, 64)
 	if err != nil || ageGroupID <= 0 {
 		p.showStatus(statusDiv, "Invalid age group selection", "error")
 		submitBtn.Set("disabled", false)
-		submitBtn.Set("textContent", "Submit")
+		submitBtn.Set("textContent", "Complete registration")
 		return
 	}
 	regData.UserAgeGroupID = ageGroupID
@@ -434,7 +415,7 @@ func (p *Process) handleFormSubmit(usernameInput, addressInput, birthDateInput, 
 	if birthDateStr == "" {
 		p.showStatus(statusDiv, "Birth date is required", "error")
 		submitBtn.Set("disabled", false)
-		submitBtn.Set("textContent", "Submit")
+		submitBtn.Set("textContent", "Complete registration")
 		return
 	}
 	if t, err := time.Parse(viewHelpers.Layout, birthDateStr); err == nil {
@@ -442,95 +423,66 @@ func (p *Process) handleFormSubmit(usernameInput, addressInput, birthDateInput, 
 	} else {
 		p.showStatus(statusDiv, "Invalid birth date format", "error")
 		submitBtn.Set("disabled", false)
-		submitBtn.Set("textContent", "Submit")
+		submitBtn.Set("textContent", "Complete registration")
 		return
 	}
 
-	log.Printf("%v Submitting registration data: username=%s", debugTag, username)
-
+	var account struct {
+		Status int `json:"user_account_status_id"`
+	}
+	onFailure := func(err error) {
+		p.showStatus(statusDiv, err.Error(), "error")
+		if apiError := httpProcessor.FindAPIError(err); apiError != nil && apiError.Code == "registration_expired" {
+			restart.Set("hidden", false)
+			restart.Call("focus")
+			return
+		}
+		submitBtn.Set("disabled", false)
+		submitBtn.Set("textContent", "Complete registration")
+	}
 	// Submit to backend
-	p.client.NewRequest(
+	go p.client.NewRequest(
 		http.MethodPost,
 		ApiURL+"/complete-registration",
-		nil,
+		&account,
 		&regData,
 		func(err error) {
 			// Success callback
 			if err != nil {
-				log.Printf("%v Registration failed: %v", debugTag, err)
-				p.showStatus(statusDiv, "Registration failed: "+err.Error(), "error")
-				submitBtn.Set("disabled", false)
-				submitBtn.Set("textContent", "Submit")
+				onFailure(err)
 				return
 			}
 
-			log.Printf("%v Registration successful", debugTag)
-			p.showStatus(statusDiv, "Registration complete! Closing window...", "success")
+			// AccountActive is status 2 in the existing user response.
+			const accountActive = 2
+			messageStatus := "success"
+			message := "Your profile is complete."
+			if account.Status != accountActive {
+				messageStatus = "pending_approval"
+				message = "Registration complete. You can sign in with Google after an administrator activates your account."
+			}
+			p.showStatus(statusDiv, message, "success")
+			form := submitBtn.Call("closest", "form")
+			form.Set("hidden", true)
+			closeButton := viewHelpers.Button2(func() any {
+				js.Global().Call("close")
+				return nil
+			}, p.document, "Close window", "closeRegistration")
+			form.Call("after", closeButton)
+			closeButton.Call("focus")
 
 			// Notify parent window
 			if !js.Global().Get("window").Get("opener").IsNull() {
 				payload := map[string]any{
-					"type":     "registrationComplete",
-					"status":   "success",
-					"username": username,
+					"type":   "registrationComplete",
+					"status": messageStatus,
 				}
 				opener := js.Global().Get("window").Get("opener")
-				opener.Call("postMessage", payload, "*")
+				opener.Call("postMessage", payload, js.Global().Get("location").Get("origin"))
 			}
-
-			// Close popup after delay
-			js.Global().Call("setTimeout", js.FuncOf(func(this js.Value, args []js.Value) any {
-				js.Global().Get("window").Call("close")
-				return nil
-			}), 1500)
 		},
-		func(err error) {
-			// Failure callback
-			log.Printf("%v Registration error: %v", debugTag, err)
-			p.showStatus(statusDiv, "Registration error: "+err.Error(), "error")
-			submitBtn.Set("disabled", false)
-			submitBtn.Set("textContent", "Submit")
-		},
+		onFailure,
 	)
-}
-
-func (p *Process) populateAgeGroupsDropdown(selectElement js.Value) {
-	if p.client == nil {
-		log.Printf("%vpopulateAgeGroupsDropdown: client is nil", debugTag)
-		return
-	}
-
-	pfetch := js.Global().Call("fetch", "/api/v1/userAgeGroups", map[string]any{
-		"method":      "GET",
-		"credentials": "include",
-	})
-
-	pfetch.Call("then", js.FuncOf(func(this js.Value, args []js.Value) any {
-		resp := args[0]
-		if !resp.Get("ok").Bool() {
-			log.Printf("%vpopulateAgeGroupsDropdown: HTTP error", debugTag)
-			return nil
-		}
-
-		jsonP := resp.Call("json")
-		jsonP.Call("then", js.FuncOf(func(this js.Value, args []js.Value) any {
-			data := args[0]
-			length := data.Get("length").Int()
-			for i := 0; i < length; i++ {
-				item := data.Index(i)
-				id := item.Get("id").Int()
-				name := item.Get("age_group").String()
-
-				opt := p.document.Call("createElement", "option")
-				opt.Set("value", id)
-				opt.Set("textContent", name)
-				selectElement.Call("appendChild", opt)
-			}
-			return nil
-		}))
-
-		return nil
-	}))
 }
 
 // showStatus displays a status message
@@ -544,19 +496,26 @@ func (p *Process) showStatus(statusDiv js.Value, message string, messageType str
 
 	if messageType == "error" {
 		viewHelpers.SetStyles(statusDiv, map[string]string{
-			"backgroundColor": "#ffebee",
-			"color":           "#c62828",
+			"backgroundColor": "var(--tm-error-bg)",
+			"color":           "var(--tm-error-text)",
 		})
 	} else if messageType == "success" {
 		viewHelpers.SetStyles(statusDiv, map[string]string{
-			"backgroundColor": "#e8f5e9",
-			"color":           "#2e7d32",
+			"backgroundColor": "var(--tm-success-bg)",
+			"color":           "var(--tm-success-text)",
 		})
 	}
 }
 
 // Destroy releases resources
 func (p *Process) Destroy() {
+	if p.cancelAgeGroups != nil {
+		p.cancelAgeGroups()
+	}
+	for _, cancel := range p.timers {
+		cancel()
+	}
+	p.timers = nil
 	if p.msgHandlerSet {
 		js.Global().Call("removeEventListener", "message", p.msgHandler)
 		p.msgHandler.Release()

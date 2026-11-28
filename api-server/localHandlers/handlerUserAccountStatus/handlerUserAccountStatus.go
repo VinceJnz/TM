@@ -7,7 +7,6 @@ import (
 
 	"api-server/v2/app/appCore"
 	"api-server/v2/localHandlers/helpers"
-	"api-server/v2/modelMethods/dbStandardTemplate"
 	"api-server/v2/models"
 
 	"github.com/gorilla/mux"
@@ -39,7 +38,7 @@ func New(appConf *appCore.Config) *Handler {
 
 // RegisterRoutes registers handler routes on the provided router.
 func (h *Handler) RegisterRoutes(r *mux.Router, baseURL string) {
-	helpers.AddRouteGroup(r, baseURL, h)
+	helpers.AddRouteGroup(r, baseURL, h, "userAccountStatus")
 }
 
 // GetAll: retrieves and returns all records
@@ -53,7 +52,11 @@ func (h *Handler) GetAll(w http.ResponseWriter, r *http.Request) {
 
 // Get: retrieves and returns a single record identified by id
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	id := dbStandardTemplate.GetID(w, r) - 1 // The slice starts at index 0
+	id := helpers.RouteID(w, r)
+	if id <= 0 {
+		return
+	}
+	id-- // The slice starts at index 0
 	if id < 0 || id >= len(h.list) {
 		http.Error(w, "Index out of range", http.StatusBadRequest)
 		return

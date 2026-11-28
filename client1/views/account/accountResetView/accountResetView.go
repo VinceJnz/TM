@@ -2,6 +2,7 @@ package accountResetView
 
 import (
 	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
 	"client1/v2/views/utils/viewHelpers"
@@ -231,7 +232,7 @@ func (editor *ItemEditor) populateEditForm() {
 
 	localObjs.PasswordChk, editor.UiComponents.PasswordChk = viewHelpers.StringEdit("", editor.document, "Reenter Password", "password", "itemPasswordChk")
 	editor.UiComponents.PasswordChk.Call("setAttribute", "required", "true")
-	editor.UiComponents.PasswordChk.Call("addEventListener", "change", js.FuncOf(editor.ValidatePasswords))
+	domEvents.Listen(editor.UiComponents.PasswordChk, "change", editor.ValidatePasswords)
 
 	form.Call("appendChild", localObjs.Name)
 	form.Call("appendChild", localObjs.Username)
@@ -297,7 +298,6 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 		editor.onCompletionMsg("Invalid item state for submission")
 	}
 
-	editor.resetEditForm()
 	return nil
 }
 
@@ -310,7 +310,13 @@ func (editor *ItemEditor) cancelItemEdit(this js.Value, p []js.Value) interface{
 // UpdateItem updates an existing item record in the item list
 func (editor *ItemEditor) UpdateItem(item TableData) {
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item)
+	if err := editor.client.Request(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item); err != nil {
+		editor.updateStateDisplay(ItemStateEditing)
+		editor.onCompletionMsg("Change failed; please retry.")
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(ItemStateNone)
@@ -320,7 +326,13 @@ func (editor *ItemEditor) UpdateItem(item TableData) {
 // AddItem adds a new item to the item list
 func (editor *ItemEditor) AddItem(item TableData) {
 	editor.updateStateDisplay(ItemStateSaving)
-	editor.client.NewRequest(http.MethodPost, ApiURL, nil, &item)
+	if err := editor.client.Request(http.MethodPost, ApiURL, nil, &item); err != nil {
+		editor.updateStateDisplay(ItemStateAdding)
+		editor.onCompletionMsg("Change failed; please retry.")
+		return
+	}
+	editor.resetEditForm()
+
 	editor.RecordState = RecordStateReloadRequired
 	editor.FetchItems() // Refresh the item list
 	editor.updateStateDisplay(ItemStateNone)
@@ -334,7 +346,13 @@ func (editor *ItemEditor) FetchItems() {
 		go func() {
 			var records []TableData
 			editor.updateStateDisplay(ItemStateFetching)
-			editor.client.NewRequest(http.MethodGet, ApiURL, &records, nil)
+			if err := editor.client.Request(http.MethodGet, ApiURL, &records, nil); err != nil {
+				editor.RecordState = RecordStateReloadRequired
+				editor.updateStateDisplay(ItemStateNone)
+				editor.onCompletionMsg("Unable to load records; please retry.")
+				return
+			}
+
 			editor.Records = records
 			editor.populateItemList()
 			editor.updateStateDisplay(ItemStateNone)
@@ -372,8 +390,8 @@ func (editor *ItemEditor) populateItemList() {
 
 			itemDiv := editor.document.Call("createElement", "div")
 			itemDiv.Set("id", debugTag+"itemDiv")
-			itemDiv.Set("innerHTML", record.Name+" ("+record.Email+")")
-			itemDiv.Set("style", "cursor: pointer; margin: 5px; padding: 5px; border: 1px solid #ccc;")
+			itemDiv.Set("textContent", record.Name+" ("+record.Email+")")
+			itemDiv.Set("style", "cursor: pointer; margin: 5px; padding: 5px; border: 1px solid var(--tm-border);")
 
 			// Create an edit button
 			editButton := editor.document.Call("createElement", "button")
@@ -404,5 +422,5 @@ func (editor *ItemEditor) populateItemList() {
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState ItemState) {
-	viewHelpers.SetItemStateFromLocal(editor.events, &editor.ItemState, newState, debugTag)
+	editor.ItemState = newState
 }

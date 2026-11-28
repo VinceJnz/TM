@@ -1,20 +1,21 @@
 package bookingView
 
 import (
+	"client1/v2/app/api"
 	"client1/v2/app/appCore"
 	"client1/v2/app/eventProcessor"
 	"client1/v2/app/httpProcessor"
+	"client1/v2/service"
 	"client1/v2/views/bookingPeopleView"
-	"client1/v2/views/bookingStatusView"
 	"client1/v2/views/utils/viewHelpers"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
-	"strings"
 	"syscall/js"
 	"time"
 
-	"github.com/shopspring/decimal"
+	"client1/v2/app/domEvents"
 )
 
 const debugTag = "bookingView."
@@ -34,77 +35,45 @@ const (
 )
 
 const ApiURL = "/bookings"
-const ApiURLVouchers = "/bookingVouchers"
 
-type TableData struct {
-	ID              int             `json:"id"`
-	OwnerID         int             `json:"owner_id"`
-	TripID          int             `json:"trip_id"`
-	Notes           string          `json:"notes"`
-	FromDate        time.Time       `json:"from_date"`
-	ToDate          time.Time       `json:"to_date"`
-	Participants    int             `json:"participants"` // Report generated field
-	GroupBookingID  int             `json:"group_booking_id"`
-	GroupBooking    string          `json:"group_booking"` // Report generated field
-	BookingStatusID int             `json:"booking_status_id"`
-	BookingStatus   string          `json:"booking_status"` // Report generated field
-	BookingDate     time.Time       `json:"booking_date"`
-	PaymentDate     time.Time       `json:"payment_date"`
-	BookingPrice    decimal.Decimal `json:"booking_price"`
-	TripName        string          `json:"trip_name"`    // Report generated field
-	BookingCost     decimal.Decimal `json:"booking_cost"` // Report generated field
-	Created         time.Time       `json:"created"`
-	Modified        time.Time       `json:"modified"`
-}
+type TableData = api.BookingDTO
 
 type UI struct {
-	Notes           js.Value
-	FromDate        js.Value
-	ToDate          js.Value
-	BookingStatusID js.Value
-	VoucherCode     js.Value
-	BookingDate     js.Value
-	PaymentDate     js.Value
-	BookingPrice    js.Value
-}
-
-type VoucherData struct {
-	Code            string     `json:"code"`
-	DiscountPercent *float64   `json:"discount_percent"`
-	FixedCost       *float64   `json:"fixed_cost"`
-	ExpiryDate      *time.Time `json:"expiry_date"`
-	IsActive        bool       `json:"is_active"`
+	Notes       js.Value
+	FromDate    js.Value
+	ToDate      js.Value
+	VoucherCode js.Value
 }
 
 type ParentData struct {
 	ID       int       `json:"id"`
+	Name     string    `json:"trip_name"`
 	FromDate time.Time `json:"from_date"`
 	ToDate   time.Time `json:"to_date"`
 }
 
-type children struct {
-	BookingStatus *bookingStatusView.ItemEditor
-}
-
 type ItemEditor struct {
+	bookings *service.BookingService
 	appCore  *appCore.AppCore
 	client   *httpProcessor.Client
 	document js.Value
 
 	events        *eventProcessor.EventProcessor
 	CurrentRecord TableData
+	bookingFlow   bool
+	backToList    js.Value
 	ItemState     viewHelpers.ItemState
 	Records       []TableData
 	RowSummaryDiv map[int]js.Value
 	UiComponents  UI
-	VoucherMap    map[string]VoucherData
 	Div           js.Value
 	EditDiv       js.Value
+	rowEditor     viewHelpers.RowEditor
 	ListDiv       js.Value
 	ParentData    ParentData
 	ViewState     ViewState
 	RecordState   RecordState
-	Children      children
+	Page          httpProcessor.Page
 }
 
 // NewItemEditor creates a new ItemEditor instance
@@ -114,10 +83,10 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 	editor.document = document
 	editor.events = events
 	editor.client = appCore.HttpClient
+	editor.bookings = service.NewBookingService(api.NewBooking(editor.client))
 
 	editor.ItemState = viewHelpers.ItemStateNone
 	editor.RowSummaryDiv = map[int]js.Value{}
-	editor.VoucherMap = map[string]VoucherData{}
 
 	// Create a div for the item editor
 	editor.Div = editor.document.Call("createElement", "div")
@@ -126,7 +95,14 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 	// Create a div for displaying the editor
 	editor.EditDiv = editor.document.Call("createElement", "div")
 	editor.EditDiv.Set("id", debugTag+"itemEditDiv")
-	editor.Div.Call("appendChild", editor.EditDiv)
+	editor.backToList = viewHelpers.BookingReturn(document, editor.EditDiv, func() bool {
+		return editor.ItemState == viewHelpers.ItemStateSaving
+	}, func() {
+		editor.resetEditForm()
+		js.Global().Get("location").Set("hash", "/mybookings")
+	})
+	editor.Div.Call("appendChild", editor.backToList)
+	editor.rowEditor.Mount(editor.Div, editor.EditDiv)
 
 	// Create a div for displaying the list
 	editor.ListDiv = editor.document.Call("createElement", "div")
@@ -138,13 +114,18 @@ func New(document js.Value, events *eventProcessor.EventProcessor, appCore *appC
 		editor.ParentData = parentData[0]
 	}
 
+	editor.bookings.Invalidate()
 	editor.RecordState = RecordStateReloadRequired
-	editor.Children.BookingStatus = bookingStatusView.New(editor.document, events, editor.appCore)
 
 	return editor
 }
 
 func (editor *ItemEditor) ResetView() {
+	editor.rowEditor.CloseIfInline()
+	editor.backToList.Set("hidden", true)
+	editor.bookingFlow = false
+	editor.ListDiv.Set("hidden", false)
+	editor.bookings.Invalidate()
 	editor.RecordState = RecordStateReloadRequired
 	editor.RowSummaryDiv = map[int]js.Value{}
 	editor.EditDiv.Set("innerHTML", "")
@@ -166,6 +147,8 @@ func (editor *ItemEditor) Toggle() {
 }
 
 func (editor *ItemEditor) Hide() {
+	editor.bookings.Invalidate()
+	editor.RecordState = RecordStateReloadRequired
 	editor.Div.Get("style").Call("setProperty", "display", "none")
 	editor.ViewState = ViewStateNone
 }
@@ -177,10 +160,20 @@ func (editor *ItemEditor) Display() {
 
 // NewItemData initializes a new item for adding
 func (editor *ItemEditor) NewItemData(this js.Value, p []js.Value) any {
+	if editor.ItemState == viewHelpers.ItemStateSaving || !editor.rowEditor.Open(js.Undefined(), this) {
+		return nil
+	}
+	if editor.ItemState == viewHelpers.ItemStateSaving {
+		return nil
+	}
+	editor.bookingFlow = true
+	editor.backToList.Set("hidden", false)
+	editor.ListDiv.Set("hidden", true)
 	editor.updateStateDisplay(viewHelpers.ItemStateAdding)
 	editor.CurrentRecord = TableData{}
 
 	editor.CurrentRecord.TripID = editor.ParentData.ID
+	editor.CurrentRecord.TripName = editor.ParentData.Name
 	editor.CurrentRecord.FromDate = editor.ParentData.FromDate
 	editor.CurrentRecord.ToDate = editor.ParentData.ToDate
 
@@ -197,57 +190,54 @@ func (editor *ItemEditor) onCompletionMsg(Msg string) {
 func (editor *ItemEditor) populateEditForm() {
 	editor.EditDiv.Set("innerHTML", "") // Clear existing content
 	form := viewHelpers.Form(editor.SubmitItemEdit, editor.document, "editForm")
+	form.Set("className", "tm-card tm-booking-form")
 
 	var localObjs UI
 
-	localObjs.Notes, editor.UiComponents.Notes = viewHelpers.StringEdit(editor.CurrentRecord.Notes, editor.document, "Notes", "text", "itemNotes")
+	localObjs.Notes, editor.UiComponents.Notes = viewHelpers.StringEdit(editor.CurrentRecord.Notes, editor.document, "Notes (optional)", "text", "itemNotes")
 	editor.UiComponents.Notes.Set("minlength", 10)
-	editor.UiComponents.Notes.Call("setAttribute", "required", "true")
 
 	localObjs.FromDate, editor.UiComponents.FromDate = viewHelpers.StringEdit(editor.CurrentRecord.FromDate.Format(viewHelpers.Layout), editor.document, "From", "date", "itemFromDate")
 	editor.UiComponents.FromDate.Set("min", editor.ParentData.FromDate.Format(viewHelpers.Layout))
 	editor.UiComponents.FromDate.Set("max", editor.ParentData.ToDate.Format(viewHelpers.Layout))
-	editor.UiComponents.FromDate.Call("addEventListener", "change", js.FuncOf(editor.ValidateFromDate))
+	domEvents.Listen(editor.UiComponents.FromDate, "change", editor.validateDateChange)
 	editor.UiComponents.FromDate.Call("setAttribute", "required", "true")
 
 	localObjs.ToDate, editor.UiComponents.ToDate = viewHelpers.StringEdit(editor.CurrentRecord.ToDate.Format(viewHelpers.Layout), editor.document, "To", "date", "itemToDate")
 	editor.UiComponents.ToDate.Set("min", editor.ParentData.FromDate.Format(viewHelpers.Layout))
 	editor.UiComponents.ToDate.Set("max", editor.ParentData.ToDate.Format(viewHelpers.Layout))
-	editor.UiComponents.ToDate.Call("addEventListener", "change", js.FuncOf(editor.ValidateToDate))
+	domEvents.Listen(editor.UiComponents.ToDate, "change", editor.validateDateChange)
 	editor.UiComponents.ToDate.Call("setAttribute", "required", "true")
 
-	localObjs.BookingStatusID, editor.UiComponents.BookingStatusID = editor.Children.BookingStatus.NewDropdown(editor.CurrentRecord.BookingStatusID, "Status", "itemBookingStatusID")
-	editor.UiComponents.BookingStatusID.Call("setAttribute", "required", "true")
+	localObjs.VoucherCode, editor.UiComponents.VoucherCode = viewHelpers.StringEdit(editor.CurrentRecord.VoucherCode, editor.document, "Voucher code (optional)", "text", "itemVoucherCode")
+	editor.UiComponents.VoucherCode.Set("maxLength", 64)
+	fields := editor.document.Call("createElement", "div")
+	fields.Set("className", "tm-booking-fields")
+	localObjs.Notes.Get("classList").Call("add", "tm-field-wide")
+	fields.Call("append", localObjs.FromDate, localObjs.ToDate, localObjs.Notes, localObjs.VoucherCode)
+	form.Call("appendChild", fields)
 
-	localObjs.VoucherCode, editor.UiComponents.VoucherCode = viewHelpers.StringEdit("", editor.document, "Voucher Code", "text", "itemVoucherCode")
-	editor.UiComponents.VoucherCode.Call("addEventListener", "change", js.FuncOf(editor.updateBookingPriceFromVoucher))
-
-	localObjs.BookingPrice, editor.UiComponents.BookingPrice = viewHelpers.StringEdit(editor.CurrentRecord.BookingPrice.StringFixed(2), editor.document, "Booking Price", "number", "itemBookingPrice")
-	editor.UiComponents.BookingPrice.Set("step", "0.01")
-	editor.UiComponents.BookingPrice.Set("readonly", true)
-
-	form.Call("appendChild", localObjs.Notes)
-	form.Call("appendChild", localObjs.FromDate)
-	form.Call("appendChild", localObjs.ToDate)
-	form.Call("appendChild", localObjs.BookingStatusID)
-	form.Call("appendChild", localObjs.VoucherCode)
-	form.Call("appendChild", localObjs.BookingPrice)
-
+	status := editor.CurrentRecord.BookingStatus
+	cost := editor.CurrentRecord.BookingCost.StringFixedBank(2)
 	if editor.ItemState == viewHelpers.ItemStateAdding {
-		editor.applyVoucherToBookingPrice(editor.getVoucherFromUI())
+		status = "Not paid"
+		cost = "Calculated after you add participants."
 	}
-
-	if editor.appCore.CanManageAny("bookings") {
-		localObjs.BookingDate, editor.UiComponents.BookingDate = viewHelpers.StringEdit(editor.CurrentRecord.BookingDate.Format(viewHelpers.Layout), editor.document, "Booking Date", "date", "itemBookingDate")
-
-		localObjs.PaymentDate, editor.UiComponents.PaymentDate = viewHelpers.StringEdit(editor.CurrentRecord.PaymentDate.Format(viewHelpers.Layout), editor.document, "Payment", "date", "itemPaymentDate")
-
-		form.Call("appendChild", localObjs.BookingDate)
-		form.Call("appendChild", localObjs.PaymentDate)
+	for _, detail := range []string{"Payment status: " + status, "Booking cost: " + cost} {
+		row := editor.document.Call("createElement", "p")
+		row.Set("textContent", detail)
+		form.Call("appendChild", row)
 	}
 
 	// Create submit button
-	submitBtn := viewHelpers.SubmitValidateButton(editor.ValidateDates, editor.document, "Submit", "submitEditBtn")
+	submitLabel := "Submit"
+	if editor.bookingFlow {
+		heading := editor.document.Call("createElement", "h3")
+		heading.Set("textContent", "Step 1 of 4 · Booking details")
+		form.Call("prepend", heading)
+		submitLabel = "Save and continue"
+	}
+	submitBtn := viewHelpers.SubmitValidateButton(editor.ValidateDates, editor.document, submitLabel, "submitEditBtn")
 	cancelBtn := viewHelpers.Button(editor.cancelItemEdit, editor.document, "Cancel", "cancelEditBtn")
 	viewHelpers.StyleButtonPrimary(submitBtn)
 	viewHelpers.StyleButtonSecondary(cancelBtn)
@@ -258,14 +248,18 @@ func (editor *ItemEditor) populateEditForm() {
 
 	// Append form to editor div
 	editor.EditDiv.Call("appendChild", form)
+	editor.rowEditor.Focus()
 
 	// Make sure the form is visible
 	editor.EditDiv.Get("style").Set("display", "block")
 }
 
 func (editor *ItemEditor) resetEditForm() {
+	editor.backToList.Set("hidden", true)
+	editor.bookingFlow = false
+	editor.ListDiv.Set("hidden", false)
 	// Clear existing content
-	editor.EditDiv.Set("innerHTML", "")
+	editor.rowEditor.Close(true)
 
 	// Reset CurrentItem
 	editor.CurrentRecord = TableData{}
@@ -278,75 +272,17 @@ func (editor *ItemEditor) resetEditForm() {
 }
 
 func (editor *ItemEditor) ValidateDates() {
-	viewHelpers.ValidateDatesFromLtTo(editor.UiComponents.FromDate, editor.UiComponents.ToDate, editor.UiComponents.FromDate, "From-date must be equal to or before To-date")
-	viewHelpers.ValidateDatesFromLtTo(editor.UiComponents.FromDate, editor.UiComponents.ToDate, editor.UiComponents.ToDate, "To-date must be equal to or after From-date")
+	from := editor.UiComponents.FromDate.Get("value").String()
+	to := editor.UiComponents.ToDate.Get("value").String()
+	message := ""
+	if from != "" && to != "" && from >= to {
+		message = "To date must be after From date."
+	}
+	editor.UiComponents.ToDate.Call("setCustomValidity", message)
 }
 
-func (editor *ItemEditor) ValidateFromDate(this js.Value, p []js.Value) any {
-	log.Println(debugTag+"ValidateFromDate()", editor.UiComponents.FromDate.Get("value").String(), editor.UiComponents.ToDate.Get("value").String())
-	return viewHelpers.ValidateDatesFromLtTo(editor.UiComponents.FromDate, editor.UiComponents.ToDate, editor.UiComponents.FromDate, "From-date must be equal to or before To-date")
-}
-
-func (editor *ItemEditor) ValidateToDate(this js.Value, p []js.Value) any {
-	log.Println(debugTag+"ValidateToDate()", editor.UiComponents.FromDate.Get("value").String(), editor.UiComponents.ToDate.Get("value").String())
-	return viewHelpers.ValidateDatesFromLtTo(editor.UiComponents.FromDate, editor.UiComponents.ToDate, editor.UiComponents.ToDate, "To-date must be equal to or after From-date")
-}
-
-func (editor *ItemEditor) baseBookingPrice() decimal.Decimal {
-	if !editor.CurrentRecord.BookingCost.IsZero() {
-		return editor.CurrentRecord.BookingCost
-	}
-	return editor.CurrentRecord.BookingPrice
-}
-
-func normalizeVoucherCode(voucherCode string) string {
-	return strings.ToUpper(strings.TrimSpace(voucherCode))
-}
-
-func (editor *ItemEditor) getVoucherFromUI() (VoucherData, bool) {
-	if editor.UiComponents.VoucherCode.IsUndefined() || editor.UiComponents.VoucherCode.IsNull() {
-		return VoucherData{}, false
-	}
-
-	voucherCode := normalizeVoucherCode(editor.UiComponents.VoucherCode.Get("value").String())
-	if voucherCode == "" {
-		return VoucherData{}, false
-	}
-
-	if voucher, ok := editor.VoucherMap[voucherCode]; ok {
-		return voucher, true
-	}
-
-	editor.UiComponents.VoucherCode.Call("setCustomValidity", "Invalid voucher code")
-	return VoucherData{}, false
-}
-
-func (editor *ItemEditor) applyVoucherToBookingPrice(voucher VoucherData, hasVoucher bool) {
-	if editor.UiComponents.BookingPrice.IsUndefined() || editor.UiComponents.BookingPrice.IsNull() {
-		return
-	}
-
-	if !editor.UiComponents.VoucherCode.IsUndefined() && !editor.UiComponents.VoucherCode.IsNull() {
-		editor.UiComponents.VoucherCode.Call("setCustomValidity", "")
-	}
-
-	basePrice := editor.baseBookingPrice()
-	if basePrice.IsZero() {
-		editor.UiComponents.BookingPrice.Set("value", editor.CurrentRecord.BookingPrice.StringFixed(2))
-		return
-	}
-
-	if !hasVoucher {
-		editor.UiComponents.BookingPrice.Set("value", basePrice.RoundBank(2).StringFixed(2))
-		return
-	}
-
-	calculatedPrice := viewHelpers.CalculateVoucherBookingPrice(basePrice, voucher.DiscountPercent, voucher.FixedCost)
-	editor.UiComponents.BookingPrice.Set("value", calculatedPrice.StringFixed(2))
-}
-
-func (editor *ItemEditor) updateBookingPriceFromVoucher(this js.Value, p []js.Value) any {
-	editor.applyVoucherToBookingPrice(editor.getVoucherFromUI())
+func (editor *ItemEditor) validateDateChange(js.Value, []js.Value) any {
+	editor.ValidateDates()
 	return nil
 }
 
@@ -357,35 +293,15 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) any {
 		event.Call("preventDefault")
 	}
 
-	var err error
+	editor.ValidateDates()
+	if !editor.UiComponents.ToDate.Get("form").Call("reportValidity").Bool() {
+		return nil
+	}
 
 	editor.CurrentRecord.Notes = editor.UiComponents.Notes.Get("value").String()
-	editor.CurrentRecord.FromDate, err = time.Parse(viewHelpers.Layout, editor.UiComponents.FromDate.Get("value").String())
-	if err != nil {
-		log.Println("Error parsing value:", err)
-	}
-	editor.CurrentRecord.ToDate, err = time.Parse(viewHelpers.Layout, editor.UiComponents.ToDate.Get("value").String())
-	if err != nil {
-		log.Println("Error parsing value:", err)
-	}
-	editor.CurrentRecord.BookingStatusID, err = strconv.Atoi(editor.UiComponents.BookingStatusID.Get("value").String())
-	if err != nil {
-		log.Println("Error parsing value:", err)
-	}
-	editor.CurrentRecord.BookingPrice.UnmarshalText([]byte(editor.UiComponents.BookingPrice.Get("value").String()))
-
-	if editor.appCore.CanManageAny("bookings") {
-		editor.CurrentRecord.BookingDate, err = time.Parse(viewHelpers.Layout, editor.UiComponents.BookingDate.Get("value").String())
-		if err != nil {
-			log.Println("Error parsing value:", err)
-		}
-
-		editor.CurrentRecord.PaymentDate, err = time.Parse(viewHelpers.Layout, editor.UiComponents.PaymentDate.Get("value").String())
-		if err != nil {
-			log.Println("Error parsing value:", err)
-		}
-
-	}
+	editor.CurrentRecord.VoucherCode = editor.UiComponents.VoucherCode.Get("value").String()
+	editor.CurrentRecord.FromDate, _ = time.Parse(viewHelpers.Layout, editor.UiComponents.FromDate.Get("value").String())
+	editor.CurrentRecord.ToDate, _ = time.Parse(viewHelpers.Layout, editor.UiComponents.ToDate.Get("value").String())
 
 	// Use CurrentRecord snapshot for async calls to avoid later UI mutations affecting payload.
 	switch editor.ItemState {
@@ -397,34 +313,75 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) any {
 		editor.onCompletionMsg("Invalid item state for submission")
 	}
 
-	editor.resetEditForm()
 	return nil
 }
 
 // cancelItemEdit handles the cancelling of the item edit form
 func (editor *ItemEditor) cancelItemEdit(this js.Value, p []js.Value) any {
+	refresh := editor.bookingFlow && editor.CurrentRecord.ID > 0
 	editor.resetEditForm()
+	if refresh {
+		editor.bookings.Invalidate()
+		editor.RecordState = RecordStateReloadRequired
+		editor.FetchItems()
+	}
 	return nil
 }
 
 // UpdateItem updates an existing item record in the item list
 func (editor *ItemEditor) UpdateItem(item TableData) {
 	editor.updateStateDisplay(viewHelpers.ItemStateSaving)
-	editor.client.NewRequest(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item)
+	if err := editor.client.Request(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, api.BookingDetailsPayload(item)); err != nil {
+		editor.updateStateDisplay(viewHelpers.ItemStateEditing)
+		editor.onCompletionMsg(err.Error())
+		return
+	}
+	if editor.bookingFlow {
+		editor.showBookingPeople(item)
+		return
+	}
+	editor.resetEditForm()
+
 	editor.refreshBookingRow(item.ID)
 	editor.updateStateDisplay(viewHelpers.ItemStateNone)
-	editor.onCompletionMsg("Item record updated successfully")
+	editor.onCompletionMsg("Booking updated successfully")
 }
 
 // AddItem adds a new item to the item list
 func (editor *ItemEditor) AddItem(item TableData) {
 	var id int
 	editor.updateStateDisplay(viewHelpers.ItemStateSaving)
-	editor.client.NewRequest(http.MethodPost, ApiURL, id, &item)
-	editor.RecordState = RecordStateReloadRequired
-	editor.FetchItems() // Refresh the item list
+	if err := editor.client.Request(http.MethodPost, ApiURL, &id, api.BookingDetailsPayload(item)); err != nil {
+		editor.updateStateDisplay(viewHelpers.ItemStateAdding)
+		editor.onCompletionMsg(err.Error())
+		return
+	}
+	item.ID = id
+	item.OwnerID = editor.appCore.GetUser().UserID
+	item.BookingStatusID = 1
+	item.BookingStatus = "Not paid"
+	editor.showBookingPeople(item)
+}
+
+func (editor *ItemEditor) showBookingPeople(item TableData) {
+	editor.bookingFlow = true
+	editor.backToList.Set("hidden", false)
+	editor.ListDiv.Set("hidden", true)
+	editor.CurrentRecord = item
 	editor.updateStateDisplay(viewHelpers.ItemStateNone)
-	editor.onCompletionMsg("Item record added successfully")
+	people := bookingPeopleView.New(editor.document, editor.events, editor.appCore, item.ID)
+	tripContext := item.TripName + " · " + item.FromDate.Format("2 Jan 2006") + " – " + item.ToDate.Format("2 Jan 2006")
+	people.BookingSteps(editor.EditDiv, tripContext, func() {
+		editor.CurrentRecord = item
+		editor.updateStateDisplay(viewHelpers.ItemStateEditing)
+		editor.populateEditForm()
+	}, func(url string) { js.Global().Get("location").Call("assign", url) }, func() {
+		editor.resetEditForm()
+		editor.bookings.Invalidate()
+		editor.RecordState = RecordStateReloadRequired
+		editor.FetchItems()
+		editor.onCompletionMsg("Booking confirmed.")
+	})
 }
 
 func (editor *ItemEditor) FetchItems() {
@@ -438,54 +395,39 @@ func (editor *ItemEditor) FetchItems() {
 	if editor.RecordState == RecordStateReloadRequired {
 		editor.updateStateDisplay(viewHelpers.ItemStateFetching)
 		editor.RecordState = RecordStateCurrent
-		// Fetch child data
-		editor.Children.BookingStatus.FetchItems()
-		editor.FetchVouchers()
 
 		localApiURL := ApiURL
 		if editor.ParentData.ID != 0 { // This creates a URL that gets items for a specific parent record.
 			localApiURL = "/trips/" + strconv.Itoa(editor.ParentData.ID) + ApiURL
 		}
 		go func() {
-			editor.client.NewRequest(http.MethodGet, localApiURL, &records, nil, success)
+			rows, err := editor.bookings.FetchPage(&editor.Page, localApiURL)
+			if errors.Is(err, service.ErrStale) {
+				return
+			}
+			if err != nil {
+				editor.bookings.Invalidate()
+				editor.RecordState = RecordStateReloadRequired
+				editor.updateStateDisplay(viewHelpers.ItemStateNone)
+				viewHelpers.RenderRetry(editor.ListDiv, editor.FetchItems)
+				return
+			}
+			records = rows
+			success(nil)
 		}()
 	}
-}
-
-func (editor *ItemEditor) FetchVouchers() {
-	var vouchers []VoucherData
-
-	success := func(err error) {
-		voucherMap := map[string]VoucherData{}
-		today := time.Now().Truncate(24 * time.Hour)
-		for _, voucher := range vouchers {
-			if !voucher.IsActive {
-				continue
-			}
-			if voucher.ExpiryDate != nil {
-				expiryDate := voucher.ExpiryDate.Truncate(24 * time.Hour)
-				if expiryDate.Before(today) {
-					continue
-				}
-			}
-			voucherMap[normalizeVoucherCode(voucher.Code)] = voucher
-		}
-		editor.VoucherMap = voucherMap
-	}
-
-	fail := func(err error) {
-		log.Printf(debugTag+"FetchVouchers() error: %v", err)
-	}
-
-	go func() {
-		editor.client.NewRequest(http.MethodGet, ApiURLVouchers, &vouchers, nil, success, fail)
-	}()
 }
 
 func (editor *ItemEditor) deleteItem(itemID int) {
 	go func() {
 		editor.updateStateDisplay(viewHelpers.ItemStateDeleting)
-		editor.client.NewRequest(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil)
+		if err := editor.client.Request(http.MethodDelete, ApiURL+"/"+strconv.Itoa(itemID), nil, nil); err != nil {
+			editor.updateStateDisplay(viewHelpers.ItemStateNone)
+			editor.onCompletionMsg("Change failed; please retry.")
+			return
+		}
+
+		editor.bookings.Invalidate()
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 		editor.updateStateDisplay(viewHelpers.ItemStateNone)
@@ -511,22 +453,25 @@ func (editor *ItemEditor) refreshBookingRow(bookingID int) {
 		}
 
 		if !updatedExisting {
+			editor.bookings.Invalidate()
 			editor.RecordState = RecordStateReloadRequired
 			editor.FetchItems()
 			return
 		}
 
 		if summaryDiv, ok := editor.RowSummaryDiv[bookingID]; ok && !summaryDiv.IsUndefined() && !summaryDiv.IsNull() {
-			summaryDiv.Set("innerHTML", editor.bookingSummaryText(updated))
+			summaryDiv.Set("textContent", editor.bookingSummaryText(updated))
 			return
 		}
 
+		editor.bookings.Invalidate()
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 	}
 
 	fail := func(err error) {
 		log.Printf(debugTag+"refreshBookingRow() error for booking %d: %v", bookingID, err)
+		editor.bookings.Invalidate()
 		editor.RecordState = RecordStateReloadRequired
 		editor.FetchItems()
 	}
@@ -537,11 +482,13 @@ func (editor *ItemEditor) refreshBookingRow(bookingID int) {
 }
 
 func (editor *ItemEditor) populateItemList() {
+	editor.rowEditor.CloseIfInline()
 	editor.ListDiv.Set("innerHTML", "") // Clear existing content
 	editor.RowSummaryDiv = map[int]js.Value{}
 
 	// Add New Item button
-	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Add New Item", "addNewItemButton")
+	addNewItemButton := viewHelpers.Button(editor.NewItemData, editor.document, "Make a Booking", "addNewItemButton")
+	viewHelpers.Action(addNewItemButton, "POST")
 	editor.ListDiv.Call("appendChild", addNewItemButton)
 
 	for _, i := range editor.Records {
@@ -555,10 +502,10 @@ func (editor *ItemEditor) populateItemList() {
 
 		itemDiv := editor.document.Call("createElement", "div")
 		itemDiv.Set("id", debugTag+"itemDiv")
-		itemDiv.Set("style", "cursor: pointer; margin: 5px; padding: 5px; border: 1px solid #ccc;")
+		itemDiv.Set("style", "cursor: pointer; margin: 5px; padding: 5px; border: 1px solid var(--tm-border);")
 
 		summaryDiv := editor.document.Call("createElement", "div")
-		summaryDiv.Set("innerHTML", editor.bookingSummaryText(record))
+		summaryDiv.Set("textContent", editor.bookingSummaryText(record))
 		editor.RowSummaryDiv[record.ID] = summaryDiv
 		itemDiv.Call("appendChild", summaryDiv)
 
@@ -567,42 +514,74 @@ func (editor *ItemEditor) populateItemList() {
 			editButton := editor.document.Call("createElement", "button")
 			editButton.Set("innerHTML", "Edit")
 			editButton.Set("className", "btn btn-secondary")
-			editButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+			viewHelpers.Action(editButton, "PUT")
+			domEvents.Listen(editButton, "click", func(this js.Value, args []js.Value) any {
+				if editor.ItemState == viewHelpers.ItemStateSaving || !editor.rowEditor.Open(itemDiv, editButton) {
+					return nil
+				}
 				editor.CurrentRecord = record
 				editor.updateStateDisplay(viewHelpers.ItemStateEditing)
 				editor.populateEditForm()
 				return nil
-			}))
+			})
 			itemDiv.Call("appendChild", editButton)
 
 			// Create a delete button
 			deleteButton := editor.document.Call("createElement", "button")
 			deleteButton.Set("innerHTML", "Delete")
 			deleteButton.Set("className", "btn btn-danger")
-			deleteButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+			viewHelpers.Action(deleteButton, "DELETE")
+			domEvents.Listen(deleteButton, "click", func(this js.Value, args []js.Value) any {
 				editor.deleteItem(record.ID)
 				return nil
-			}))
+			})
 			itemDiv.Call("appendChild", deleteButton)
 		}
 
 		// Create a toggle modify-people-list button
 		peopleButton := editor.document.Call("createElement", "button")
-		peopleButton.Set("innerHTML", "People")
+		peopleButton.Set("textContent", "Manage people")
 		peopleButton.Set("className", "btn btn-secondary")
-		peopleButton.Call("addEventListener", "click", js.FuncOf(func(this js.Value, args []js.Value) any {
+		domEvents.Listen(peopleButton, "click", func(this js.Value, args []js.Value) any {
 			bookingPeople.FetchItems()
 			bookingPeople.Toggle()
 			return nil
-		}))
+		})
 		itemDiv.Call("appendChild", peopleButton)
+		if record.OwnerID == editor.appCore.GetUser().UserID && record.BookingStatusID == 1 && editor.appCore.HasAccess("bookings", []string{"POST"}, []string{"own", "any"}) {
+			resume := viewHelpers.Button(func(trigger js.Value, _ []js.Value) any {
+				if editor.ItemState != viewHelpers.ItemStateSaving && editor.rowEditor.Open(js.Undefined(), trigger) {
+					editor.showBookingPeople(record)
+				}
+				return nil
+			}, editor.document, "Continue booking", "booking-continue-"+strconv.Itoa(record.ID))
+			itemDiv.Call("appendChild", resume)
+			reviewButton, review := viewHelpers.BookingReview(editor.document, editor.client, record.ID,
+				func(url string) { js.Global().Get("location").Call("assign", url) },
+				func() {
+					editor.onCompletionMsg("Booking confirmed.")
+					editor.bookings.Invalidate()
+					editor.RecordState = RecordStateReloadRequired
+					editor.FetchItems()
+				})
+			itemDiv.Call("appendChild", reviewButton)
+			review.Call("setAttribute", "data-tm-row-related", "")
+			itemDiv.Call("appendChild", review)
+		}
 
+		bookingPeople.Div.Call("setAttribute", "data-tm-row-related", "")
 		itemDiv.Call("appendChild", bookingPeople.Div)
 
 		editor.ListDiv.Call("appendChild", itemDiv)
 	}
+	viewHelpers.PageControls(editor.ListDiv, &editor.Page, len(editor.Records), func() {
+		editor.bookings.Invalidate()
+		editor.RecordState = RecordStateReloadRequired
+		editor.FetchItems()
+	})
+
 }
 
 func (editor *ItemEditor) updateStateDisplay(newState viewHelpers.ItemState) {
-	viewHelpers.SetItemState(editor.events, &editor.ItemState, newState, debugTag)
+	editor.ItemState = newState
 }
