@@ -16,7 +16,7 @@ require (
 	github.com/stripe/stripe-go/v84 v84.1.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/net v0.63.0
-	golang.org/x/oauth2 v0.36.0
+	golang.org/x/oauth2 v0.38.0
 	google.golang.org/api v0.247.0
 )
 
