@@ -24,6 +24,10 @@ func TestQuestionnaireLibraryPreservesLegacyAnswers(t *testing.T) {
 		}
 	}
 	if _, err := db.ExecContext(ctx, `
+		ALTER TRIGGER set_modified ON at_trips RENAME TO set_modified_timestamp_at_trips;
+		ALTER TRIGGER set_modified ON at_bookings RENAME TO set_modified_timestamp_at_bookings;
+		ALTER TRIGGER set_modified ON at_booking_people RENAME TO set_modified_timestamp_at_booking_people;
+		ALTER TABLE at_booking_people ENABLE ALWAYS TRIGGER set_modified_timestamp_at_booking_people;
 		INSERT INTO st_users(id,name,username,email) VALUES (1,'Synthetic','synthetic','synthetic@example.test');
 		INSERT INTO at_trips(id,owner_id,trip_name,trip_status_id,trip_type_id) VALUES
 			(1,1,'Published trip',2,1),(2,1,'Default trip',2,1);
@@ -71,5 +75,10 @@ func TestQuestionnaireLibraryPreservesLegacyAnswers(t *testing.T) {
 	}
 	if _, err := db.Exec("UPDATE at_booking_people SET notes='blocked' WHERE id=1"); err == nil {
 		t.Fatal("migration removed the checkout write lock")
+	}
+	var triggerMode string
+	if err := db.Get(&triggerMode, `SELECT tgenabled FROM pg_trigger
+		WHERE tgrelid='at_booking_people'::regclass AND tgname='set_modified_timestamp_at_booking_people'`); err != nil || triggerMode != "A" {
+		t.Fatalf("migration changed the timestamp trigger mode: %s, %v", triggerMode, err)
 	}
 }

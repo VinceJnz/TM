@@ -88,6 +88,8 @@ available.
 
 Migration 0042 copies legacy trip revisions and effective trip-type defaults into
 the library. It preserves the legacy trip and revision lookup for archived JSON.
+During backfill it preserves edit timestamps and restores the checkout write
+guard. It identifies these triggers by function to support adopted databases.
 New drafts pin the trip's assigned revision, including an empty assignment.
 Existing drafts with one answered revision pin that version. Mixed existing
 drafts keep each answer's original revision and require review and resubmission

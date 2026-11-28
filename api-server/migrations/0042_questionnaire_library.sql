@@ -29,20 +29,32 @@ ALTER TABLE at_bookings ADD COLUMN questionnaire_revision_id integer
 ALTER TABLE at_booking_people ADD COLUMN questionnaire_revision_id integer
     REFERENCES at_questionnaire_revisions(id);
 
--- The upgrade relinks identical content, including participants on checkouts
--- whose application writes are frozen. Preserve edit metadata on those rows.
-ALTER TABLE at_trips DISABLE TRIGGER set_modified;
-ALTER TABLE at_trips DISABLE TRIGGER advance_resource_version;
-ALTER TABLE at_bookings DISABLE TRIGGER set_modified;
-ALTER TABLE at_booking_people DISABLE TRIGGER set_modified;
-ALTER TABLE at_booking_people DISABLE TRIGGER checkout_participant_inputs;
-
 DO $migration$
 DECLARE
     item record;
     questionnaire integer;
     published integer;
+    restore_triggers text[] := '{}';
+    restore_trigger text;
 BEGIN
+    -- Relink questionnaire metadata without advancing edit timestamps or
+    -- changing frozen checkout inputs. Adopted databases use other trigger names.
+    FOR item IN
+        SELECT t.tgrelid::regclass AS relation, t.tgname, t.tgenabled
+        FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+        WHERE NOT t.tgisinternal AND t.tgenabled IN ('O', 'A')
+          AND (
+              (t.tgrelid IN ('at_trips'::regclass, 'at_bookings'::regclass, 'at_booking_people'::regclass)
+                  AND p.proname = 'update_modified_column')
+           OR (t.tgrelid = 'at_trips'::regclass AND p.proname = 'advance_resource_version')
+           OR (t.tgrelid = 'at_booking_people'::regclass AND p.proname = 'protect_checkout_inputs')
+          )
+    LOOP
+        EXECUTE format('ALTER TABLE %s DISABLE TRIGGER %I', item.relation, item.tgname);
+        restore_triggers := array_append(restore_triggers, format('ALTER TABLE %s ENABLE %sTRIGGER %I',
+            item.relation, CASE WHEN item.tgenabled = 'A' THEN 'ALWAYS ' ELSE '' END, item.tgname));
+    END LOOP;
+
     FOR item IN SELECT id, trip_name FROM at_trips
         WHERE EXISTS (SELECT FROM at_trip_questionnaires WHERE trip_id = at_trips.id)
     LOOP
@@ -71,41 +83,32 @@ BEGIN
         UPDATE at_trips SET questionnaire_revision_id = published
             WHERE trip_type_id = item.id AND questionnaire_revision_id IS NULL;
     END LOOP;
-END
-$migration$;
+    UPDATE at_booking_people person SET questionnaire_revision_id = legacy.published_revision_id
+    FROM at_bookings booking JOIN at_trip_questionnaires legacy ON legacy.trip_id = booking.trip_id
+    WHERE booking.id = person.booking_id AND legacy.revision = person.questionnaire_revision;
 
-ALTER TABLE et_trip_type DROP COLUMN default_questions;
-
-UPDATE at_booking_people person SET questionnaire_revision_id = legacy.published_revision_id
-FROM at_bookings booking JOIN at_trip_questionnaires legacy ON legacy.trip_id = booking.trip_id
-WHERE booking.id = person.booking_id AND legacy.revision = person.questionnaire_revision;
-
-DO $migration$
-BEGIN
     IF EXISTS (
         SELECT FROM at_booking_people WHERE questionnaire_revision IS NOT NULL
             AND questionnaire_revision_id IS NULL
     ) THEN
         RAISE EXCEPTION 'Existing participant answers reference a missing questionnaire revision';
     END IF;
+
+    -- Mixed bookings retain each participant's original answer reference.
+    UPDATE at_bookings booking SET questionnaire_revision_id = COALESCE((
+        SELECT CASE WHEN count(DISTINCT person.questionnaire_revision_id) = 1
+            THEN min(person.questionnaire_revision_id) END
+        FROM at_booking_people person WHERE person.booking_id = booking.id
+    ), trip.questionnaire_revision_id)
+    FROM at_trips trip WHERE trip.id = booking.trip_id;
+
+    FOREACH restore_trigger IN ARRAY restore_triggers LOOP
+        EXECUTE restore_trigger;
+    END LOOP;
 END
 $migration$;
 
--- Use the sole answered revision where possible. Mixed bookings keep each
--- participant's original reference and require review before checkout.
-UPDATE at_bookings booking SET questionnaire_revision_id = COALESCE((
-    SELECT CASE WHEN count(DISTINCT person.questionnaire_revision_id) = 1
-        THEN min(person.questionnaire_revision_id) END
-    FROM at_booking_people person WHERE person.booking_id = booking.id
-), trip.questionnaire_revision_id)
-FROM at_trips trip WHERE trip.id = booking.trip_id;
-
-ALTER TABLE at_booking_people ENABLE TRIGGER checkout_participant_inputs;
-ALTER TABLE at_booking_people ENABLE TRIGGER set_modified;
-ALTER TABLE at_bookings ENABLE TRIGGER set_modified;
-ALTER TABLE at_trips ENABLE TRIGGER advance_resource_version;
-ALTER TABLE at_trips ENABLE TRIGGER set_modified;
-
+ALTER TABLE et_trip_type DROP COLUMN default_questions;
 ALTER TABLE at_booking_people DROP COLUMN questionnaire_revision;
 
 ALTER TABLE at_trip_questionnaires
