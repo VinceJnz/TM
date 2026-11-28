@@ -92,6 +92,8 @@ assert.equal(JSON.parse(singleTrip.body)[0].id, 1);
 assert.equal((await request(`${prefix}/refunds`, 'GET', undefined, cookie)).status, 403);
 assert.equal((await request(`${prefix}/securityGroup`, 'GET', undefined, cookie)).status, 403);
 assert.equal((await request(`${prefix}/operations`, 'GET', undefined, cookie)).status, 403, 'member accessed operational metrics');
+assert.equal((await request(`${prefix}/questionnaires`, 'GET', undefined, cookie)).status, 403, 'member accessed the questionnaire library');
+assert.equal((await request(`${prefix}/bookings/2/bookingPeople/questionnaire`, 'GET', undefined, cookie)).status, 404, 'member accessed another booking’s questionnaire');
 assert.match(bookings.headers['x-request-id'] || '', /^[a-f0-9]{24}$/, 'request correlation header missing');
 const asset = await request('/main.wasm');
 assert.equal(asset.status, 200);
@@ -205,17 +207,13 @@ try {
   const retries=await send('Runtime.evaluate',{expression:'window.__tmWriteFailures',returnByValue:true});assert.equal(retries.result.value,2,'failed edit was not retryable');
   await send('Runtime.evaluate',{expression:"window.fetch=window.__tmWriteFetch;delete window.__tmWriteFetch"});
   await send('Runtime.evaluate',{expression:"document.querySelector('#trip-questions-1').click()"});
-  await waitUI("!!document.querySelector('#mainContent form [name=kind]')",'trip organizer could not open booking questions');
+  await waitUI("Array.from(document.querySelector('#trip-questionnaire-revision')?.options||[]).some(option=>option.textContent.startsWith('Synthetic booking questions'))",'trip organizer could not select a published questionnaire');
   await send('Runtime.evaluate',{expression:`(() => {
-    const form = document.querySelector('#mainContent form [name=kind]').closest('form');
-    Array.from(form.querySelectorAll('button')).find(b=>b.textContent==='Add question').click();
-    const fields = form.querySelectorAll('fieldset');
-    const question = fields[fields.length-1];
-    question.querySelector('[name=key]').value = 'equipment';
-    question.querySelector('[name=label]').value = 'What equipment do you need?';
-    form.requestSubmit();
+    const select = document.querySelector('#trip-questionnaire-revision');
+    select.value = Array.from(select.options).find(option=>option.textContent.startsWith('Synthetic booking questions')).value;
+    select.form.requestSubmit();
   })()`});
-  await waitUI("!document.querySelector('#mainContent form [name=kind]')",'trip organizer could not publish booking questions');
+  await waitUI("!document.querySelector('#trip-questionnaire-revision')",'trip organizer could not assign the questionnaire');
   // A failed list request must expose a working Retry action.
   await send('Runtime.evaluate',{expression:`window.__tmFetch=window.fetch;let failReport=true;window.fetch=(url,options)=>{if(String(url).includes('/tripsReport')&&failReport){failReport=false;return Promise.resolve(new Response('synthetic unavailable',{status:503}));}return window.__tmFetch(url,options);};`});
   await send('Runtime.evaluate', {expression: "location.hash='/tripsreport'"});
@@ -681,7 +679,6 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   const flatRecordCases = [
     ["payments","payments","Payment date"],
     ["refunds","refunds","External reference"],
-    ["groupbooking","groupBooking","Owner ID"],
     ["bookingvouchers","bookingVoucher","Pricing"],
     ["securityaccesslevel","accessLevel"],
     ["securityaccessscope","accessScope"],
@@ -694,6 +691,23 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
     ["useragegroups","userAgeGroup"],
     ["usermemberstatus","userMemberStatus"]
   ];
+  await send('Runtime.evaluate',{expression:"location.hash='/questionnaires'"});
+  const addQuestionnaire = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Add questionnaire'&&!b.hidden&&b.getClientRects().length)";
+  await waitUI(`!!(${addQuestionnaire})`,'questionnaire library did not offer creation');
+  await send('Runtime.evaluate',{expression:`(${addQuestionnaire}).click()`});
+  await waitUI("!!document.querySelector('#questionnaire-name')",'standalone questionnaire editor did not open');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const name = document.querySelector('#questionnaire-name');
+    name.value = 'Browser questionnaire';
+    const form = name.form;
+    Array.from(form.querySelectorAll('button')).find(b=>b.textContent==='Add question').click();
+    form.querySelector('[name=key]').value = 'bring_gear';
+    form.querySelector('[name=label]').value = 'What gear will you bring?';
+    Array.from(form.querySelectorAll('button')).find(b=>b.textContent==='Preview').click();
+    if (!form.textContent.includes('What gear will you bring?')) throw new Error('question preview missing');
+    form.requestSubmit();
+  })()`});
+  await waitUI("Array.from(document.querySelectorAll('.tm-admin-record-summary')).some(row=>row.textContent.includes('Browser questionnaire')&&row.getClientRects().length)",'standalone questionnaire did not publish');
   for (const [route, view, detail] of flatRecordCases) {
     const row = `Array.from(document.getElementById(${JSON.stringify(view+'View.Div')})?.querySelectorAll('.tm-admin-record') || []).find(row=>row.getClientRects().length>0)`;
     await send('Runtime.evaluate',{expression:`location.hash='/${route}'`});

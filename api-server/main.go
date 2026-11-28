@@ -12,7 +12,6 @@ import (
 	"api-server/v2/localHandlers/handlerBookingStatus"
 	"api-server/v2/localHandlers/handlerBookingVoucher"
 	"api-server/v2/localHandlers/handlerGmailCert"
-	"api-server/v2/localHandlers/handlerGroupBooking"
 	"api-server/v2/localHandlers/handlerMemberStatus"
 	"api-server/v2/localHandlers/handlerMyBookings"
 	"api-server/v2/localHandlers/handlerMyProfile"
@@ -169,7 +168,6 @@ func buildRouter(app *appCore.Config) *mux.Router {
 	accountStatus := handlerUserAccountStatus.New(app)
 	accountStatus.RegisterRoutes(protected, "/userAccountStatus")
 	helpers.CapabilityRoute(protected, "/users/account-status-choices", "users", accountStatus.GetAll).Methods("GET")
-	handlerGroupBooking.New(app).RegisterRoutes(protected, "/groupBooking")   // GroupBookings routes
 	handlerBookingStatus.New(app).RegisterRoutes(protected, "/bookingStatus") // BookingStatus routes
 	handlerBookingVoucher.New(app).RegisterRoutesAdmin(protected, "/bookingVouchers")
 	handlerTripType.New(app).RegisterRoutes(protected, "/tripType")             // TripType routes

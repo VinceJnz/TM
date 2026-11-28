@@ -50,8 +50,6 @@ type BookingDTO struct {
 	FromDate          time.Time       `json:"from_date"`
 	ToDate            time.Time       `json:"to_date"`
 	Participants      int             `json:"participants"`
-	GroupBookingID    int             `json:"group_booking_id"`
-	GroupBooking      string          `json:"group_booking"`
 	BookingStatusID   int             `json:"booking_status_id"`
 	BookingStatus     string          `json:"booking_status"`
 	BookingDate       time.Time       `json:"booking_date"`
@@ -77,8 +75,6 @@ type MyBookingDTO struct {
 	FromDate          time.Time       `json:"from_date"`
 	ToDate            time.Time       `json:"to_date"`
 	Participants      int             `json:"participants"`
-	GroupBookingID    int             `json:"group_booking_id"`
-	GroupBooking      string          `json:"group_booking"`
 	BookingStatusID   int             `json:"booking_status_id"`
 	BookingStatus     string          `json:"booking_status"`
 	BookingDate       time.Time       `json:"booking_date"`

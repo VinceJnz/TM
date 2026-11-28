@@ -12,14 +12,16 @@ import (
 func runtimePolicy() map[string]string {
 	policy := map[string]string{}
 	policy["st_appearance_revision"] = "SELECT,INSERT"
-	for _, name := range strings.Fields(`at_booking_people at_bookings at_group_bookings at_trip_cost_groups at_trip_costs at_trips at_payments at_refunds at_booking_vouchers at_checkout_reservations et_access_level et_access_scope et_booking_status et_member_status et_resource et_seasons et_trip_difficulty et_trip_status et_trip_type et_user_account_status et_user_age_groups st_group st_group_resource st_token st_user_credentials st_user_group st_users st_auth_rate_limits st_email_changes`) {
+	for _, name := range strings.Fields(`at_booking_people at_bookings at_trip_cost_groups at_trip_costs at_trips at_payments at_refunds at_booking_vouchers at_checkout_reservations et_access_level et_access_scope et_booking_status et_member_status et_resource et_seasons et_trip_difficulty et_trip_status et_trip_type et_user_account_status et_user_age_groups st_group st_group_resource st_token st_user_credentials st_user_group st_users st_auth_rate_limits st_email_changes`) {
 		policy[name] = "SELECT,INSERT,UPDATE,DELETE"
 	}
 	policy["st_account_review_requests"] = "SELECT,UPDATE (dispatched_at)"
 	policy["schema_migrations"] = "SELECT"
 	policy["at_financial_audit"] = "SELECT"
 	policy["at_security_audit"] = "SELECT"
-	policy["at_trip_questionnaires"] = "SELECT,INSERT"
+	policy["at_questionnaires"] = "SELECT,INSERT,UPDATE"
+	policy["at_questionnaire_revisions"] = "SELECT,INSERT"
+	policy["at_questionnaire_legacy_revisions"] = "SELECT"
 	policy["at_notification_outbox"] = "SELECT,INSERT,UPDATE (attempts,available_at,sent_at)"
 	for _, name := range []string{"at_stripe_events", "at_checkout_quotes", "at_checkout_reconciliations", "at_voucher_redemptions"} {
 		policy[name] = "SELECT,INSERT"

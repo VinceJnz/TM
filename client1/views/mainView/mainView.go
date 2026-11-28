@@ -14,10 +14,10 @@ import (
 	"client1/v2/views/bookingVoucherView"
 	"client1/v2/views/contentView"
 	"client1/v2/views/gmailCertView"
-	"client1/v2/views/groupBookingView"
 	"client1/v2/views/myBookingsView"
 	"client1/v2/views/myProfileView"
 	"client1/v2/views/paymentsView"
+	"client1/v2/views/questionnaireView"
 	"client1/v2/views/refundsView"
 	"client1/v2/views/resourceView"
 	"client1/v2/views/seasonView"
@@ -108,8 +108,8 @@ func (v *View) buildAdminMenuItems() []menuItemSpec {
 	return []menuItemSpec{
 		{title: "Booking Vouchers", apiURL: bookingVoucherView.ApiURL, element: bookingVoucherView.New(v.document, v.events, v.appCore)},
 		{title: "Payments", apiURL: paymentsView.ApiURL, element: paymentsView.New(v.document, v.events, v.appCore)},
+		{title: "Questionnaires", apiURL: questionnaireView.ApiURL, element: questionnaireView.New(v.document, v.appCore)},
 		{title: "Refunds", apiURL: refundsView.ApiURL, element: refundsView.New(v.document, v.events, v.appCore)},
-		{title: "Group Booking", apiURL: groupBookingView.ApiURL, element: groupBookingView.New(v.document, v.events, v.appCore)},
 		{title: "Trips", apiURL: tripView.ApiURL, element: tripView.New(v.document, v.events, v.appCore)},
 		{title: "User", apiURL: userView.ApiURL, element: userView.New(v.document, v.events, v.appCore)},
 	}

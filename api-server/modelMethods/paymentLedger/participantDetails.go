@@ -15,21 +15,21 @@ var ErrParticipantDetails = errors.New("complete required participant details be
 func requireParticipantDetails(ctx context.Context, tx *sqlx.Tx, booking int) error {
 	var row struct {
 		Required bool `db:"requires_participant_details"`
-		TripID   int  `db:"trip_id"`
 	}
-	if err := tx.GetContext(ctx, &row, `SELECT requires_participant_details, trip_id FROM at_bookings WHERE id=$1`, booking); err != nil {
+	if err := tx.GetContext(ctx, &row, `SELECT requires_participant_details FROM at_bookings WHERE id=$1`, booking); err != nil {
 		return err
 	}
 	if !row.Required {
 		return nil
 	}
-	questionnaire, err := trips.Questionnaire(ctx, tx, row.TripID, 0)
+	questionnaire, err := trips.BookingQuestionnaire(ctx, tx, booking, 0)
 	if err != nil {
 		return err
 	}
 	var participants []struct {
 		models.ParticipantDetails
-		Raw []byte `db:"trip_answers"`
+		Raw      []byte `db:"trip_answers"`
+		Revision int    `db:"answer_revision"`
 	}
 	err = tx.SelectContext(ctx, &participants, `
 		SELECT COALESCE(submitted_name,'') AS submitted_name,
@@ -37,7 +37,7 @@ func requireParticipantDetails(ctx context.Context, tx *sqlx.Tx, booking int) er
 			COALESCE(membership_category,'') AS membership_category,
 			COALESCE(emergency_contact_name,'') AS emergency_contact_name,
 			COALESCE(emergency_contact_phone,'') AS emergency_contact_phone,
-			COALESCE(dietary_requirements,'') AS dietary_requirements, trip_answers
+			COALESCE(dietary_requirements,'') AS dietary_requirements, trip_answers, COALESCE(questionnaire_revision_id, 0) AS answer_revision
 		FROM at_booking_people WHERE booking_id=$1`, booking)
 	if err != nil {
 		return err
@@ -50,7 +50,7 @@ func requireParticipantDetails(ctx context.Context, tx *sqlx.Tx, booking int) er
 		if err := json.Unmarshal(participant.Raw, &answers); err != nil {
 			return err
 		}
-		if !participant.Valid() || questionnaire.NeedsAnswers(answers) {
+		if !participant.Valid() || participant.Revision != questionnaire.Revision || questionnaire.NeedsAnswers(answers) {
 			return ErrParticipantDetails
 		}
 	}

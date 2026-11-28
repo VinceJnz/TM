@@ -104,9 +104,11 @@ func (s Store) ResetTripAnswers(ctx context.Context, tx *sqlx.Tx, bookingID, pre
 		SET trip_answer_history = COALESCE((
 			SELECT jsonb_object_agg(CASE WHEN position(':' in key)=0 THEN $2::text || ':' || key ELSE key END, value)
 			FROM jsonb_each(trip_answer_history)
-		), '{}'::jsonb) || CASE WHEN questionnaire_revision IS NULL THEN '{}'::jsonb
-			ELSE jsonb_build_object($2::text || ':' || questionnaire_revision::text, trip_answers) END,
-			questionnaire_revision = NULL, trip_answers = '{}'::jsonb
+		), '{}'::jsonb) || CASE WHEN questionnaire_revision_id IS NULL THEN '{}'::jsonb
+			ELSE jsonb_build_object($2::text || ':published:' || questionnaire_revision_id::text,
+				COALESCE(trip_answer_history->($2::text || ':published:' || questionnaire_revision_id::text), '[]'::jsonb)
+				|| jsonb_build_array(trip_answers)) END,
+			questionnaire_revision_id = NULL, trip_answers = '{}'::jsonb
 		WHERE booking_id = $1`, bookingID, previousTrip)
 	return err
 }

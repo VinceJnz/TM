@@ -79,6 +79,28 @@ Migration 0040 removes the built-in Admin and User groups' legacy Booking Status
 
 The trip editor reads difficulty, status, type, and cost-group choices from `GET /trips/edit-lookups` under the `trips` read capability. The response exposes choice IDs and labels. Each configuration catalog retains its own management capability.
 
+The Questionnaires administration page manages reusable definitions through the
+any-scope `questionnaires` capability. Publishing appends an immutable definition
+to `at_questionnaire_revisions`. Trips assign a specific published revision under
+the existing trip write permission. Retiring a questionnaire removes it from
+new assignment choices and keeps its current assignments and historical answers
+available.
+
+Migration 0042 copies legacy trip revisions and effective trip-type defaults into
+the library. It preserves the legacy trip and revision lookup for archived JSON.
+New drafts pin the trip's assigned revision, including an empty assignment.
+Existing drafts with one answered revision pin that version. Mixed existing
+drafts keep each answer's original revision and require review and resubmission
+where the participant revision differs from the booking's pinned revision.
+Participant forms, validation, booking review, and checkout use the booking's
+pinned definition. A change of trip archives the old answers and pins the
+destination trip's assignment.
+
+Migration 0041 retires Group Booking and removes the booking association and its
+grants. Both migrations require a coordinated API and WASM cutover after a
+database backup. Ordinary booking, participant, and financial records remain
+linked through their existing keys.
+
 Group membership administration lives under each account in Users. The browser
 uses the existing versioned `/securityUserGroup` API and its `user_id` filter,
 with group choices from `/securityGroup`. The fresh SysAdmin grants include
@@ -287,7 +309,7 @@ related records. Security Group opens resource grants, Users opens memberships,
 and the member Trip List opens its trip roster. Trips and Trip Cost Group load
 bookings and costs when opened and cancel the child load when collapsed.
 My Bookings groups participant access with the booking details. System catalogs
-use plain rows with separate Edit and Delete actions. Finance, Group Booking,
+use plain rows with separate Edit and Delete actions. Finance, Questionnaires,
 and Booking Vouchers show their own record details directly in the list.
 Finance edits retain the original booking or payment association, and the
 ledger rejects reassignment in the same transaction.

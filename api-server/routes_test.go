@@ -113,6 +113,11 @@ func TestNestedAndAliasCapabilities(t *testing.T) {
 	for _, tc := range []struct{ method, path, resource string }{
 		{"GET", "/trips/10/bookings", "bookings"},
 		{"GET", "/trips/edit-lookups", "trips"},
+		{"GET", "/trips/questionnaire-choices", "trips"},
+		{"PUT", "/trips/10/questionnaire", "trips"},
+		{"GET", "/questionnaires/revisions/10", "questionnaires"},
+		{"POST", "/questionnaires", "questionnaires"},
+		{"GET", "/bookings/10/bookingPeople/questionnaire", "bookingPeople"},
 		{"GET", "/myBookings/trips", "myBookings"},
 		{"POST", "/bookings/checkout/confirm/10", "bookings"},
 		{"POST", "/users/10/approval-email", "users"},

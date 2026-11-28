@@ -604,7 +604,7 @@ func (editor *ItemEditor) populateItemList() {
 					editor.openQuestionnaire(record)
 				}
 				return nil
-			}, editor.document, "Booking questions", "trip-questions-"+strconv.Itoa(record.ID))
+			}, editor.document, "Questionnaire", "trip-questions-"+strconv.Itoa(record.ID))
 			viewHelpers.Action(questions, "PUT")
 			viewHelpers.StyleButtonSecondary(questions)
 			itemDiv.Call("appendChild", questions)

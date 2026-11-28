@@ -80,7 +80,7 @@ func (s Store) Revoke(ctx context.Context, tx *sqlx.Tx, id int) error {
 }
 func (s Store) Delete(ctx context.Context, tx *sqlx.Tx, id int) error {
 	var referenced bool
-	err := tx.GetContext(ctx, &referenced, `SELECT EXISTS(SELECT 1 FROM st_user_group WHERE user_id=$1) OR EXISTS(SELECT 1 FROM at_bookings WHERE owner_id=$1) OR EXISTS(SELECT 1 FROM at_booking_people WHERE person_id=$1 OR owner_id=$1) OR EXISTS(SELECT 1 FROM at_trips WHERE owner_id=$1) OR EXISTS(SELECT 1 FROM at_group_bookings WHERE owner_id=$1)`, id)
+	err := tx.GetContext(ctx, &referenced, `SELECT EXISTS(SELECT 1 FROM st_user_group WHERE user_id=$1) OR EXISTS(SELECT 1 FROM at_bookings WHERE owner_id=$1) OR EXISTS(SELECT 1 FROM at_booking_people WHERE person_id=$1 OR owner_id=$1) OR EXISTS(SELECT 1 FROM at_trips WHERE owner_id=$1)`, id)
 	if err != nil {
 		return err
 	}

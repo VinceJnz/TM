@@ -30,8 +30,7 @@ func TestQuestionnaireRevisionAndParticipantDetails(t *testing.T) {
 			(3,'Other','other','other@example.test');
 		INSERT INTO at_trips (id,owner_id,trip_name,trip_type_id,trip_status_id,max_participants)
 			VALUES (1,1,'Fixture',1,2,10);
-		INSERT INTO at_bookings (id,trip_id,owner_id,booking_status_id,from_date,to_date)
-			VALUES (1,1,2,1,'2026-12-01','2026-12-02');
+
 	`)
 	if err != nil {
 		t.Fatal(err)
@@ -39,17 +38,24 @@ func TestQuestionnaireRevisionAndParticipantDetails(t *testing.T) {
 	tripStore := trips.Store{DB: db}
 	people := participants.Store{DB: db}
 	service := Service{Store: people}
-	q := models.Questionnaire{Questions: []models.Question{{Key: "stayed_before", Label: "Stayed before?", Type: "yes_no", Required: true}}}
-	if _, err := tripStore.PublishQuestionnaire(ctx, 1, 3, false, q); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("unrelated user could publish questionnaire: %v", err)
+	q := trips.PublishQuestionnaireInput{Name: "First questionnaire", Questions: []models.Question{{Key: "stayed_before", Label: "Stayed before?", Type: "yes_no", Required: true}}}
+	v1, err := tripStore.PublishLibraryQuestionnaire(ctx, 0, q)
+	if err != nil || v1.Version != 1 {
+		t.Fatalf("publish version one: %v %v", v1, err)
 	}
-	q, err = tripStore.PublishQuestionnaire(ctx, 1, 1, false, q)
-	if err != nil || q.Revision != 1 {
-		t.Fatalf("publish revision one: %v %v", q, err)
+	if err := tripStore.AssignQuestionnaire(ctx, 1, 3, false, 0, v1.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("unrelated user could assign questionnaire: %v", err)
+	}
+	if err := tripStore.AssignQuestionnaire(ctx, 1, 1, false, 0, v1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_bookings (id,trip_id,owner_id,booking_status_id,from_date,to_date)
+		VALUES (1,1,2,1,'2026-12-01','2026-12-02')`); err != nil {
+		t.Fatal(err)
 	}
 	input := models.ParticipantWrite{BookingID: 1, PersonID: 2, Details: &models.ParticipantDetails{
 		Name: "Booker", Mobile: "0200000000", Address: "Synthetic address", Membership: "member",
-		EmergencyName: "Test Contact", EmergencyPhone: "0200000001", Dietary: "None", QuestionnaireRevision: q.Revision,
+		EmergencyName: "Test Contact", EmergencyPhone: "0200000001", Dietary: "None", QuestionnaireRevision: v1.ID,
 	}}
 	if _, err := service.Mutate(ctx, 2, "own", 0, input, false); !errors.Is(err, models.ErrQuestionnaire) {
 		t.Fatalf("required answer was bypassed: %v", err)
@@ -75,24 +81,36 @@ func TestQuestionnaireRevisionAndParticipantDetails(t *testing.T) {
 		t.Fatalf("unrelated roster user could read private details: %v", err)
 	}
 	q.Questions = append(q.Questions, models.Question{Key: "equipment", Label: "Equipment needed?", Type: "yes_no", Required: true})
-	q, err = tripStore.PublishQuestionnaire(ctx, 1, 1, false, q)
-	if err != nil || q.Revision != 2 {
-		t.Fatalf("publish revision two: %v %v", q, err)
+	q.Version = v1.Version
+	v2, err := tripStore.PublishLibraryQuestionnaire(ctx, v1.QuestionnaireID, q)
+	if err != nil || v2.Version != 2 {
+		t.Fatalf("publish version two: %v %v", v2, err)
 	}
-	if _, err := service.Mutate(ctx, 2, "own", participant, input, false); !errors.Is(err, models.ErrStaleRecord) {
-		t.Fatalf("obsolete questionnaire was accepted: %v", err)
+	if _, err := tripStore.PublishLibraryQuestionnaire(ctx, v1.QuestionnaireID, q); !errors.Is(err, models.ErrStaleRecord) {
+		t.Fatalf("stale questionnaire publication accepted: %v", err)
+	}
+	if err := tripStore.AssignQuestionnaire(ctx, 1, 1, false, v1.ID, v2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_bookings (id,trip_id,owner_id,booking_status_id,from_date,to_date)
+		VALUES (2,1,2,1,'2026-12-01','2026-12-02')`); err != nil {
+		t.Fatal(err)
+	}
+	newForm, err := people.Questionnaire(ctx, 2, 2, "own")
+	if err != nil || newForm.Revision != v2.ID || len(newForm.Questions) != 2 {
+		t.Fatalf("new booking did not use version two: %+v %v", newForm, err)
 	}
 	saved, err := people.Details(ctx, participant, 1, "any", true)
-	if err != nil || !saved.NeedsAnswers || saved.QuestionnaireRevision != 1 || string(saved.Answers["stayed_before"]) != "false" {
-		t.Fatalf("original answer or required-answer indicator lost: %+v %v", saved, err)
+	if err != nil || saved.NeedsAnswers || saved.QuestionnaireRevision != v1.ID || string(saved.Answers["stayed_before"]) != "false" {
+		t.Fatalf("original answer or version lost: %+v %v", saved, err)
 	}
-	if _, err := paymentLedger.ReviewBooking(ctx, db, 1, 2); !errors.Is(err, paymentLedger.ErrParticipantDetails) {
-		t.Fatalf("checkout review accepted incomplete current answers: %v", err)
+	if _, err := paymentLedger.ReviewBooking(ctx, db, 1, 2); !errors.Is(err, paymentLedger.ErrBookingPricing) {
+		t.Fatalf("checkout did not accept the original questionnaire: %v", err)
 	}
 	fresh := *input.Details
 	fresh.Name = "Other"
-	fresh.QuestionnaireRevision = q.Revision
-	fresh.Answers = map[string]json.RawMessage{"stayed_before": json.RawMessage("true"), "equipment": json.RawMessage("false")}
+	fresh.QuestionnaireRevision = v1.ID
+	fresh.Answers = map[string]json.RawMessage{"stayed_before": json.RawMessage("true")}
 	replacement.Details = &fresh
 	if _, err := service.Mutate(ctx, 2, "own", participant, replacement, false); err != nil {
 		t.Fatalf("replace participant with fresh details: %v", err)
@@ -124,8 +142,9 @@ func TestQuestionnaireRevisionAndParticipantDetails(t *testing.T) {
 		t.Fatalf("change draft trip: %v", err)
 	}
 	var archived bool
-	if err := db.Get(&archived, `SELECT questionnaire_revision IS NULL AND trip_answers='{}'::jsonb
-		AND trip_answer_history->'1:2'->>'equipment'='false' FROM at_booking_people WHERE id=$1`, participant); err != nil || !archived {
+	if err := db.Get(&archived, `SELECT questionnaire_revision_id IS NULL AND trip_answers='{}'::jsonb
+		AND trip_answer_history->('1:published:' || $2::text)->0->>'stayed_before'='true'
+		FROM at_booking_people WHERE id=$1`, participant, v1.ID); err != nil || !archived {
 		t.Fatalf("old answers were not archived with the previous trip: %v, %v", archived, err)
 	}
 	stored, err := people.Questionnaire(ctx, 1, 2, "own")

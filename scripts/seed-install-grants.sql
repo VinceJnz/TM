@@ -20,8 +20,8 @@ CREATE TEMP TABLE install_grants (
 
 INSERT INTO install_grants VALUES
     ('admin', 'bookingVouchers', 'any', ARRAY['delete', 'get', 'post', 'put']),
-    ('admin', 'groupBooking', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('admin', 'payments', 'any', ARRAY['delete', 'get', 'post', 'put']),
+    ('admin', 'questionnaires', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('admin', 'refunds', 'any', ARRAY['get', 'put']),
     ('admin', 'trips', 'any', ARRAY['delete', 'post', 'put']),
     ('admin', 'trips', 'own', ARRAY['get']),
@@ -32,10 +32,10 @@ INSERT INTO install_grants VALUES
     ('sysadmin', 'bookingStatus', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'bookingVouchers', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'gmailcert', 'any', ARRAY['get', 'put']),
-    ('sysadmin', 'groupBooking', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'myBookings', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'myProfile', 'own', ARRAY['get', 'put']),
     ('sysadmin', 'payments', 'any', ARRAY['delete', 'get', 'post', 'put']),
+    ('sysadmin', 'questionnaires', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'refunds', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'seasons', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'securityAccessLevel', 'any', ARRAY['delete', 'get', 'post', 'put']),

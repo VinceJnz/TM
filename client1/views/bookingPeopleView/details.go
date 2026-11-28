@@ -59,7 +59,11 @@ func (e *ItemEditor) participantFields(form js.Value, questionnaire api.Question
 		questions := e.fieldGroup(form, "Trip questions", "")
 		questionFields = questions
 		for _, question := range questionnaire.Questions {
-			readers[question.Key] = e.questionField(questions, question, details.Answers[question.Key])
+			var previous json.RawMessage
+			if details.QuestionnaireRevision == questionnaire.Revision {
+				previous = details.Answers[question.Key]
+			}
+			readers[question.Key] = e.questionField(questions, question, previous)
 		}
 	}
 	return func() *api.ParticipantDetails {

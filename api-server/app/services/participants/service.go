@@ -63,7 +63,7 @@ func (s Service) Mutate(ctx context.Context, actor int, scope string, id int, in
 			return 0, ErrValidation
 		}
 		trip := int(parent.TripID.Int64)
-		current, err := trips.Questionnaire(ctx, tx, trip, 0)
+		current, err := trips.BookingQuestionnaire(ctx, tx, input.BookingID, 0)
 		if err != nil {
 			return 0, err
 		}
@@ -74,13 +74,7 @@ func (s Service) Mutate(ctx context.Context, actor int, scope string, id int, in
 		if err := current.ValidateAnswers(details.Answers, true); err != nil {
 			return 0, err
 		}
-		if current.Revision == 0 && len(current.Questions) > 0 {
-			current.Revision = 1
-			if err := trips.InsertQuestionnaire(ctx, tx, trip, current); err != nil {
-				return 0, err
-			}
-			details.QuestionnaireRevision = current.Revision
-		}
+
 		if err := s.Store.SaveDetails(ctx, tx, id, trip, details); err != nil {
 			return 0, err
 		}

@@ -21,6 +21,15 @@ SELECT 1,r.id,a.id,s.id FROM et_resource r CROSS JOIN et_access_level a CROSS JO
 WHERE r.name='tripType' AND a.name='GET' AND s.name='any' ON CONFLICT DO NOTHING;
 INSERT INTO at_trip_cost_groups(id,description) VALUES(1,'Synthetic prices');
 INSERT INTO at_trip_costs(trip_cost_group_id,member_status_id,user_age_group_id,season_id,amount) VALUES(1,1,1,1,10);
+WITH questionnaire AS (
+  INSERT INTO at_questionnaires(name) VALUES('Synthetic booking questions') RETURNING id
+)
+INSERT INTO at_questionnaire_revisions(questionnaire_id,revision,questions)
+SELECT questionnaire.id,1,'[
+  {"key":"need_transport","label":"Do you need transport?","type":"yes_no","required":true},
+  {"key":"offer_transport","label":"Can you offer transport?","type":"yes_no","required":true},
+  {"key":"equipment","label":"What equipment do you need?","type":"text","required":false}
+]'::jsonb FROM questionnaire;
 INSERT INTO at_trips(id,owner_id,trip_name,from_date,to_date,trip_status_id,trip_type_id,trip_cost_group_id,max_participants)
 VALUES(1,1,'Synthetic trip','2026-01-01','2026-01-03',2,1,1,10);
 INSERT INTO at_bookings(id,owner_id,trip_id,notes,from_date,to_date,booking_status_id,requires_participant_details)
@@ -34,7 +43,6 @@ SELECT setval(pg_get_serial_sequence('at_bookings','id'),107,true);
 INSERT INTO at_payments(booking_id,payment_date,amount,payment_method) VALUES(106,CURRENT_DATE,10,'Cash');
 INSERT INTO at_refunds(payment_id,refund_date,amount,reason,external_ref)
 SELECT id,CURRENT_DATE,1,'Synthetic refund','SMOKE REF' FROM at_payments WHERE booking_id=106;
-INSERT INTO at_group_bookings(group_name,owner_id) VALUES('Synthetic group',1);
 INSERT INTO st_token(user_id,name,host,token,token_valid,valid_from,valid_to)
 VALUES(1,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-release-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes'),
       (2,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-booking-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes'),

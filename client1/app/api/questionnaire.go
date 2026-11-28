@@ -1,6 +1,9 @@
 package api
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 type Question struct {
 	Key      string   `json:"key"`
@@ -30,4 +33,16 @@ type ParticipantDetails struct {
 	Answers               map[string]json.RawMessage `json:"trip_answers"`
 	Questions             []Question                 `json:"answered_questions,omitempty"`
 	NeedsAnswers          bool                       `json:"needs_answers,omitempty"`
+}
+
+type PublishedQuestionnaire struct {
+	ID              int    `json:"id"`
+	QuestionnaireID int    `json:"questionnaire_id"`
+	Name            string `json:"name"`
+	Version         int    `json:"version"`
+	Retired         bool   `json:"retired"`
+}
+
+func (q PublishedQuestionnaire) Label() string {
+	return q.Name + " · v" + strconv.Itoa(q.Version)
 }

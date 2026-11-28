@@ -19,7 +19,7 @@ func TestMenuExcludesUnsupportedGrants(t *testing.T) {
 }
 
 func TestUnsupportedOwnAndUnknownScopesFailClosed(t *testing.T) {
-	for _, resource := range []string{"tripsReport", "users", "groupBooking", "payments", "refunds", "securityUserGroup", "tripDifficulty", "future-resource"} {
+	for _, resource := range []string{"tripsReport", "users", "payments", "refunds", "securityUserGroup", "tripDifficulty", "future-resource"} {
 		for _, method := range []string{"GET", "POST", "PUT", "DELETE"} {
 			if supportsScope(resource, method, "own") {
 				t.Fatalf("unsupported ownership grant accepted: %s %s", method, resource)

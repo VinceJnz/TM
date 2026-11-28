@@ -22,10 +22,12 @@ type Handler struct {
 func New(app *appCore.Config) *Handler { return &Handler{appConf: app, store: store.Store{DB: app.Db}} }
 func (h *Handler) RegisterRoutes(r *mux.Router, base string) {
 	helpers.AddRouteGroup(r, base, h, "trips")
+	h.RegisterQuestionnaireRoutes(r)
+	helpers.CapabilityRoute(r, base+"/questionnaire-choices", "trips", h.questionnaireChoices).Methods(http.MethodGet)
 	helpers.CapabilityRoute(r, base+"/edit-lookups", "trips", h.editLookups).Methods(http.MethodGet)
 	helpers.CapabilityRoute(r, base+"Report", "tripsReport", h.GetParticipantStatus).Methods("GET")
 	helpers.CapabilityRoute(r, base+"/{id:[0-9]+}/questionnaire", "trips", h.getQuestionnaire).Methods("GET")
-	helpers.CapabilityRoute(r, base+"/{id:[0-9]+}/questionnaire", "trips", h.publishQuestionnaire).Methods("PUT")
+	helpers.CapabilityRoute(r, base+"/{id:[0-9]+}/questionnaire", "trips", h.assignQuestionnaire).Methods("PUT")
 }
 func (h *Handler) editLookups(w http.ResponseWriter, r *http.Request) {
 	if helpers.RequiredSession(w, r, h.appConf.SessionIDKey) == nil {

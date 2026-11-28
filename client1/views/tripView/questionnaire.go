@@ -5,6 +5,7 @@ import (
 	"client1/v2/app/domEvents"
 	"client1/v2/views/utils/viewHelpers"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall/js"
@@ -14,12 +15,16 @@ func (e *ItemEditor) openQuestionnaire(trip TableData) {
 	e.editLoad.Cancel()
 	viewHelpers.Pending(e.Div, false)
 	ticket := e.questionLoad.Start()
-	e.EditDiv.Set("textContent", "Loading booking questions…")
+	e.EditDiv.Set("textContent", "Loading questionnaires…")
 	e.EditDiv.Get("style").Set("display", "block")
 	path := ApiURL + "/" + strconv.Itoa(trip.ID) + "/questionnaire"
 	go func() {
-		var questionnaire api.Questionnaire
-		err := e.client.RequestContext(ticket.Context, http.MethodGet, path, &questionnaire, nil)
+		var selected api.Questionnaire
+		var choices []api.PublishedQuestionnaire
+		err := e.client.RequestContext(ticket.Context, http.MethodGet, path, &selected, nil)
+		if err == nil {
+			err = e.client.RequestContext(ticket.Context, http.MethodGet, ApiURL+"/questionnaire-choices", &choices, nil)
+		}
 		if !ticket.Finish(err) {
 			return
 		}
@@ -28,133 +33,69 @@ func (e *ItemEditor) openQuestionnaire(trip TableData) {
 			viewHelpers.RenderRetry(e.EditDiv, func() { e.openQuestionnaire(trip) })
 			return
 		}
-		e.renderQuestionnaire(trip, path, questionnaire)
+		e.renderQuestionnaireAssignment(trip, path, selected.Revision, choices)
 	}()
 }
 
-func (e *ItemEditor) renderQuestionnaire(trip TableData, path string, questionnaire api.Questionnaire) {
+func (e *ItemEditor) renderQuestionnaireAssignment(trip TableData, path string, selected int, choices []api.PublishedQuestionnaire) {
 	form := e.document.Call("createElement", "form")
 	form.Set("className", "tm-card")
-	heading := e.document.Call("createElement", "h2")
-	heading.Set("textContent", "Booking questions for "+trip.Name)
-	form.Call("appendChild", heading)
-	rows := e.document.Call("createElement", "div")
-	form.Call("appendChild", rows)
-	addQuestion := func(question api.Question) {
-		row := e.document.Call("createElement", "fieldset")
-		field := func(label, tag, value string) js.Value {
-			wrapper := e.document.Call("createElement", "label")
-			input := e.document.Call("createElement", tag)
-			input.Set("value", value)
-			wrapper.Call("append", label, input)
-			row.Call("appendChild", wrapper)
-			return input
-		}
-		key := field("Question key", "input", question.Key)
-		key.Set("name", "key")
-		key.Set("required", true)
-		key.Set("readOnly", question.Key != "")
-		key.Set("pattern", "[a-z][a-z0-9_]{0,63}")
-		label := field("Question", "input", question.Label)
-		label.Set("name", "label")
-		label.Set("required", true)
-		label.Set("maxLength", 255)
-		kind := field("Answer format", "select", "")
-		kind.Set("name", "kind")
-		for _, format := range []struct{ value, label string }{
-			{"multiple_choice", "Multiple choices"}, {"single_choice", "Single choice"}, {"text", "Text"}, {"yes_no", "Yes or no"},
-		} {
-			option := e.document.Call("createElement", "option")
-			option.Set("value", format.value)
-			option.Set("textContent", format.label)
-			kind.Call("appendChild", option)
-		}
-		kind.Set("value", "text")
-		if question.Type != "" {
-			kind.Set("value", question.Type)
-		}
-		required := field("Required", "input", "")
-		required.Set("name", "required")
-		required.Set("type", "checkbox")
-		required.Set("checked", question.Required)
-		options := field("Choices, one per line", "textarea", strings.Join(question.Options, "\n"))
-		options.Set("name", "options")
-		setOptions := func() {
-			isChoice := strings.HasSuffix(kind.Get("value").String(), "_choice")
-			options.Get("parentElement").Set("hidden", !isChoice)
-			options.Set("required", isChoice)
-		}
-		domEvents.Listen(kind, "change", func(js.Value, []js.Value) any {
-			setOptions()
-			return nil
-		})
-		setOptions()
-		remove := viewHelpers.Button(func(js.Value, []js.Value) any {
-			row.Call("remove")
-			form.Call("setAttribute", "data-admin-dirty", "")
-			return nil
-		}, e.document, "Remove question", "")
-		up := viewHelpers.Button(func(js.Value, []js.Value) any {
-			if previous := row.Get("previousElementSibling"); previous.Truthy() {
-				rows.Call("insertBefore", row, previous)
-				form.Call("setAttribute", "data-admin-dirty", "")
-			}
-			return nil
-		}, e.document, "Move earlier", "")
-		row.Call("append", up, remove)
-		rows.Call("appendChild", row)
+	label := e.document.Call("createElement", "label")
+	selectBox := e.document.Call("createElement", "select")
+	selectBox.Set("id", "trip-questionnaire-revision")
+	label.Call("append", "Questionnaire for "+trip.Name, selectBox)
+	appendOption := func(id int, name string) {
+		option := e.document.Call("createElement", "option")
+		option.Set("value", strconv.Itoa(id))
+		option.Set("textContent", name)
+		selectBox.Call("appendChild", option)
 	}
-	for _, question := range questionnaire.Questions {
-		addQuestion(question)
+	appendOption(0, "No questionnaire")
+	sort.SliceStable(choices, func(i, j int) bool {
+		left, right := strings.ToLower(choices[i].Name), strings.ToLower(choices[j].Name)
+		if left != right {
+			return left < right
+		}
+		return choices[i].Version > choices[j].Version
+	})
+	found := selected == 0
+	for _, choice := range choices {
+		appendOption(choice.ID, choice.Label())
+		found = found || selected == choice.ID
 	}
-	add := viewHelpers.Button(func(js.Value, []js.Value) any {
-		addQuestion(api.Question{})
-		form.Call("setAttribute", "data-admin-dirty", "")
-		return nil
-	}, e.document, "Add question", "")
+	if !found {
+		appendOption(selected, "Currently assigned version (retired)")
+	}
+	selectBox.Set("value", strconv.Itoa(selected))
+	save := viewHelpers.SubmitButton(e.document, "Save questionnaire", "")
+	viewHelpers.StyleButtonPrimary(save)
 	cancel := viewHelpers.Button(func(js.Value, []js.Value) any {
 		e.questionLoad.Cancel()
 		e.rowEditor.Close(true)
 		return nil
 	}, e.document, "Cancel", "")
-	publish := viewHelpers.SubmitButton(e.document, "Publish questions", "")
-	viewHelpers.StyleButtonPrimary(publish)
-	form.Call("append", add, publish, cancel)
+	form.Call("append", label, save, cancel)
 	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
 		args[0].Call("preventDefault")
-		input := api.Questionnaire{Revision: questionnaire.Revision, Questions: []api.Question{}}
-		children := rows.Get("children")
-		for index := 0; index < children.Length(); index++ {
-			row := children.Index(index)
-			field := func(name string) js.Value { return row.Call("querySelector", "[name="+name+"]") }
-			question := api.Question{
-				Key: field("key").Get("value").String(), Label: field("label").Get("value").String(),
-				Type: field("kind").Get("value").String(), Required: field("required").Get("checked").Bool(),
-			}
-			if strings.HasSuffix(question.Type, "_choice") {
-				for _, option := range strings.Split(field("options").Get("value").String(), "\n") {
-					if option = strings.TrimSpace(option); option != "" {
-						question.Options = append(question.Options, option)
-					}
-				}
-			}
-			input.Questions = append(input.Questions, question)
+		revision, err := strconv.Atoi(selectBox.Get("value").String())
+		if err != nil {
+			return nil
 		}
 		ticket := e.questionLoad.Start()
 		viewHelpers.Pending(form, true)
 		go func() {
-			var published api.Questionnaire
-			err := e.client.RequestContext(ticket.Context, http.MethodPut, path, &published, &input)
+			input := map[string]int{"previous_revision_id": selected, "revision_id": revision}
+			err := e.client.RequestContext(ticket.Context, http.MethodPut, path, nil, input)
 			if !ticket.Finish(err) {
 				return
 			}
 			viewHelpers.Pending(form, false)
 			if err != nil {
-				e.onCompletionMsg("Questions could not be published. Check the fields or reopen the editor to load the current revision.")
+				e.onCompletionMsg("The questionnaire could not be assigned. Reopen the selector to check the current assignment and available versions.")
 				return
 			}
 			e.rowEditor.Close(true)
-			e.onCompletionMsg("Booking questions published.")
+			e.onCompletionMsg("Questionnaire assignment saved.")
 		}()
 		return nil
 	})

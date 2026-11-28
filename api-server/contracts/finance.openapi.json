@@ -165,18 +165,6 @@
             "format": "date-time",
             "type": "string"
           },
-          "group_booking": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "group_booking_id": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "has_payment_history": {
             "type": "boolean"
           },
@@ -484,18 +472,6 @@
           "from_date": {
             "format": "date-time",
             "type": "string"
-          },
-          "group_booking": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "group_booking_id": {
-            "type": [
-              "integer",
-              "null"
-            ]
           },
           "has_payment_history": {
             "type": "boolean"

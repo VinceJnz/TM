@@ -27,8 +27,6 @@ type Booking struct {
 	FromDate          time.Time           `json:"from_date" db:"from_date"`
 	ToDate            time.Time           `json:"to_date" db:"to_date"`
 	Participants      zero.Int            `json:"participants" db:"participants"`
-	GroupBookingID    zero.Int            `json:"group_booking_id" db:"group_booking_id"`
-	GroupBooking      zero.String         `json:"group_booking" db:"group_booking"`
 	BookingStatusID   int                 `json:"booking_status_id" db:"booking_status_id"`
 	BookingStatus     string              `json:"booking_status" db:"status"`
 	BookingDate       zero.Time           `json:"booking_date" db:"booking_date"`
@@ -77,15 +75,6 @@ type BookingPeople struct {
 	Modified  time.Time `json:"modified" db:"modified"`
 }
 
-type GroupBooking struct {
-	Version   int64  `json:"version" db:"version"`
-	ID        int    `db:"id" json:"id"`
-	GroupName string `db:"group_name" json:"group_name"`
-	OwnerID   int    `db:"owner_id" json:"owner_id"`
-	Created   string `db:"created" json:"created"`
-	Modified  string `db:"modified" json:"modified"`
-}
-
 type MyBooking struct {
 	HasPaymentHistory bool                `json:"has_payment_history" db:"has_payment_history"`
 	VoucherCode       string              `json:"voucher_code" db:"voucher_code"`
@@ -97,8 +86,6 @@ type MyBooking struct {
 	FromDate          time.Time           `json:"from_date" db:"from_date"`
 	ToDate            time.Time           `json:"to_date" db:"to_date"`
 	Participants      zero.Int            `json:"participants" db:"participants"`
-	GroupBookingID    zero.Int            `json:"group_booking_id" db:"group_booking_id"`
-	GroupBooking      zero.String         `json:"group_booking" db:"group_booking"`
 	BookingStatusID   int                 `json:"booking_status_id" db:"booking_status_id"`
 	BookingStatus     string              `json:"booking_status" db:"status"`
 	BookingDate       zero.Time           `json:"booking_date" db:"booking_date"`
