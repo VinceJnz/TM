@@ -11,7 +11,7 @@ require (
 	github.com/jinzhu/gorm v1.9.16
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/joho/godotenv v1.5.1
-	github.com/lib/pq v1.10.9
+	github.com/lib/pq v1.12.3
 	github.com/shopspring/decimal v1.4.0
 	github.com/stripe/stripe-go/v84 v84.1.0
 	golang.org/x/crypto v0.59.0
