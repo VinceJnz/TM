@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 RUN cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /tmp/client1-out/wasm_exec.js
 
 
-FROM tinygo/tinygo:0.40.0@sha256:920aea27ca83fe66e1173d9924b108651363f75a06b65c3b9428a62ed6f606e6 AS tinygo-builder
+FROM tinygo/tinygo:0.44.0@sha256:98126534a0653966913b803d26805ea79250a244217d921d74044cfedc1d24a2 AS tinygo-builder
 
 WORKDIR /app
 
