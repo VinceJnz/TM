@@ -2,7 +2,7 @@
 ARG CLIENT_IMAGE=client1-built
 ARG CLIENT_BUILDER=go-builder
 
-FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS go-builder
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-builder
 WORKDIR /app
 
 COPY client1/go.mod client1/go.sum ./
@@ -41,7 +41,7 @@ COPY --from=selected /tmp/client1-out/ /out/
 
 FROM ${CLIENT_IMAGE} AS client1-artifact
 
-FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS apibuilder
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS apibuilder
 WORKDIR /app
 COPY api-server/go.mod api-server/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
