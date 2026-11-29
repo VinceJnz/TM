@@ -212,6 +212,22 @@ See [runtime database permissions](docs/runtime-database-permissions.md),
 [payment operations](docs/payment-operations.md), [notifications](docs/booking-notifications.md)
 and [operational monitoring](docs/operations-monitoring.md).
 
+### Proposed shared Cost Groups and Fee Rates
+
+Use a shared Cost Group lookup and a typed Fee Rate table for trip fees, membership dues, and equipment hire. A Cost Group belongs to a fee type and identifies a rate schedule. Multiple trips, membership offerings, or hire items can share a group of the appropriate type. Enforce that type when assigning a group.
+
+Each fee rate belongs to a Cost Group and records its amount, currency, charging unit, and applicable pricing choices. Use enum values or foreign keys to lookup records for all choice fields. For inapplicable choices, store a defined `N/A` enum value or the ID of a reserved `N/A` lookup record. Keep those records protected and exclude them from unrelated selectors. The fee editor fills in `N/A` based on fee type, and PostgreSQL enforces which fields require `N/A` or an applicable choice. A fallback such as `Any season`, if introduced, has its own value and explicit matching priority.
+
+| Fee type | Example Cost Group | Member status | Age group | Season | Charging unit |
+|---|---|---|---|---|---|
+| Trip | Standard weekend | Member | Adult | Summer | Per participant |
+| Membership | Annual membership | N/A | Adult | N/A | Per term |
+| Equipment hire | Standard tent hire | Member | N/A | N/A | Per item per day |
+
+Enforce unique pricing combinations within a group. If rates have effective periods, prevent overlapping periods for the same combination. One Fees screen can manage the shared register and show the choices relevant to each type. Keep trip eligibility, membership renewal, and hire availability and billable duration in their respective workflows. Each workflow can produce a common charge line. Preserve the description, quantity, unit price, and currency on confirmed charges.
+
+The existing Trip Cost Groups and Trip Costs are the starting point for migration. Carry over group assignments and rates, then compare booking quotes before switching pricing reads and writes to the shared model. Preserve finalized financial records. This design is for future implementation.
+
 ## 4. Authentication and group-based permissions
 
 Active authentication methods are email OTP, bcrypt password verification followed

@@ -81,6 +81,8 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 
 ## PostgreSQL and financial integrity
 
+- For future membership dues, trip fees, and equipment hire pricing, follow the proposed [shared Cost Group and Fee Rate design](ARCHITECTURE.md#proposed-shared-cost-groups-and-fee-rates). Use typed enum or lookup choices with a stored N/A value for inapplicable fields. Enforce valid choices and unique rate combinations in PostgreSQL. Keep eligibility, renewal, hire duration, and availability rules in their respective workflows.
+- When adopting shared fee rates, carry over existing trip cost groups, assignments, and rates. Verify booking quote parity before switching over and preserve finalized financial history.
 - Use parameterized SQL. Allowlist any dynamic identifiers or sort expressions; never interpolate user input into SQL.
 - Prefer explicit selected columns over `SELECT *` in new queries. Add bounded pagination to potentially large collections when within scope.
 - Use transactions for logically indivisible changes, including payment/refund records and derived booking payment status. Check commit errors and roll back failed transactions.
