@@ -57,3 +57,19 @@ I think history needs to be kept for the following tables:
 
 It may be worth using history for all tables, for audit purposes.
 
+
+
+# Payment system
+
+The payment system needs a rethink.
+At the moment the booking is matched automatically based on the various attributes of the user. However this could be disconnected so that the person placing the booking would need to choose what product/varient to book.
+
+So could be products/services with variants.
+For example:
+* Booking a night at the Lodge is a product, and variants might include summer/winter, member/non-member, age group.
+* Hiring a tent is a product, and varients could be day rate, weekly rate, or tent size, member only.
+* Membership is a product with an ananual chage, and varients such as individual, couple, family, youth, life (For a life member there is no ongoing charge).
+
+Vouchers would be used for special cases.
+
+
