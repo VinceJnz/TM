@@ -671,7 +671,7 @@ Migration 0043 adds trips and attendance plus separate `bookingV2` and `bookingV
 
 Apply 0043 with the migration owner, grant the configured runtime role access, and verify that role with `tm-migrate -check-runtime` before replacing the API image. The migration has no declared compatibility floor. Coordinate the schema upgrade and API replacement. The release smoke uses synthetic trips and checks both navigation and confirmation.
 
-The first verification run passed the free-attendance, runtime-grant, fresh-install and legacy-questionnaire integration checks on disposable PostgreSQL 17. The client built with standard Go and TinyGo and passed the WASM package suite.
+Release verification passed on 1 December 2026 with standard Go and TinyGo builds, WASM tests, Linux API and PostgreSQL 17 tests, runtime grant checks, and Chromium against the packaged API. Chromium confirmed free-trip attendance through the new menu and exercised the current booking screens in the same session. The organiser API published a trip and returned its roster on the disposable stack.
 
 ### Remaining milestones
 
