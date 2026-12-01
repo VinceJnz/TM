@@ -16,11 +16,11 @@ func TestFreeTripAttendance(t *testing.T) {
 	if err := migrations.ApplyFresh(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	var schema, date string
+	var schema, date, endDate string
 	if err := db.Get(&schema, "SELECT current_schema()"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Get(&date, `SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+1)::text`); err != nil {
+	if err := db.QueryRow(`SELECT (today+1)::text,(today+3)::text FROM (SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date AS today) days`).Scan(&date, &endDate); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO st_users(id,name,username,email) VALUES
@@ -29,7 +29,7 @@ func TestFreeTripAttendance(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Store{DB: db, Schema: bookingschema.Name(schema)}
-	id, err := s.Create(ctx, "Day hike", date, "Bring suitable boots", 100)
+	id, err := s.Create(ctx, "Multi-day hike", date, endDate, "Bring suitable boots", 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestFreeTripAttendance(t *testing.T) {
 		t.Fatal(err)
 	}
 	trips, err := s.List(ctx, 101)
-	if err != nil || len(trips) != 1 || !trips[0].Joined || trips[0].Requirements != "Bring suitable boots" {
+	if err != nil || len(trips) != 1 || !trips[0].Joined || trips[0].Date != date || trips[0].EndDate != endDate || trips[0].Requirements != "Bring suitable boots" {
 		t.Fatalf("trips=%+v, error=%v", trips, err)
 	}
 	other, err := s.List(ctx, 102)

@@ -49,6 +49,7 @@ const cookie = sessionCookie(login);
 const newTrips = await request(`${prefix}/booking-v2/trips`, 'GET', undefined, cookie);
 assert.equal(newTrips.status, 200);
 assert.equal(JSON.parse(newTrips.body)[0]?.title, 'Synthetic free hike');
+assert(JSON.parse(newTrips.body)[0].end_date > JSON.parse(newTrips.body)[0].date, 'multi-day trip dates were not returned');
 assert.equal((await request(`${prefix}/booking-v2/organiser/1/roster`, 'GET', undefined, cookie)).status, 403);
 const bookings = await request(`${prefix}/bookings`, 'GET', undefined, cookie);
 assert.equal(bookings.status, 200);
@@ -549,6 +550,7 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   const newHike = await request(`${prefix}/booking-v2/organiser`, 'POST', {
     title: 'Organiser test hike',
     date: JSON.parse(newTrips.body)[0].date,
+    end_date: JSON.parse(newTrips.body)[0].end_date,
     requirements: 'Bring a rain jacket',
   }, adminCookie);
   assert.equal(newHike.status, 201, 'organiser could not publish a free hike');

@@ -184,4 +184,5 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - Keep both booking interfaces available during workstation testing. Retirement of the current workflows and schema consolidation require a separate owner request.
 - Keep test inventory distinct while both systems accept reservations. Use additive ordered migrations and verify fresh and existing installations.
 
-- Apply migration 0043 with the migration role and refresh the runtime grants before starting the candidate API. Verify free-trip creation, own attendance, and roster authorization with disposable PostgreSQL and the release smoke checks.
+- Apply the pending booking migrations with the migration role and refresh the runtime grants before starting the candidate API. Verify free-trip creation, own attendance, and roster authorization with disposable PostgreSQL and the release smoke checks.
+- In the parallel schema, use `at_` for application tables, `et_` for lookup tables, and `st_` for security tables. Follow existing workflows for ordinary behavior and carry forward the agreed requirements in the architecture guide.

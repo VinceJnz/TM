@@ -53,5 +53,5 @@ INSERT INTO st_user_group(user_id,group_id) VALUES(3,3);
 SELECT setval(pg_get_serial_sequence('st_users','id'),3,true);
 INSERT INTO st_token(user_id,name,host,token,token_valid,valid_from,valid_to)
 VALUES(3,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-admin-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes');
-INSERT INTO booking_v2.trips(title,trip_date,leader_id,requirements)
-VALUES('Synthetic free hike',(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+1,2,'Bring hiking boots');
+INSERT INTO booking_v2.at_trips(title,start_date,end_date,leader_id,requirements)
+VALUES('Synthetic free hike',(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+1,(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+2,2,'Bring hiking boots');

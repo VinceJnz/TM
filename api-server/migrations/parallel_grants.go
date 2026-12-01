@@ -12,8 +12,8 @@ import (
 func configureParallelBookingAccess(ctx context.Context, tx *sqlx.Tx, mainSchema, role string, grant bool) error {
 	schema := bookingschema.Name(mainSchema)
 	namespace, target := pq.QuoteIdentifier(schema), pq.QuoteIdentifier(role)
-	policy := map[string]string{"trips": "SELECT,INSERT", "attendance": "SELECT,INSERT,DELETE"}
-	tables := []string{"trips", "attendance"}
+	policy := map[string]string{"at_trips": "SELECT,INSERT", "at_trip_attendance": "SELECT,INSERT,DELETE"}
+	tables := []string{"at_trips", "at_trip_attendance"}
 	sequences := map[string]bool{}
 	if grant {
 		if _, err := tx.ExecContext(ctx, "REVOKE ALL ON SCHEMA "+namespace+" FROM "+target+"; GRANT USAGE ON SCHEMA "+namespace+" TO "+target); err != nil {

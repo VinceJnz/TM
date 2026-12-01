@@ -77,20 +77,25 @@ func (h Handler) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Title        string `json:"title"`
 		Date         string `json:"date"`
+		EndDate      string `json:"end_date"`
 		Requirements string `json:"requirements"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 24<<10))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&input)
 	input.Title = strings.TrimSpace(input.Title)
-	_, dateErr := time.Parse("2006-01-02", input.Date)
+	if input.EndDate == "" {
+		input.EndDate = input.Date
+	}
+	start, dateErr := time.Parse("2006-01-02", input.Date)
+	end, endErr := time.Parse("2006-01-02", input.EndDate)
 	if err != nil || decoder.Decode(new(any)) != io.EOF || len(input.Title) == 0 || len([]rune(input.Title)) > 200 ||
-		len([]rune(input.Requirements)) > 4000 || dateErr != nil || strings.HasPrefix(input.Date, "0000") ||
+		len([]rune(input.Requirements)) > 4000 || dateErr != nil || endErr != nil || end.Before(start) || strings.HasPrefix(input.Date, "0000") ||
 		strings.ContainsRune(input.Title, 0) || strings.ContainsRune(input.Requirements, 0) {
-		helpers.WriteError(w, 400, "invalid_trip", "Enter a title, trip date, and requirements within the form limits")
+		helpers.WriteError(w, 400, "invalid_trip", "Enter a title, valid trip dates, and requirements within the form limits")
 		return
 	}
-	id, err := h.store.Create(r.Context(), input.Title, input.Date, input.Requirements, session.UserID)
+	id, err := h.store.Create(r.Context(), input.Title, input.Date, input.EndDate, input.Requirements, session.UserID)
 	respond(w, 201, map[string]int{"id": id}, err)
 }
 

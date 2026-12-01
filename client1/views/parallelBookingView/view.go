@@ -16,6 +16,7 @@ type trip struct {
 	ID           int    `json:"id"`
 	Title        string `json:"title"`
 	Date         string `json:"date"`
+	EndDate      string `json:"end_date"`
 	Leader       string `json:"leader"`
 	Requirements string `json:"requirements"`
 	Joined       bool   `json:"joined"`
@@ -104,7 +105,11 @@ func (v *View) renderTrip(ctx context.Context, item trip) {
 	row := v.element(v.list, "article", "")
 	row.Set("className", "tm-booking-card")
 	v.element(row, "h3", item.Title)
-	v.element(row, "p", item.Date+" - Led by "+item.Leader)
+	dates := item.Date
+	if item.EndDate != "" && item.EndDate != item.Date {
+		dates += " to " + item.EndDate
+	}
+	v.element(row, "p", dates+" - Led by "+item.Leader)
 	if item.Requirements != "" {
 		requirement := v.element(row, "p", item.Requirements)
 		requirement.Get("style").Set("whiteSpace", "pre-wrap")
@@ -170,9 +175,12 @@ func (v *View) createForm(ctx context.Context) {
 	title := v.element(v.element(form, "label", "Trip title "), "input", "")
 	title.Set("required", true)
 	title.Set("maxLength", 200)
-	date := v.element(v.element(form, "label", "Trip date "), "input", "")
+	date := v.element(v.element(form, "label", "Start date "), "input", "")
 	date.Set("type", "date")
 	date.Set("required", true)
+	end := v.element(v.element(form, "label", "End date "), "input", "")
+	end.Set("type", "date")
+	end.Set("required", true)
 	requirements := v.element(v.element(form, "label", "Fitness and equipment requirements "), "textarea", "")
 	requirements.Set("maxLength", 4000)
 	submit := v.element(form, "button", "Publish free trip")
@@ -181,7 +189,7 @@ func (v *View) createForm(ctx context.Context) {
 	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
 		args[0].Call("preventDefault")
 		submit.Set("disabled", true)
-		data := map[string]string{"title": title.Get("value").String(), "date": date.Get("value").String(), "requirements": requirements.Get("value").String()}
+		data := map[string]string{"title": title.Get("value").String(), "date": date.Get("value").String(), "end_date": end.Get("value").String(), "requirements": requirements.Get("value").String()}
 		go func() {
 			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, "/booking-v2/organiser", nil, data)
 			if ctx.Err() != nil {

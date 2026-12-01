@@ -669,13 +669,22 @@ The replacement booking area lives alongside the current workflows until the own
 
 Migration 0043 adds trips and attendance plus separate `bookingV2` and `bookingV2Organiser` capabilities. The **Bookings (New)** menu lists free day trips and the member’s attendance. **Trips (New)** lets an organiser publish a trip as its leader, enter fitness and gear requirements, and load a roster. Own-scope roster access is restricted to the assigned leader. Each member can confirm their own attendance once or cancel it. This milestone supports self-booking and display of requirements. The current booking, pricing, and checkout paths remain available.
 
-Apply 0043 with the migration owner, grant the configured runtime role access, and verify that role with `tm-migrate -check-runtime` before replacing the API image. The migration has no declared compatibility floor. Coordinate the schema upgrade and API replacement. The release smoke uses synthetic trips and checks both navigation and confirmation.
+Apply the pending booking migrations with the migration owner, grant the configured runtime role access, and verify that role with `tm-migrate -check-runtime` before replacing the API image. These migrations have no declared compatibility floor. Coordinate the schema upgrade and API replacement. The release smoke uses synthetic trips and checks both navigation and confirmation.
 
 Release verification passed on 1 December 2026 with standard Go and TinyGo builds, WASM tests, Linux API and PostgreSQL 17 tests, runtime grant checks, and Chromium against the packaged API. Chromium confirmed free-trip attendance through the new menu and exercised the current booking screens in the same session. The organiser API published a trip and returned its roster on the disposable stack.
 
+Migration 0044 renames the parallel trip and attendance tables to `at_trips` and `at_trip_attendance`. It preserves existing IDs and attendance and backfills each day trip with equal start and end dates. Trip publication accepts a date range, and members see the range before confirming. Joining closes after the start date in New Zealand time. The PostgreSQL migration and attendance tests passed, including the backfill and date-order constraint. The standard Go WASM build passed.
+
+Use the current workflows as the functional baseline for member search, participant forms, roster visibility, access scopes, review, voucher redemption, and payment recovery. Carry forward these agreed differences:
+
+- Require a trip leader. Free attendance confirms without a payment. Show fitness and gear requirements before booking and allow an organiser to require participant acknowledgements.
+- A trip can set aside lodge capacity for individual guests to book by night. Equipment reservations belong to the hirer and can use the trip for context and suggested dates.
+- Customers choose product variants. The server checks eligibility, availability, and the effective price. Preserve finalized quote lines and use vouchers for discounts.
+- Keep the current and replacement interfaces available under separate capabilities until the owner requests the cutover.
+
 ### Remaining milestones
 
-- Extend trip attendance to date ranges, capacity, participant acknowledgements, and separate attendee and booker identities. Evaluate leader approval once the basic workflow is in use.
+- Extend trip attendance to capacity, participant acknowledgements, and separate attendee and booker identities. Evaluate leader approval once the basic workflow is in use.
 - Add individual lodge bed-night reservations from general capacity or a partial or whole-lodge trip allocation. Keep one source of availability per physical inventory pool.
 - Add equipment reservations for individual hirers. A trip link can provide context and dates.
 - Add explicit product variants, effective-dated prices, itemized quote snapshots, vouchers, checkout, payments and refunds. Validate eligibility in the relevant workflow and preserve immutable quote lines. Keep the new financial records and reconciliation separate during parallel operation.
