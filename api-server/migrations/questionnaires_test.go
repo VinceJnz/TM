@@ -43,7 +43,7 @@ func TestQuestionnaireLibraryPreservesLegacyAnswers(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"0041_retire_group_bookings.sql", Latest} {
+	for _, name := range []string{"0041_retire_group_bookings.sql", "0042_questionnaire_library.sql"} {
 		data, err := files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

@@ -15,6 +15,10 @@ func SupportsScope(resource, method, scope string) bool {
 		switch resource {
 		case "bookings", "mybookings", "bookingpeople", "myprofile":
 			return method == "GET" || method == "POST" || method == "PUT" || method == "DELETE"
+		case "bookingv2":
+			return method == "GET" || method == "POST" || method == "DELETE"
+		case "bookingv2organiser":
+			return method == "GET"
 		case "auth":
 			return method == "GET"
 		case "trips":

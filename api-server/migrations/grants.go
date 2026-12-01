@@ -112,6 +112,9 @@ func GrantRuntimeAccess(ctx context.Context, db *sqlx.DB, role string) error {
 	if err = verifyRuntimePrivileges(ctx, tx, role, tables, expectedSequences); err != nil {
 		return err
 	}
+	if err = configureParallelBookingAccess(ctx, tx, schema, role, true); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

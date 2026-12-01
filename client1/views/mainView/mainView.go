@@ -16,6 +16,7 @@ import (
 	"client1/v2/views/gmailCertView"
 	"client1/v2/views/myBookingsView"
 	"client1/v2/views/myProfileView"
+	"client1/v2/views/parallelBookingView"
 	"client1/v2/views/paymentsView"
 	"client1/v2/views/questionnaireView"
 	"client1/v2/views/refundsView"
@@ -99,6 +100,7 @@ type menuItemSpec struct {
 func (v *View) buildRootMenuItems() []menuItemSpec {
 	return []menuItemSpec{
 		{title: "My Bookings", apiURL: myBookingsView.ApiURL, element: myBookingsView.New(v.document, v.events, v.appCore)},
+		{title: "Bookings (New)", apiURL: parallelBookingView.MemberResource, element: parallelBookingView.New(v.document, v.appCore, false)},
 		{title: "My Profile", apiURL: myProfileView.ApiURL, element: myProfileView.New(v.document, v.events, v.appCore)},
 		{title: "Trip List", apiURL: tripParticipantStatusReport.ApiURL, element: tripParticipantStatusReport.New(v.document, v.events, v.appCore)},
 	}
@@ -110,6 +112,7 @@ func (v *View) buildAdminMenuItems() []menuItemSpec {
 		{title: "Payments", apiURL: paymentsView.ApiURL, element: paymentsView.New(v.document, v.events, v.appCore)},
 		{title: "Questionnaires", apiURL: questionnaireView.ApiURL, element: questionnaireView.New(v.document, v.appCore)},
 		{title: "Refunds", apiURL: refundsView.ApiURL, element: refundsView.New(v.document, v.events, v.appCore)},
+		{title: "Trips (New)", apiURL: parallelBookingView.OrganiserResource, element: parallelBookingView.New(v.document, v.appCore, true)},
 		{title: "Trips", apiURL: tripView.ApiURL, element: tripView.New(v.document, v.events, v.appCore)},
 		{title: "User", apiURL: userView.ApiURL, element: userView.New(v.document, v.events, v.appCore)},
 	}

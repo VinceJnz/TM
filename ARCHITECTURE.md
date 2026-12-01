@@ -214,6 +214,8 @@ and [operational monitoring](docs/operations-monitoring.md).
 
 ### Proposed shared Cost Groups and Fee Rates
 
+The [parallel booking system](#11-parallel-booking-system) uses explicit product variants as its pricing direction. The Cost Group design below records the earlier proposal and existing rate data that can seed the new catalogue.
+
 Use a shared Cost Group lookup and a typed Fee Rate table for trip fees, membership dues, and equipment hire. A Cost Group belongs to a fee type and identifies a rate schedule. Multiple trips, membership offerings, or hire items can share a group of the appropriate type. Enforce that type when assigning a group.
 
 Each fee rate belongs to a Cost Group and records its amount, currency, charging unit, and applicable pricing choices. Use enum values or foreign keys to lookup records for all choice fields. For inapplicable choices, store a defined `N/A` enum value or the ID of a reserved `N/A` lookup record. Keep those records protected and exclude them from unrelated selectors. The fee editor fills in `N/A` based on fee type, and PostgreSQL enforces which fields require `N/A` or an applicable choice. A fallback such as `Any season`, if introduced, has its own value and explicit matching priority.
@@ -658,3 +660,24 @@ before rollback; do not restore old financial data to simplify an application ro
    limitations with the implementation. Keep secrets and real user data out of examples.
 6. For future architecture reviews, distinguish completed fixes from new findings,
    residual compatibility code and external operational acceptance work.
+
+## 11. Parallel booking system
+
+The replacement booking area lives alongside the current workflows until the owner requests retirement. It shares accounts, sessions, and grant infrastructure. The new store uses schema-qualified SQL in `booking_v2` for the default `public` installation. Installations with separate application schemas use a deterministic companion namespace for each application schema.
+
+### First milestone
+
+Migration 0043 adds trips and attendance plus separate `bookingV2` and `bookingV2Organiser` capabilities. The **Bookings (New)** menu lists free day trips and the member’s attendance. **Trips (New)** lets an organiser publish a trip as its leader, enter fitness and gear requirements, and load a roster. Own-scope roster access is restricted to the assigned leader. Each member can confirm their own attendance once or cancel it. This milestone supports self-booking and display of requirements. The current booking, pricing, and checkout paths remain available.
+
+Apply 0043 with the migration owner, grant the configured runtime role access, and verify that role with `tm-migrate -check-runtime` before replacing the API image. The migration has no declared compatibility floor. Coordinate the schema upgrade and API replacement. The release smoke uses synthetic trips and checks both navigation and confirmation.
+
+The first verification run passed the free-attendance, runtime-grant, fresh-install and legacy-questionnaire integration checks on disposable PostgreSQL 17. The client built with standard Go and TinyGo and passed the WASM package suite.
+
+### Remaining milestones
+
+- Extend trip attendance to date ranges, capacity, participant acknowledgements, and separate attendee and booker identities. Evaluate leader approval once the basic workflow is in use.
+- Add individual lodge bed-night reservations from general capacity or a partial or whole-lodge trip allocation. Keep one source of availability per physical inventory pool.
+- Add equipment reservations for individual hirers. A trip link can provide context and dates.
+- Add explicit product variants, effective-dated prices, itemized quote snapshots, vouchers, checkout, payments and refunds. Validate eligibility in the relevant workflow and preserve immutable quote lines. Keep the new financial records and reconciliation separate during parallel operation.
+- Use the catalogue and payment machinery for membership purchase and annual renewal. Life membership has no recurring charge.
+- Keep both interfaces available for workstation comparison. Retire current flows and consolidate schemas only after the owner requests replacement.

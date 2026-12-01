@@ -1,0 +1,70 @@
+package parallelbooking
+
+import (
+	"api-server/v2/internal/bookingschema"
+	"api-server/v2/internal/testdb"
+	"api-server/v2/migrations"
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+)
+
+func TestFreeTripAttendance(t *testing.T) {
+	db := testdb.Open(t, "")
+	ctx := context.Background()
+	if err := migrations.ApplyFresh(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var schema, date string
+	if err := db.Get(&schema, "SELECT current_schema()"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Get(&date, `SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+1)::text`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO st_users(id,name,username,email) VALUES
+ (100,'Guide','guide','guide@example.test'),(101,'Hiker','hiker','hiker@example.test'),
+ (102,'Other member','other','other@example.test')`); err != nil {
+		t.Fatal(err)
+	}
+	s := Store{DB: db, Schema: bookingschema.Name(schema)}
+	id, err := s.Create(ctx, "Day hike", date, "Bring suitable boots", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := s.Join(ctx, id, 101); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Cancel(ctx, id, 102); err != nil {
+		t.Fatal(err)
+	}
+	trips, err := s.List(ctx, 101)
+	if err != nil || len(trips) != 1 || !trips[0].Joined || trips[0].Requirements != "Bring suitable boots" {
+		t.Fatalf("trips=%+v, error=%v", trips, err)
+	}
+	other, err := s.List(ctx, 102)
+	if err != nil || len(other) != 1 || other[0].Joined {
+		t.Fatalf("other trips=%+v, error=%v", other, err)
+	}
+	if _, err := s.Roster(ctx, id, 102, false); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("unassigned leader roster error=%v", err)
+	}
+	names, err := s.Roster(ctx, id, 100, false)
+	if err != nil || len(names) != 1 || names[0] != "Hiker" {
+		t.Fatalf("roster=%v, error=%v", names, err)
+	}
+	if err := s.Cancel(ctx, id, 101); err != nil {
+		t.Fatal(err)
+	}
+	names, err = s.Roster(ctx, id, 100, false)
+	if err != nil || len(names) != 0 {
+		t.Fatalf("roster after cancellation=%v, error=%v", names, err)
+	}
+	var legacy int
+	if err := db.Get(&legacy, "SELECT count(*) FROM at_bookings"); err != nil || legacy != 0 {
+		t.Fatalf("legacy bookings=%d, error=%v", legacy, err)
+	}
+}

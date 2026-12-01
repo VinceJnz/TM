@@ -2,6 +2,7 @@
 package testdb
 
 import (
+	"api-server/v2/internal/bookingschema"
 	"crypto/rand"
 	"encoding/hex"
 	"net/url"
@@ -32,7 +33,7 @@ func Open(t *testing.T, schemaSQL string) *sqlx.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := admin.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
+		if _, err := admin.Exec("DROP SCHEMA IF EXISTS " + bookingschema.Name(schema) + ", " + schema + " CASCADE"); err != nil {
 			t.Error(err)
 		}
 		admin.Close()

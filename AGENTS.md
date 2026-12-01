@@ -177,3 +177,11 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 
 - For Docker changes, validate affected targets and artifact wiring. For schema changes, verify migration application and relevant queries against a disposable PostgreSQL instance.
 - Report what changed, which checks actually ran, their results, and any checks blocked by the environment. Do not describe unrun tests or inferred runtime behavior as verified.
+
+## Parallel booking replacement
+
+- Develop the new workflows in the `booking_v2` PostgreSQL schema, with dedicated routes, browser views, and capability resources. Share identity, authorization, and applicable reference data through explicit dependencies.
+- Keep both booking interfaces available during workstation testing. Retirement of the current workflows and schema consolidation require a separate owner request.
+- Keep test inventory distinct while both systems accept reservations. Use additive ordered migrations and verify fresh and existing installations.
+
+- Apply migration 0043 with the migration role and refresh the runtime grants before starting the candidate API. Verify free-trip creation, own attendance, and roster authorization with disposable PostgreSQL and the release smoke checks.

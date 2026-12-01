@@ -17,6 +17,7 @@ import (
 	"api-server/v2/localHandlers/handlerMyProfile"
 	"api-server/v2/localHandlers/handlerOAuth"
 	"api-server/v2/localHandlers/handlerOperations"
+	"api-server/v2/localHandlers/handlerParallelBooking"
 	"api-server/v2/localHandlers/handlerPaymentRefunds"
 	"api-server/v2/localHandlers/handlerResource"
 	"api-server/v2/localHandlers/handlerSeasons"
@@ -78,7 +79,11 @@ func run() error {
 	if err := app.Run(ctx); err != nil {
 		return err
 	}
-	r := buildRouter(app)
+	var schema string
+	if err := app.Db.GetContext(ctx, &schema, "SELECT current_schema()"); err != nil {
+		return err
+	}
+	r := buildRouterForSchema(app, schema)
 	// Define CORS options
 	allowedOrigins := parseOrigins(app.Settings.CoreOrigins)
 	log.Printf("%sCORS allowed origins: %v", debugTag, allowedOrigins)
@@ -101,7 +106,8 @@ func run() error {
 	servers := httpserver.New(loggedHandler, ":"+app.Settings.PortHttp, ":"+app.Settings.PortHttps, origin)
 	return servers.Serve(ctx, app.Settings.ServerCert, app.Settings.ServerKey)
 }
-func buildRouter(app *appCore.Config) *mux.Router {
+func buildRouter(app *appCore.Config) *mux.Router { return buildRouterForSchema(app, "public") }
+func buildRouterForSchema(app *appCore.Config, schema string) *mux.Router {
 	r := mux.NewRouter()
 	r.Use(helpers.RequestTrace, helpers.RequestDeadline(30*time.Second))
 	r.HandleFunc("/livez", app.Liveness).Methods("GET")
@@ -147,6 +153,7 @@ func buildRouter(app *appCore.Config) *mux.Router {
 	oauth.RegisterRoutesProtected(protected, "/auth/oauth") // Protected OAuth handlers
 
 	// Add route groups (protected - user and above)
+	handlerParallelBooking.Register(app, protected, schema)
 	handlerMyBookings.New(app).RegisterRoutes(protected, "/myBookings")       // MyBookings routes
 	handlerMyProfile.New(app).RegisterRoutes(protected, "/myProfile")         // MyProfile routes
 	handlerBooking.New(app).RegisterRoutes(protected, "/bookings", "/trips")  // Booking routes

@@ -46,6 +46,10 @@ function sessionCookie(response) {
   return issued.split(';')[0];
 }
 const cookie = sessionCookie(login);
+const newTrips = await request(`${prefix}/booking-v2/trips`, 'GET', undefined, cookie);
+assert.equal(newTrips.status, 200);
+assert.equal(JSON.parse(newTrips.body)[0]?.title, 'Synthetic free hike');
+assert.equal((await request(`${prefix}/booking-v2/organiser/1/roster`, 'GET', undefined, cookie)).status, 403);
 const bookings = await request(`${prefix}/bookings`, 'GET', undefined, cookie);
 assert.equal(bookings.status, 200);
 assert.equal(JSON.parse(bookings.body).length, 100, 'collection was not bounded');
@@ -147,6 +151,11 @@ try {
   if(!rendered){const diagnostic=await send('Runtime.evaluate',{expression:"JSON.stringify({text:document.body.textContent.slice(0,1400),user:document.querySelector('#userDisplay')?.textContent,base:window.TM_CONFIG?.apiBase})",returnByValue:true});assert.fail('WASM did not render the authenticated UI: '+diagnostic.result?.value+' exceptions='+exceptions.join(' | ')+' console='+browserConsole.slice(-12).join(' | '));}
   await waitUI("document.querySelector('#statusOutput') === null && document.querySelector('#statusAnnouncer[role=status][aria-atomic=true]')?.getClientRects().length === 1",'messages box remains or the status live region is unavailable');
   await waitUI("Array.from(document.querySelectorAll('#sideMenu a')).some(a=>a.textContent==='Trip List'&&getComputedStyle(a).display!=='none')",'standard member Trip List menu item is hidden');
+  await waitUI("Array.from(document.querySelectorAll('#sideMenu a')).some(a=>a.textContent==='Bookings (New)'&&getComputedStyle(a).display!=='none')",'new booking menu is hidden');
+  await send('Runtime.evaluate',{expression:"location.hash='/bookingv2'"});
+  await waitUI("Array.from(document.querySelectorAll('article')).some(row=>row.getClientRects().length&&row.textContent.includes('Synthetic free hike')&&row.textContent.includes('Bring hiking boots'))",'free hike requirements did not render');
+  await send('Runtime.evaluate',{expression:"Array.from(document.querySelectorAll('article button')).find(button=>button.getClientRects().length&&button.textContent==='Confirm booking').click()"});
+  await waitUI("Array.from(document.querySelectorAll('article button')).some(button=>button.getClientRects().length&&button.textContent==='Cancel booking')",'free hike booking did not confirm');
   const menuClose=await send('Runtime.evaluate',{expression:"document.querySelector('#menuIcon').click();const close=document.querySelector('#sideMenuClose');const valid=close?.textContent===String.fromCharCode(0x00d7)&&close.getAttribute('aria-label')==='Close menu'&&document.querySelector('#sideMenu').style.width==='250px';const route=location.hash;close.click();valid&&document.querySelector('#sideMenu').style.width==='0px'&&location.hash===route",returnByValue:true});
   assert.equal(menuClose.result?.value,true,'side menu close symbol or action is incorrect');
   const safeUserText=await send('Runtime.evaluate',{expression:"window.__tmXss!==true && !document.querySelector('#userDisplay img') && document.querySelector('#userDisplay').textContent.includes('<img')",returnByValue:true});
@@ -534,6 +543,15 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   const adminLogin=await request(`${prefix}/auth/verify-otp`,'POST',{token:'synthetic-admin-otp'});
   assert.equal(adminLogin.status,200);
   const adminCookie=sessionCookie(adminLogin);
+  const hikeRoster = await request(`${prefix}/booking-v2/organiser/1/roster`, 'GET', undefined, adminCookie);
+  assert.equal(hikeRoster.status, 200);
+  assert.equal(JSON.parse(hikeRoster.body).length, 1, 'free hike attendance was not recorded');
+  const newHike = await request(`${prefix}/booking-v2/organiser`, 'POST', {
+    title: 'Organiser test hike',
+    date: JSON.parse(newTrips.body)[0].date,
+    requirements: 'Bring a rain jacket',
+  }, adminCookie);
+  assert.equal(newHike.status, 201, 'organiser could not publish a free hike');
   const groupsPath = `${prefix}/securityGroup`;
   const createdGroup = await request(groupsPath, 'POST', {name: 'Smoke concurrency group'}, adminCookie);
   assert.equal(createdGroup.status, 201, 'security group creation failed');
