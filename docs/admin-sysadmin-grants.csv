@@ -6,6 +6,9 @@ Admin,bookingV2Inventory,get,any
 Admin,bookingV2Inventory,post,any
 Admin,bookingV2Organiser,get,any
 Admin,bookingV2Organiser,post,any
+Admin,bookingV2Reservations,delete,own
+Admin,bookingV2Reservations,get,own
+Admin,bookingV2Reservations,post,own
 Admin,bookingVouchers,delete,any
 Admin,bookingVouchers,get,any
 Admin,bookingVouchers,post,any
@@ -35,6 +38,12 @@ SysAdmin,bookingV2Inventory,get,any
 Admin,bookingV2Inventory,post,any
 Admin,bookingV2Organiser,get,any
 SysAdmin,bookingV2Organiser,post,any
+SysAdmin,bookingV2Reservations,delete,own
+SysAdmin,bookingV2Reservations,get,own
+SysAdmin,bookingV2Reservations,post,own
+Admin,bookingV2Reservations,delete,own
+Admin,bookingV2Reservations,get,own
+Admin,bookingV2Reservations,post,own
 SysAdmin,auth,delete,any
 SysAdmin,auth,get,any
 SysAdmin,auth,none,any

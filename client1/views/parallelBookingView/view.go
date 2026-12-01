@@ -31,6 +31,7 @@ type View struct {
 	app                     *appCore.AppCore
 	organiser               bool
 	inventory               bool
+	reservations            bool
 	cancel                  context.CancelFunc
 }
 
@@ -72,6 +73,10 @@ func (v *View) FetchItems() {
 	v.cancel = cancel
 	v.status = v.element(v.root, "p", "Loading trips...")
 	v.status.Call("setAttribute", "role", "status")
+	if v.reservations {
+		v.reservationsPage(ctx)
+		return
+	}
 	if v.inventory {
 		v.inventoryPage(ctx)
 		return
@@ -150,6 +155,12 @@ func (v *View) renderTrip(ctx context.Context, item trip) {
 			}()
 		})
 		return
+	}
+	if item.Attending && v.reservationAccess(http.MethodGet) {
+		v.button(row, "Hire equipment for this trip", func(_ js.Value) {
+			v.appReservationTrip(item)
+			js.Global().Get("location").Set("hash", "/bookingv2reservations")
+		})
 	}
 	if item.Attending && !item.Joined {
 		v.element(row, "p", "Your place was booked by another member.")

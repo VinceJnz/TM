@@ -57,6 +57,7 @@ func (v *View) loadInventory(ctx context.Context) {
 				unit = " beds"
 			}
 			row := v.element(v.list, "li", item.Name+" - "+strconv.Itoa(item.Units)+unit)
+			v.variantDisclosure(ctx, row, item)
 			if item.Kind == "lodge" {
 				v.allocationDisclosure(ctx, row, item)
 			}
@@ -108,11 +109,13 @@ func (v *View) inventoryForm(ctx context.Context) {
 }
 
 type allocation struct {
-	Trip      int    `json:"trip_id"`
-	TripTitle string `json:"trip_title,omitempty"`
-	Arrival   string `json:"arrival"`
-	Departure string `json:"departure"`
-	Beds      int    `json:"beds"`
+	ID          int    `json:"id,omitempty"`
+	InventoryID int    `json:"inventory_id,omitempty"`
+	Trip        int    `json:"trip_id"`
+	TripTitle   string `json:"trip_title,omitempty"`
+	Arrival     string `json:"arrival"`
+	Departure   string `json:"departure"`
+	Beds        int    `json:"beds"`
 }
 
 func (v *View) allocationDisclosure(ctx context.Context, row js.Value, item inventory) {

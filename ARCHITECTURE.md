@@ -686,11 +686,15 @@ Migration 0045 records the booking owner on each attendance row and backfills ex
 
 Migration 0046 adds a dedicated inventory capability and catalogue for lodge beds and hire stock. Organisers with inventory administration access can set aside part or all of a lodge for a trip. Each allocation is bounded by the trip dates and all competing allocations are checked against stock on each night before commit.
 
+Migration 0047 adds named lodge and equipment variants and an append-only schedule of prices in NZ cents. The inventory administrator can publish a night rate for lodge stock or a day or week rate for equipment, with an optional members-only restriction.
+
+Migration 0048 adds member-owned lodge and equipment reservations. A member explicitly selects the variant and dates, then reviews a 30-minute quote that stores each charging unit and its rate. Independent hires belong to the hirer. Lodge reservations use general stock or draw from an allocation for a trip the guest is attending. Confirmation rechecks stock against both allocations and confirmed reservations. Only an explicitly zero-priced quote can be confirmed through the free path.
+
 ### Remaining milestones
 
 - Add optional leader approval for trips that require individual assessment.
-- Add individual lodge bed-night reservations from general capacity or an existing trip allocation. Add allocation release and amendments. Keep one source of availability per physical inventory pool.
-- Add equipment reservations for individual hirers. A trip link can provide context and dates.
-- Add explicit product variants, effective-dated prices, itemized quote snapshots, vouchers, checkout, payments and refunds. Validate eligibility in the relevant workflow and preserve immutable quote lines. Keep the new financial records and reconciliation separate during parallel operation.
+- Add allocation release and amendments while preserving existing lodge reservations. Keep one source of availability per physical inventory pool.
+- Link equipment reservations to the trip UI for context and date suggestions.
+- Add season and age-band eligibility where relevant, plus vouchers, paid checkout, payments, and refunds. Keep the new financial records and reconciliation separate during parallel operation.
 - Use the catalogue and payment machinery for membership purchase and annual renewal. Life membership has no recurring charge.
 - Keep both interfaces available for workstation comparison. Retire current flows and consolidate schemas only after the owner requests replacement.

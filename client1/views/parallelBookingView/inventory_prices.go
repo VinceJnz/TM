@@ -1,0 +1,171 @@
+package parallelBookingView
+
+import (
+	"client1/v2/app/domEvents"
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"syscall/js"
+)
+
+type inventoryVariant struct {
+	ID           int    `json:"id,omitempty"`
+	Name         string `json:"name"`
+	ChargingUnit string `json:"charging_unit"`
+	MemberOnly   bool   `json:"member_only"`
+}
+
+type inventoryPrice struct {
+	EffectiveOn string `json:"effective_on"`
+	AmountMinor int64  `json:"amount_minor"`
+}
+
+func (v *View) inventoryDisclosure(parent js.Value, title string, load func(js.Value)) {
+	details := v.element(parent, "details", "")
+	v.element(details, "summary", title)
+	panel := v.element(details, "div", "")
+	loaded := false
+	domEvents.Listen(details, "toggle", func(_ js.Value, _ []js.Value) any {
+		if details.Get("open").Bool() && !loaded {
+			loaded = true
+			load(panel)
+		}
+		return nil
+	})
+}
+
+func (v *View) variantDisclosure(ctx context.Context, row js.Value, item inventory) {
+	endpoint := inventoryPath + "/" + strconv.Itoa(item.ID) + "/variants"
+	v.inventoryDisclosure(row, "Product variants", func(panel js.Value) {
+		var reload func()
+		reload = func() {
+			panel.Set("textContent", "Loading variants...")
+			go func() {
+				var variants []inventoryVariant
+				err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, endpoint, &variants, nil)
+				if ctx.Err() != nil || !panel.Get("isConnected").Bool() {
+					return
+				}
+				panel.Set("textContent", "")
+				if err != nil {
+					v.button(panel, "Retry variants", func(_ js.Value) { reload() })
+					return
+				}
+				for _, variant := range variants {
+					line := v.element(panel, "div", variant.Name+" - per "+variant.ChargingUnit)
+					if variant.MemberOnly {
+						v.element(line, "span", " (members only)")
+					}
+					v.priceDisclosure(ctx, line, endpoint+"/"+strconv.Itoa(variant.ID)+"/prices")
+				}
+				if len(variants) == 0 {
+					v.element(panel, "p", "No variants registered.")
+				}
+				if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
+					v.variantForm(ctx, panel, item.Kind, endpoint, reload)
+				}
+			}()
+		}
+		reload()
+	})
+}
+
+func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint string, reload func()) {
+	form := v.element(parent, "form", "")
+	name := v.element(v.element(form, "label", "Variant name "), "input", "")
+	name.Set("required", true)
+	name.Set("maxLength", 200)
+	unit := v.element(v.element(form, "label", "Charging unit "), "select", "")
+	units := []string{"night"}
+	if kind == "equipment" {
+		units = []string{"day", "week"}
+	}
+	for _, value := range units {
+		v.element(unit, "option", value).Set("value", value)
+	}
+	memberOnly := v.element(v.element(form, "label", "Members only "), "input", "")
+	memberOnly.Set("type", "checkbox")
+	v.inventorySubmit(ctx, form, "Register variant", endpoint, func() any {
+		return inventoryVariant{Name: name.Get("value").String(), ChargingUnit: unit.Get("value").String(), MemberOnly: memberOnly.Get("checked").Bool()}
+	}, reload)
+}
+
+func (v *View) priceDisclosure(ctx context.Context, row js.Value, endpoint string) {
+	v.inventoryDisclosure(row, "Prices", func(panel js.Value) {
+		var reload func()
+		reload = func() {
+			panel.Set("textContent", "Loading prices...")
+			go func() {
+				var prices []inventoryPrice
+				err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, endpoint, &prices, nil)
+				if ctx.Err() != nil || !panel.Get("isConnected").Bool() {
+					return
+				}
+				panel.Set("textContent", "")
+				if err != nil {
+					v.button(panel, "Retry prices", func(_ js.Value) { reload() })
+					return
+				}
+				for _, price := range prices {
+					v.element(panel, "p", fmt.Sprintf("%s - NZ$%d.%02d", price.EffectiveOn, price.AmountMinor/100, price.AmountMinor%100))
+				}
+				if len(prices) == 0 {
+					v.element(panel, "p", "No price published.")
+				}
+				if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
+					v.priceForm(ctx, panel, endpoint, reload)
+				}
+			}()
+		}
+		reload()
+	})
+}
+
+func (v *View) priceForm(ctx context.Context, parent js.Value, endpoint string, reload func()) {
+	form := v.element(parent, "form", "")
+	effective := v.element(v.element(form, "label", "Effective from "), "input", "")
+	effective.Set("type", "date")
+	effective.Set("required", true)
+	amount := v.element(v.element(form, "label", "Price (NZ cents) "), "input", "")
+	amount.Set("type", "number")
+	amount.Set("min", 0)
+	amount.Set("max", 10000000)
+	amount.Set("required", true)
+	v.inventorySubmit(ctx, form, "Publish price", endpoint, func() any {
+		minor, err := strconv.ParseInt(amount.Get("value").String(), 10, 64)
+		if err != nil {
+			return nil
+		}
+		return inventoryPrice{EffectiveOn: effective.Get("value").String(), AmountMinor: minor}
+	}, reload)
+}
+
+func (v *View) inventorySubmit(ctx context.Context, form js.Value, label, endpoint string, payload func() any, reload func()) {
+	submit := v.element(form, "button", label)
+	submit.Set("type", "submit")
+	status := v.element(form, "p", "")
+	status.Call("setAttribute", "role", "status")
+	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
+		args[0].Call("preventDefault")
+		data := payload()
+		if data == nil {
+			status.Set("textContent", "Check the values you entered.")
+			return nil
+		}
+		submit.Set("disabled", true)
+		go func() {
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, endpoint, nil, data)
+			if ctx.Err() != nil || !form.Get("isConnected").Bool() {
+				return
+			}
+			submit.Set("disabled", false)
+			if err != nil {
+				status.Set("textContent", "Could not save. Check the values and try again.")
+				return
+			}
+			reload()
+		}()
+		return nil
+	})
+}

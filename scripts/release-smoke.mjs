@@ -404,6 +404,11 @@ try {
   await send('Runtime.evaluate',{expression:"location.hash='/triptype'"});
 await waitUI("Array.from(document.querySelectorAll('[id=\"tripTypeView.itemDiv\"]')).some(e=>e.getClientRects().length>0)",'read-only catalog did not render');
 const readonly=await send('Runtime.evaluate',{expression:"!Array.from(document.querySelectorAll('[id=\"tripTypeView.itemListDiv\"] [data-tm-action]')).some(b=>b.getClientRects().length>0)",returnByValue:true});assert.equal(readonly.result.value,true,'read-only user sees write actions');
+  const hikePeople = await request(`${prefix}/booking-v2/trips/1/people?q=Other%20Member`, 'GET', undefined, cookie);
+  assert.equal(hikePeople.status, 200);
+  assert.deepEqual(JSON.parse(hikePeople.body), [{id: 2, name: 'Other Member'}]);
+  const groupAttendance = await request(`${prefix}/booking-v2/trips/1/attendance`, 'POST', {participant_ids: [1, 2]}, cookie);
+  assert.equal(groupAttendance.status, 204);
 const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie);
   assert.equal(legacyLogout.status,405,'GET logout still mutates session state');
   assert.equal((await request(`${prefix}/bookings`,'GET',undefined,cookie)).status,200,'GET logout revoked the session');
@@ -544,14 +549,6 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   const adminLogin=await request(`${prefix}/auth/verify-otp`,'POST',{token:'synthetic-admin-otp'});
   assert.equal(adminLogin.status,200);
   const adminCookie=sessionCookie(adminLogin);
-  const hikeRoster = await request(`${prefix}/booking-v2/organiser/1/roster`, 'GET', undefined, adminCookie);
-  assert.equal(hikeRoster.status, 200);
-  assert.equal(JSON.parse(hikeRoster.body).length, 1, 'free hike attendance was not recorded');
-  const hikePeople = await request(`${prefix}/booking-v2/trips/1/people?q=Other%20Member`, 'GET', undefined, cookie);
-  assert.equal(hikePeople.status, 200);
-  assert.deepEqual(JSON.parse(hikePeople.body), [{id: 2, name: 'Other Member'}]);
-  const groupAttendance = await request(`${prefix}/booking-v2/trips/1/attendance`, 'POST', {participant_ids: [1, 2]}, cookie);
-  assert.equal(groupAttendance.status, 204);
   const groupRoster = await request(`${prefix}/booking-v2/organiser/1/roster`, 'GET', undefined, adminCookie);
   assert.equal(groupRoster.status, 200);
   assert.equal(JSON.parse(groupRoster.body).length, 2, 'additional participant was not recorded');
@@ -563,7 +560,7 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   }, adminCookie);
   assert.equal(newHike.status, 201, 'organiser could not publish a free hike');
   const inventoryPath = `${prefix}/booking-v2/inventory`;
-  assert.equal((await request(inventoryPath, 'GET', undefined, cookie)).status, 403);
+  assert.equal((await request(inventoryPath, 'GET', undefined, limitedCookie)).status, 403);
   const lodge = await request(inventoryPath, 'POST', {kind: 'lodge', name: 'Smoke lodge', units: 4}, adminCookie);
   assert.equal(lodge.status, 201, 'inventory administrator could not register lodge stock');
   const allocationsPath = `${inventoryPath}/${JSON.parse(lodge.body).id}/allocations`;

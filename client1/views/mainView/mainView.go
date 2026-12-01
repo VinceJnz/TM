@@ -100,6 +100,7 @@ type menuItemSpec struct {
 func (v *View) buildRootMenuItems() []menuItemSpec {
 	return []menuItemSpec{
 		{title: "My Bookings", apiURL: myBookingsView.ApiURL, element: myBookingsView.New(v.document, v.events, v.appCore)},
+		{title: "Lodge and Equipment (New)", apiURL: parallelBookingView.ReservationResource, element: parallelBookingView.NewReservations(v.document, v.appCore)},
 		{title: "Bookings (New)", apiURL: parallelBookingView.MemberResource, element: parallelBookingView.New(v.document, v.appCore, false)},
 		{title: "My Profile", apiURL: myProfileView.ApiURL, element: myProfileView.New(v.document, v.events, v.appCore)},
 		{title: "Trip List", apiURL: tripParticipantStatusReport.ApiURL, element: tripParticipantStatusReport.New(v.document, v.events, v.appCore)},
