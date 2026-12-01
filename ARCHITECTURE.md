@@ -700,11 +700,14 @@ Migration 0053 lets the inventory administrator release unused beds from an allo
 
 The focused PostgreSQL suite verified quote ownership, stock holds and release, signed payment replay and amount checks, voucher use limits, partial and full refund accounting, and seasonal eligibility. The signed payment test uses synthetic evidence. The workstation has Stripe test mode enabled and currently needs a webhook signing secret for automatic local delivery.
 
+Migration 0054 publishes individual, couple, family, youth, and life membership plans. Annual plans cover one year and can be renewed from the previous end date. A life plan has no end date or automatic renewal. Member orders share the payment and voucher machinery while storing coverage separately from lodge and hire stock. Confirmed coverage permits members-only inventory variants without changing the legacy membership status.
+
+Migration 0055 adds explicit trip-entry variants. A trip can keep direct free confirmation or require an entry variant. A quote covers the selected participants at the chosen per-person rate. Checkout holds capacity, and only confirmed places are shown on the roster. Verified expiry or a full refund releases the held places.
+
 ### Remaining milestones
 
 - Add optional leader approval for trips that require individual assessment.
 - Keep one source of availability per physical inventory pool when retiring the current booking system.
 
 - Add operator review of payment exceptions. Verify the new checkout against Stripe test mode before workstation acceptance.
-- Use the catalogue and payment machinery for membership purchase and annual renewal. Life membership has no recurring charge.
 - Keep both interfaces available for workstation comparison. Retire current flows and consolidate schemas only after the owner requests replacement.

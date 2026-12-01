@@ -20,7 +20,7 @@ func (s Store) InventoryPayments(ctx context.Context) ([]InventoryPayment, error
 	items := []InventoryPayment{}
 	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT r.id AS reservation_id,r.inventory_name,u.name AS guest,p.amount_minor,r.refunded_minor
  FROM booking_v2.at_reservation_payments p JOIN booking_v2.at_reservation_checkout c ON c.id=p.checkout_id
- JOIN booking_v2.at_inventory_reservations r ON r.id=c.reservation_id JOIN st_users u ON u.id=r.owner_id
+ JOIN booking_v2.at_booking_orders r ON r.id=c.reservation_id JOIN st_users u ON u.id=r.owner_id
  ORDER BY p.paid_at DESC,r.id DESC LIMIT 100`))
 	return items, err
 }
@@ -47,7 +47,7 @@ func (s Store) RecordInventoryRefund(ctx context.Context, reservation, actor int
 		RefundedMinor int64  `db:"refunded_minor"`
 	}
 	err = tx.GetContext(ctx, &paid, s.query(`SELECT p.checkout_id,p.amount_minor,r.refunded_minor
- FROM booking_v2.at_inventory_reservations r JOIN booking_v2.at_reservation_checkout c ON c.reservation_id=r.id
+ FROM booking_v2.at_booking_orders r JOIN booking_v2.at_reservation_checkout c ON c.reservation_id=r.id
  JOIN booking_v2.at_reservation_payments p ON p.checkout_id=c.id
  WHERE r.id=$1 AND p.session_id=$2 FOR UPDATE OF r`), reservation, refund.SessionID)
 	if err != nil {
@@ -74,9 +74,14 @@ func (s Store) RecordInventoryRefund(ctx context.Context, reservation, actor int
  VALUES($1,$2,$3,$4)`), refund.ID, paid.CheckoutID, refund.Amount, actor); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_inventory_reservations SET refunded_minor=$2,
+	if _, err = tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_booking_orders SET refunded_minor=$2,
  status=CASE WHEN $2=total_minor THEN 'cancelled' ELSE status END WHERE id=$1`), reservation, paid.RefundedMinor+refund.Amount); err != nil {
 		return err
+	}
+	if paid.RefundedMinor+refund.Amount == paid.AmountMinor {
+		if err = s.releaseTripEntry(ctx, tx, reservation); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

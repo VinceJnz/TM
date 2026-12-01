@@ -28,7 +28,7 @@ func (s Store) PrepareInventoryCheckout(ctx context.Context, id, owner int, emai
 	}
 	defer tx.Rollback()
 	var item Reservation
-	err = tx.GetContext(ctx, &item, s.query(`SELECT `+reservationColumns+` FROM booking_v2.at_inventory_reservations WHERE id=$1 AND owner_id=$2 FOR UPDATE`), id, owner)
+	err = tx.GetContext(ctx, &item, s.query(`SELECT `+reservationColumns+` FROM booking_v2.at_booking_orders WHERE id=$1 AND owner_id=$2 FOR UPDATE`), id, owner)
 	if err != nil {
 		return InventoryAttempt{}, err
 	}
@@ -36,7 +36,7 @@ func (s Store) PrepareInventoryCheckout(ctx context.Context, id, owner int, emai
 	if item.Status == "pending_payment" {
 		err = tx.GetContext(ctx, &attempt, s.query(`SELECT `+inventoryAttemptColumns+` FROM booking_v2.at_reservation_checkout
   WHERE reservation_id=$1 AND state='open'`), id)
-		attempt.Title = "Trip Manager inventory reservation"
+		attempt.Title = "Trip Manager booking"
 		attempt.Description = item.InventoryName + " - " + item.VariantName
 		attempt.ReturnURL = attempt.Return
 		return attempt, err
@@ -44,14 +44,7 @@ func (s Store) PrepareInventoryCheckout(ctx context.Context, id, owner int, emai
 	if item.Status != "draft" || item.TotalMinor <= 0 || item.TotalMinor > 99999999 || !time.Now().Before(item.ExpiresAt) {
 		return InventoryAttempt{}, ErrInventoryCheckout
 	}
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1),$2)`, s.Schema+":inventory", item.InventoryID); err != nil {
-		return InventoryAttempt{}, err
-	}
-	variant, err := s.eligibleVariant(ctx, tx, item.ReservationRequest, owner)
-	if err != nil {
-		return InventoryAttempt{}, err
-	}
-	if err = s.checkStock(ctx, tx, item, variant); err != nil {
+	if err = s.holdForFulfillment(ctx, tx, item); err != nil {
 		return InventoryAttempt{}, err
 	}
 	if err = s.takeInventoryVoucher(ctx, tx, item, "held"); err != nil {
@@ -67,10 +60,10 @@ func (s Store) PrepareInventoryCheckout(ctx context.Context, id, owner int, emai
 		"v2-"+hex.EncodeToString(nonce[:]), item.ID, item.TotalMinor, email, returnURL); err != nil {
 		return InventoryAttempt{}, err
 	}
-	if _, err = tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_inventory_reservations SET status='pending_payment' WHERE id=$1`), id); err != nil {
+	if _, err = tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_booking_orders SET status='pending_payment' WHERE id=$1`), id); err != nil {
 		return InventoryAttempt{}, err
 	}
-	attempt.Title = "Trip Manager inventory reservation"
+	attempt.Title = "Trip Manager booking"
 	attempt.Description = item.InventoryName + " - " + item.VariantName
 	attempt.ReturnURL = attempt.Return
 	return attempt, tx.Commit()
@@ -80,7 +73,7 @@ func (s Store) InventoryCheckout(ctx context.Context, id, owner int) (InventoryA
 	var attempt InventoryAttempt
 	err := s.DB.GetContext(ctx, &attempt, s.query(`SELECT c.id,c.reservation_id AS booking_id,c.amount_minor,c.email,c.return_url,
  c.expires_at,c.session_id,c.checkout_url,c.state FROM booking_v2.at_reservation_checkout c
- JOIN booking_v2.at_inventory_reservations r ON r.id=c.reservation_id WHERE r.id=$1 AND r.owner_id=$2`), id, owner)
+ JOIN booking_v2.at_booking_orders r ON r.id=c.reservation_id WHERE r.id=$1 AND r.owner_id=$2`), id, owner)
 	return attempt, err
 }
 
@@ -119,7 +112,7 @@ func (s Store) RecordInventoryPayment(ctx context.Context, attemptID, sessionID,
 	if _, err = tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_reservation_checkout SET session_id=$2,state='paid' WHERE id=$1`), attemptID, sessionID); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_inventory_reservations SET status='confirmed'
+	result, err := tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_booking_orders SET status='confirmed'
  WHERE id=$1 AND status='pending_payment'`), attempt.BookingID)
 	if err != nil {
 		return err
@@ -152,10 +145,13 @@ func (s Store) ExpireInventoryCheckout(ctx context.Context, attemptID, sessionID
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_inventory_reservations SET status='cancelled' WHERE id=$1 AND status='pending_payment'`), id); err != nil {
+	if _, err = tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_booking_orders SET status='cancelled' WHERE id=$1 AND status='pending_payment'`), id); err != nil {
 		return err
 	}
 	if err = s.settleInventoryVoucher(ctx, tx, id, "released"); err != nil {
+		return err
+	}
+	if err = s.releaseTripEntry(ctx, tx, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -169,7 +165,7 @@ type DueInventoryCheckout struct {
 func (s Store) DueInventoryCheckouts(ctx context.Context) ([]DueInventoryCheckout, error) {
 	items := []DueInventoryCheckout{}
 	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT r.id,r.owner_id
- FROM booking_v2.at_reservation_checkout c JOIN booking_v2.at_inventory_reservations r ON r.id=c.reservation_id
+ FROM booking_v2.at_reservation_checkout c JOIN booking_v2.at_booking_orders r ON r.id=c.reservation_id
  WHERE c.state='open' AND c.expires_at<=CURRENT_TIMESTAMP AND c.reconcile_after<=CURRENT_TIMESTAMP
  ORDER BY c.reconcile_after,c.expires_at,c.id LIMIT 25`))
 	return items, err

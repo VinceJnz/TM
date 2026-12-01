@@ -17,17 +17,19 @@ const ReservationResource = "/bookingV2Reservations"
 const reservationPath = "/booking-v2/reservations"
 
 type reservation struct {
-	RefundedMinor int64     `json:"refunded_minor"`
-	ID            int       `json:"id"`
-	InventoryName string    `json:"inventory_name"`
-	VariantName   string    `json:"variant_name"`
-	Arrival       string    `json:"arrival"`
-	Departure     string    `json:"departure"`
-	Units         int       `json:"units"`
-	DiscountMinor int64     `json:"discount_minor"`
-	TotalMinor    int64     `json:"total_minor"`
-	Status        string    `json:"status"`
-	ExpiresAt     time.Time `json:"expires_at"`
+	TripEntry        bool      `json:"trip_entry"`
+	MembershipPlanID int       `json:"membership_plan_id"`
+	RefundedMinor    int64     `json:"refunded_minor"`
+	ID               int       `json:"id"`
+	InventoryName    string    `json:"inventory_name"`
+	VariantName      string    `json:"variant_name"`
+	Arrival          string    `json:"arrival"`
+	Departure        string    `json:"departure"`
+	Units            int       `json:"units"`
+	DiscountMinor    int64     `json:"discount_minor"`
+	TotalMinor       int64     `json:"total_minor"`
+	Status           string    `json:"status"`
+	ExpiresAt        time.Time `json:"expires_at"`
 }
 
 func NewReservations(doc js.Value, app *appCore.AppCore) *View {
@@ -46,7 +48,11 @@ func (v *View) reservationsPage(ctx context.Context) {
 }
 
 func (v *View) reservationAccess(method string) bool {
-	return v.app.HasAccess("bookingV2Reservations", []string{method}, []string{"own", "any"})
+	resource := "bookingV2Reservations"
+	if v.membership {
+		resource = "bookingV2Membership"
+	}
+	return v.app.HasAccess(resource, []string{method}, []string{"own", "any"})
 }
 
 func (v *View) reservationError(status js.Value, err error, fallback string) {
@@ -61,7 +67,7 @@ func (v *View) loadReservations(ctx context.Context) {
 	v.status.Set("textContent", "Loading reservations...")
 	go func() {
 		var items []reservation
-		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, reservationPath, &items, nil)
+		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, v.orderPath(), &items, nil)
 		if ctx.Err() != nil {
 			return
 		}
@@ -73,7 +79,11 @@ func (v *View) loadReservations(ctx context.Context) {
 		}
 		v.status.Set("textContent", "")
 		if len(items) == 0 {
-			v.element(v.list, "p", "No lodge or equipment reservations.")
+			if v.membership {
+				v.element(v.list, "p", "No membership orders.")
+			} else {
+				v.element(v.list, "p", "No lodge or equipment reservations.")
+			}
 		}
 		for _, item := range items {
 			v.renderReservation(ctx, item)
@@ -85,7 +95,17 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 	row := v.element(v.list, "article", "")
 	row.Set("className", "tm-booking-card")
 	v.element(row, "h3", item.InventoryName+" - "+item.VariantName)
-	v.element(row, "p", fmt.Sprintf("%s to %s, %d unit(s), NZ$%d.%02d", item.Arrival, item.Departure, item.Units, item.TotalMinor/100, item.TotalMinor%100))
+	if v.membership {
+		coverage := item.Arrival + " to " + item.Departure
+		if item.Departure == "" {
+			coverage = "Lifetime from " + item.Arrival
+		}
+		v.element(row, "p", fmt.Sprintf("%s, NZ$%d.%02d", coverage, item.TotalMinor/100, item.TotalMinor%100))
+	} else if item.TripEntry {
+		v.element(row, "p", fmt.Sprintf("%s, %d participant(s), NZ$%d.%02d", item.Arrival, item.Units, item.TotalMinor/100, item.TotalMinor%100))
+	} else {
+		v.element(row, "p", fmt.Sprintf("%s to %s, %d unit(s), NZ$%d.%02d", item.Arrival, item.Departure, item.Units, item.TotalMinor/100, item.TotalMinor%100))
+	}
 	if item.DiscountMinor > 0 {
 		v.element(row, "p", fmt.Sprintf("Voucher discount NZ$%d.%02d", item.DiscountMinor/100, item.DiscountMinor%100))
 	}
@@ -101,7 +121,10 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 		state = "Quote expired"
 	}
 	v.element(row, "p", state)
-	endpoint := reservationPath + "/" + strconv.Itoa(item.ID)
+	endpoint := v.orderPath() + "/" + strconv.Itoa(item.ID)
+	if v.membership {
+		v.membershipOrderDetails(ctx, row, endpoint, item)
+	}
 	v.reservationQuoteDisclosure(ctx, row, endpoint+"/quote", item.Units)
 	run := func(method, label string) {
 		v.button(row, label, func(button js.Value) {
@@ -403,4 +426,11 @@ func (v *View) reservationQuoteDisclosure(ctx context.Context, row js.Value, pat
 		}
 		load()
 	})
+}
+
+func (v *View) orderPath() string {
+	if v.membership {
+		return membershipPath
+	}
+	return reservationPath
 }

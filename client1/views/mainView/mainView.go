@@ -100,7 +100,8 @@ type menuItemSpec struct {
 func (v *View) buildRootMenuItems() []menuItemSpec {
 	return []menuItemSpec{
 		{title: "My Bookings", apiURL: myBookingsView.ApiURL, element: myBookingsView.New(v.document, v.events, v.appCore)},
-		{title: "Lodge and Equipment (New)", apiURL: parallelBookingView.ReservationResource, element: parallelBookingView.NewReservations(v.document, v.appCore)},
+		{title: "Membership (New)", apiURL: parallelBookingView.MembershipResource, element: parallelBookingView.NewMembership(v.document, v.appCore, false)},
+		{title: "Reservations (New)", apiURL: parallelBookingView.ReservationResource, element: parallelBookingView.NewReservations(v.document, v.appCore)},
 		{title: "Bookings (New)", apiURL: parallelBookingView.MemberResource, element: parallelBookingView.New(v.document, v.appCore, false)},
 		{title: "My Profile", apiURL: myProfileView.ApiURL, element: myProfileView.New(v.document, v.events, v.appCore)},
 		{title: "Trip List", apiURL: tripParticipantStatusReport.ApiURL, element: tripParticipantStatusReport.New(v.document, v.events, v.appCore)},
@@ -113,6 +114,7 @@ func (v *View) buildAdminMenuItems() []menuItemSpec {
 		{title: "Payments", apiURL: paymentsView.ApiURL, element: paymentsView.New(v.document, v.events, v.appCore)},
 		{title: "Questionnaires", apiURL: questionnaireView.ApiURL, element: questionnaireView.New(v.document, v.appCore)},
 		{title: "Refunds", apiURL: refundsView.ApiURL, element: refundsView.New(v.document, v.events, v.appCore)},
+		{title: "Membership Plans (New)", apiURL: parallelBookingView.MembershipAdminResource, element: parallelBookingView.NewMembership(v.document, v.appCore, true)},
 		{title: "Payments (New)", apiURL: parallelBookingView.FinanceResource, element: parallelBookingView.NewFinance(v.document, v.appCore)},
 		{title: "Vouchers (New)", apiURL: parallelBookingView.InventoryVoucherResource, element: parallelBookingView.NewInventoryVouchers(v.document, v.appCore)},
 		{title: "Inventory (New)", apiURL: parallelBookingView.InventoryResource, element: parallelBookingView.NewInventory(v.document, v.appCore)},

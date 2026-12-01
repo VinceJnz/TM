@@ -170,6 +170,17 @@ try {
   await waitUI(`!!(${freeStock})`,'free equipment quote did not render');
   await send('Runtime.evaluate',{expression:`(${freeStock}).click()`});
   await waitUI("Array.from(document.querySelectorAll('article')).some(row=>row.getClientRects().length&&row.textContent.includes('Synthetic tent')&&row.textContent.includes('Confirmed'))",'equipment confirmation did not render');
+  const membershipOrder = await request(`${prefix}/booking-v2/membership`, 'POST', {
+    plan_id: 1, starts_on: JSON.parse(newTrips.body)[0].date,
+  }, cookie);
+  assert.equal(membershipOrder.status, 201, 'could not quote life membership');
+  const lifeOrder = JSON.parse(membershipOrder.body);
+  assert.equal(lifeOrder.charging_unit, 'lifetime');
+  assert.equal((await request(`${prefix}/booking-v2/reservations/${lifeOrder.id}`, 'POST', undefined, cookie)).status, 404);
+  await send('Runtime.evaluate',{expression:"location.hash='/bookingv2membership'"});
+  await waitUI("Array.from(document.querySelectorAll('article')).some(row=>row.getClientRects().length&&row.textContent.includes('Synthetic life membership'))",'membership quote did not render');
+  await send('Runtime.evaluate',{expression:`(${freeStock}).click()`});
+  await waitUI("Array.from(document.querySelectorAll('article')).some(row=>row.getClientRects().length&&row.textContent.includes('Lifetime from')&&row.textContent.includes('Confirmed'))",'life membership confirmation did not render');
   const menuClose=await send('Runtime.evaluate',{expression:"document.querySelector('#menuIcon').click();const close=document.querySelector('#sideMenuClose');const valid=close?.textContent===String.fromCharCode(0x00d7)&&close.getAttribute('aria-label')==='Close menu'&&document.querySelector('#sideMenu').style.width==='250px';const route=location.hash;close.click();valid&&document.querySelector('#sideMenu').style.width==='0px'&&location.hash===route",returnByValue:true});
   assert.equal(menuClose.result?.value,true,'side menu close symbol or action is incorrect');
   const safeUserText=await send('Runtime.evaluate',{expression:"window.__tmXss!==true && !document.querySelector('#userDisplay img') && document.querySelector('#userDisplay').textContent.includes('<img')",returnByValue:true});

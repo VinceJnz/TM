@@ -15,6 +15,7 @@ const MemberResource = "/bookingV2"
 const OrganiserResource = "/bookingV2Organiser"
 
 type trip struct {
+	PaidEntry              bool   `json:"paid_entry"`
 	ID                     int    `json:"id"`
 	Title                  string `json:"title"`
 	Date                   string `json:"date"`
@@ -34,6 +35,9 @@ type View struct {
 	reservations            bool
 	vouchers                bool
 	finance                 bool
+	membership              bool
+	membershipAdmin         bool
+	setMembershipPeople     func([]memberChoice)
 	cancel                  context.CancelFunc
 }
 
@@ -51,6 +55,7 @@ func (v *View) ResetView() {
 		v.cancel = nil
 	}
 	v.root.Set("textContent", "")
+	v.setMembershipPeople = nil
 }
 
 func (v *View) element(parent js.Value, tag, text string) js.Value {
@@ -75,6 +80,14 @@ func (v *View) FetchItems() {
 	v.cancel = cancel
 	v.status = v.element(v.root, "p", "Loading trips...")
 	v.status.Call("setAttribute", "role", "status")
+	if v.membershipAdmin {
+		v.membershipAdminPage(ctx)
+		return
+	}
+	if v.membership {
+		v.membershipPage(ctx)
+		return
+	}
 	if v.finance {
 		v.financePage(ctx)
 		return
@@ -140,6 +153,9 @@ func (v *View) renderTrip(ctx context.Context, item trip) {
 	}
 	id := strconv.Itoa(item.ID)
 	if v.organiser {
+		if item.PaidEntry {
+			v.tripEntryAdmin(ctx, row, id)
+		}
 		roster := v.element(row, "ul", "")
 		v.button(row, "Load roster", func(button js.Value) {
 			button.Set("disabled", true)
@@ -174,6 +190,10 @@ func (v *View) renderTrip(ctx context.Context, item trip) {
 	}
 	if item.Attending && !item.Joined {
 		v.element(row, "p", "Your place was booked by another member.")
+	}
+	if item.PaidEntry {
+		v.tripEntryMember(ctx, row, item, id)
+		return
 	}
 	method, label := http.MethodPost, "Confirm booking"
 	if item.Joined {
@@ -242,7 +262,9 @@ func (v *View) createForm(ctx context.Context) {
 	capacity.Set("max", 10000)
 	requireAck := v.element(v.element(form, "label", "Require attendees to confirm the trip requirements "), "input", "")
 	requireAck.Set("type", "checkbox")
-	submit := v.element(form, "button", "Publish free trip")
+	paid := v.element(v.element(form, "label", "Require an entry variant "), "input", "")
+	paid.Set("type", "checkbox")
+	submit := v.element(form, "button", "Publish trip")
 	submit.Set("type", "submit")
 	v.element(form, "p", "You will be listed as the trip leader.")
 	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
@@ -255,7 +277,8 @@ func (v *View) createForm(ctx context.Context) {
 			Requirements           string `json:"requirements"`
 			Capacity               *int   `json:"max_participants,omitempty"`
 			RequireAcknowledgement bool   `json:"require_acknowledgement"`
-		}{Title: title.Get("value").String(), Date: date.Get("value").String(), EndDate: end.Get("value").String(), Requirements: requirements.Get("value").String(), RequireAcknowledgement: requireAck.Get("checked").Bool()}
+			PaidEntry              bool   `json:"paid_entry"`
+		}{Title: title.Get("value").String(), Date: date.Get("value").String(), EndDate: end.Get("value").String(), Requirements: requirements.Get("value").String(), RequireAcknowledgement: requireAck.Get("checked").Bool(), PaidEntry: paid.Get("checked").Bool()}
 		if value := capacity.Get("value").String(); value != "" {
 			limit, err := strconv.Atoi(value)
 			if err != nil {

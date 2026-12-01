@@ -126,7 +126,11 @@ func (v *View) priceDisclosure(ctx context.Context, row js.Value, endpoint strin
 				if len(prices) == 0 {
 					v.element(panel, "p", "No price published.")
 				}
-				if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
+				resource := "bookingV2Inventory"
+				if v.membershipAdmin {
+					resource = "bookingV2MembershipAdmin"
+				}
+				if v.app.HasAccess(resource, []string{http.MethodPost}, []string{"any"}) {
 					v.priceForm(ctx, panel, endpoint, reload)
 				}
 			}()
@@ -143,7 +147,11 @@ func (v *View) priceForm(ctx context.Context, parent js.Value, endpoint string, 
 	amount := v.element(v.element(form, "label", "Price (NZ cents) "), "input", "")
 	amount.Set("type", "number")
 	amount.Set("min", 0)
-	amount.Set("max", 10000000)
+	maximum := 10000000
+	if v.membershipAdmin {
+		maximum = 99999999
+	}
+	amount.Set("max", maximum)
 	amount.Set("required", true)
 	v.inventorySubmit(ctx, form, "Publish price", endpoint, func() any {
 		minor, err := strconv.ParseInt(amount.Get("value").String(), 10, 64)

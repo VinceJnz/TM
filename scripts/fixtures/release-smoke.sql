@@ -63,3 +63,8 @@ WITH stock AS (
 )
 INSERT INTO booking_v2.at_inventory_variant_prices(variant_id,effective_on,amount_minor)
 SELECT id,CURRENT_DATE-1,0 FROM variant;
+WITH plan AS (
+  INSERT INTO booking_v2.at_membership_plans(name,kind) VALUES ('Synthetic life membership','life') RETURNING id
+)
+INSERT INTO booking_v2.at_membership_prices(plan_id,effective_on,amount_minor)
+SELECT id,CURRENT_DATE-1,0 FROM plan;

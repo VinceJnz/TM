@@ -34,6 +34,8 @@ func Register(app *appCore.Config, router *mux.Router, schema string) {
 	helpers.CapabilityRoute(router, base+"/finance/{id:[0-9]+}/refunds", "bookingV2Finance", h.inventoryRefund).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/vouchers", "bookingV2Vouchers", h.inventoryVouchers).Methods(http.MethodGet, http.MethodPost)
 	h.registerReservations(router, base+"/reservations")
+	h.registerMembership(router, base+"/membership", base+"/membership-admin")
+	h.registerTripEntry(router, base)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants", "bookingV2Inventory", h.variants).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants/{variant:[0-9]+}/prices", "bookingV2Inventory", h.prices).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/allocations", "bookingV2Inventory", h.lodgeAllocations).Methods(http.MethodGet, http.MethodPost)
@@ -99,6 +101,7 @@ func (h Handler) create(w http.ResponseWriter, r *http.Request) {
 		Requirements           string `json:"requirements"`
 		Capacity               *int   `json:"max_participants"`
 		RequireAcknowledgement bool   `json:"require_acknowledgement"`
+		PaidEntry              bool   `json:"paid_entry"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 24<<10))
 	decoder.DisallowUnknownFields()
@@ -110,12 +113,12 @@ func (h Handler) create(w http.ResponseWriter, r *http.Request) {
 	start, dateErr := time.Parse("2006-01-02", input.Date)
 	end, endErr := time.Parse("2006-01-02", input.EndDate)
 	if err != nil || decoder.Decode(new(any)) != io.EOF || len(input.Title) == 0 || len([]rune(input.Title)) > 200 ||
-		len([]rune(input.Requirements)) > 4000 || dateErr != nil || endErr != nil || end.Before(start) || strings.HasPrefix(input.Date, "0000") ||
+		len([]rune(input.Requirements)) > 4000 || dateErr != nil || endErr != nil || end.Before(start) || (input.PaidEntry && end.Sub(start) >= 366*24*time.Hour) || strings.HasPrefix(input.Date, "0000") ||
 		(input.Capacity != nil && (*input.Capacity <= 0 || *input.Capacity > 10000)) || (input.RequireAcknowledgement && strings.TrimSpace(input.Requirements) == "") || strings.ContainsRune(input.Title, 0) || strings.ContainsRune(input.Requirements, 0) {
 		helpers.WriteError(w, 400, "invalid_trip", "Enter a title, valid trip dates, and requirements within the form limits")
 		return
 	}
-	id, err := h.store.Publish(r.Context(), input.Title, input.Date, input.EndDate, input.Requirements, session.UserID, input.Capacity, input.RequireAcknowledgement)
+	id, err := h.store.Publish(r.Context(), input.Title, input.Date, input.EndDate, input.Requirements, session.UserID, input.Capacity, input.RequireAcknowledgement, input.PaidEntry)
 	respond(w, 201, map[string]int{"id": id}, err)
 }
 

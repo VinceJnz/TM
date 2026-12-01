@@ -7,6 +7,11 @@ Admin,bookingV2Finance,post,any
 Admin,bookingV2Inventory,delete,any
 Admin,bookingV2Inventory,get,any
 Admin,bookingV2Inventory,post,any
+Admin,bookingV2Membership,delete,own
+Admin,bookingV2Membership,get,own
+Admin,bookingV2Membership,post,own
+Admin,bookingV2MembershipAdmin,get,any
+Admin,bookingV2MembershipAdmin,post,any
 Admin,bookingV2Organiser,get,any
 Admin,bookingV2Organiser,post,any
 Admin,bookingV2Reservations,delete,own
@@ -44,6 +49,11 @@ Admin,bookingV2Finance,post,any
 Admin,bookingV2Inventory,delete,any
 Admin,bookingV2Inventory,get,any
 Admin,bookingV2Inventory,post,any
+Admin,bookingV2Membership,delete,own
+Admin,bookingV2Membership,get,own
+Admin,bookingV2Membership,post,own
+Admin,bookingV2MembershipAdmin,get,any
+Admin,bookingV2MembershipAdmin,post,any
 Admin,bookingV2Organiser,get,any
 SysAdmin,bookingV2Organiser,post,any
 SysAdmin,bookingV2Reservations,delete,own

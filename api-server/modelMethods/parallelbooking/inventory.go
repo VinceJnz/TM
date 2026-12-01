@@ -77,7 +77,7 @@ func (s Store) AllocateLodge(ctx context.Context, in Allocation) (Allocation, er
 	var maximum int
 	err = tx.GetContext(ctx, &maximum, s.query(`SELECT COALESCE(max(allocated),0) FROM (
  SELECT (SELECT COALESCE(sum(a.beds),0) FROM booking_v2.at_lodge_allocations a
- WHERE a.inventory_id=$1 AND a.released_at IS NULL AND a.arrival<=($2::date+night.day_index) AND a.departure>($2::date+night.day_index)) + (SELECT COALESCE(sum(r.units),0) FROM booking_v2.at_inventory_reservations r
+ WHERE a.inventory_id=$1 AND a.released_at IS NULL AND a.arrival<=($2::date+night.day_index) AND a.departure>($2::date+night.day_index)) + (SELECT COALESCE(sum(r.units),0) FROM booking_v2.at_booking_orders r
  WHERE r.inventory_id=$1 AND (r.allocation_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_lodge_allocations closed WHERE closed.id=r.allocation_id AND closed.released_at IS NOT NULL)) AND r.arrival<=($2::date+night.day_index)
  AND r.departure>($2::date+night.day_index) AND r.status IN ('confirmed','pending_payment')) AS allocated
  FROM generate_series(0,$3::date-$2::date-1) AS night(day_index)

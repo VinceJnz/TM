@@ -31,7 +31,7 @@ func TestSignedInventoryWebhookDoesNotWriteLegacyLedger(t *testing.T) {
  INSERT INTO st_users(id,name,username,email) VALUES (100,'Hirer','inventory-hirer','hirer@example.test');
  INSERT INTO %[1]s.at_inventory(kind,name,units) VALUES ('equipment','Tent',1);
  INSERT INTO %[1]s.at_inventory_variants(inventory_id,name,charging_unit) VALUES (1,'Day rate','day');
- INSERT INTO %[1]s.at_inventory_reservations(owner_id,inventory_id,variant_id,arrival,departure,units,
+ INSERT INTO %[1]s.at_booking_orders(owner_id,inventory_id,variant_id,arrival,departure,units,
   inventory_name,variant_name,charging_unit,total_minor,status)
  VALUES (100,1,1,CURRENT_DATE+1,CURRENT_DATE+2,1,'Tent','Day rate','day',1000,'pending_payment');
  INSERT INTO %[1]s.at_reservation_checkout(id,reservation_id,amount_minor,email,return_url,expires_at)
@@ -63,7 +63,7 @@ func TestSignedInventoryWebhookDoesNotWriteLegacyLedger(t *testing.T) {
 	}
 	var state string
 	var count, legacy int
-	if err := db.QueryRow(fmt.Sprintf(`SELECT (SELECT status FROM %[1]s.at_inventory_reservations WHERE id=1),
+	if err := db.QueryRow(fmt.Sprintf(`SELECT (SELECT status FROM %[1]s.at_booking_orders WHERE id=1),
   (SELECT count(*) FROM %[1]s.at_reservation_payments),(SELECT count(*) FROM at_payments)`, namespace)).Scan(&state, &count, &legacy); err != nil || state != "confirmed" || count != 1 || legacy != 0 {
 		t.Fatalf("inventory reservation=%q inventory payments=%d legacy payments=%d error=%v", state, count, legacy, err)
 	}
