@@ -547,6 +547,14 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   const hikeRoster = await request(`${prefix}/booking-v2/organiser/1/roster`, 'GET', undefined, adminCookie);
   assert.equal(hikeRoster.status, 200);
   assert.equal(JSON.parse(hikeRoster.body).length, 1, 'free hike attendance was not recorded');
+  const hikePeople = await request(`${prefix}/booking-v2/trips/1/people?q=Other%20Member`, 'GET', undefined, cookie);
+  assert.equal(hikePeople.status, 200);
+  assert.deepEqual(JSON.parse(hikePeople.body), [{id: 2, name: 'Other Member'}]);
+  const groupAttendance = await request(`${prefix}/booking-v2/trips/1/attendance`, 'POST', {participant_ids: [1, 2]}, cookie);
+  assert.equal(groupAttendance.status, 204);
+  const groupRoster = await request(`${prefix}/booking-v2/organiser/1/roster`, 'GET', undefined, adminCookie);
+  assert.equal(groupRoster.status, 200);
+  assert.equal(JSON.parse(groupRoster.body).length, 2, 'additional participant was not recorded');
   const newHike = await request(`${prefix}/booking-v2/organiser`, 'POST', {
     title: 'Organiser test hike',
     date: JSON.parse(newTrips.body)[0].date,

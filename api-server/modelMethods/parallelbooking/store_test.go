@@ -56,12 +56,50 @@ func TestFreeTripAttendance(t *testing.T) {
 	if err != nil || len(names) != 1 || names[0] != "Hiker" {
 		t.Fatalf("roster=%v, error=%v", names, err)
 	}
+	if err := s.Join(ctx, id, 102, 100, 101); !errors.Is(err, ErrParticipants) {
+		t.Fatalf("expected conflicting participant, got %v", err)
+	}
+	names, err = s.Roster(ctx, id, 100, false)
+	if err != nil || len(names) != 1 {
+		t.Fatalf("conflicting group was partially booked: %v, %v", names, err)
+	}
+	if err := s.Join(ctx, id, 102, 100, 102); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Cancel(ctx, id, 100); err != nil {
+		t.Fatal(err)
+	}
+	names, err = s.Roster(ctx, id, 100, false)
+	if err != nil || len(names) != 3 {
+		t.Fatalf("another member removed an attendee: %v, %v", names, err)
+	}
+	if err := s.Cancel(ctx, id, 102); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Cancel(ctx, id, 101); err != nil {
 		t.Fatal(err)
 	}
 	names, err = s.Roster(ctx, id, 100, false)
 	if err != nil || len(names) != 0 {
 		t.Fatalf("roster after cancellation=%v, error=%v", names, err)
+	}
+	limit := 1
+	limited, err := s.Publish(ctx, "Limited trip", date, endDate, "Bring boots", 100, &limit, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Confirm(ctx, limited, 101, false, 101); !errors.Is(err, ErrAcknowledgement) {
+		t.Fatalf("missing acknowledgement: %v", err)
+	}
+	if err := s.Confirm(ctx, limited, 101, true, 101); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Confirm(ctx, limited, 102, true, 102); !errors.Is(err, ErrTripFull) {
+		t.Fatalf("trip capacity: %v", err)
+	}
+	names, err = s.Roster(ctx, limited, 100, false)
+	if err != nil || len(names) != 1 {
+		t.Fatalf("roster exceeded capacity: %v, %v", names, err)
 	}
 	var legacy int
 	if err := db.Get(&legacy, "SELECT count(*) FROM at_bookings"); err != nil || legacy != 0 {
