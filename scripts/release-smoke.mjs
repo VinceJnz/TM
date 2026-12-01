@@ -562,6 +562,16 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
     requirements: 'Bring a rain jacket',
   }, adminCookie);
   assert.equal(newHike.status, 201, 'organiser could not publish a free hike');
+  const inventoryPath = `${prefix}/booking-v2/inventory`;
+  assert.equal((await request(inventoryPath, 'GET', undefined, cookie)).status, 403);
+  const lodge = await request(inventoryPath, 'POST', {kind: 'lodge', name: 'Smoke lodge', units: 4}, adminCookie);
+  assert.equal(lodge.status, 201, 'inventory administrator could not register lodge stock');
+  const allocationsPath = `${inventoryPath}/${JSON.parse(lodge.body).id}/allocations`;
+  const dates = {arrival: JSON.parse(newTrips.body)[0].date, departure: JSON.parse(newTrips.body)[0].end_date};
+  const wholeLodge = await request(allocationsPath, 'POST', {trip_id: 1, beds: 4, ...dates}, adminCookie);
+  assert.equal(wholeLodge.status, 201);
+  const overbooked = await request(allocationsPath, 'POST', {trip_id: JSON.parse(newHike.body).id, beds: 1, ...dates}, adminCookie);
+  assert.equal(overbooked.status, 409, 'overlapping allocation exceeded the lodge stock');
   const groupsPath = `${prefix}/securityGroup`;
   const createdGroup = await request(groupsPath, 'POST', {name: 'Smoke concurrency group'}, adminCookie);
   assert.equal(createdGroup.status, 201, 'security group creation failed');

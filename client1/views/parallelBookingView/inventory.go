@@ -1,0 +1,225 @@
+package parallelBookingView
+
+import (
+	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
+	"context"
+	"net/http"
+	"strconv"
+	"syscall/js"
+)
+
+const InventoryResource = "/bookingV2Inventory"
+const inventoryPath = "/booking-v2/inventory"
+
+type inventory struct {
+	ID    int    `json:"id,omitempty"`
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+	Units int    `json:"units"`
+}
+
+func NewInventory(doc js.Value, app *appCore.AppCore) *View {
+	v := New(doc, app, false)
+	v.inventory = true
+	return v
+}
+
+func (v *View) inventoryPage(ctx context.Context) {
+	if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
+		v.inventoryForm(ctx)
+	}
+	v.list = v.element(v.root, "ul", "")
+	v.loadInventory(ctx)
+}
+
+func (v *View) loadInventory(ctx context.Context) {
+	v.status.Set("textContent", "Loading inventory...")
+	go func() {
+		var items []inventory
+		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, inventoryPath, &items, nil)
+		if ctx.Err() != nil {
+			return
+		}
+		v.list.Set("textContent", "")
+		if err != nil {
+			v.status.Set("textContent", "Could not load inventory.")
+			v.button(v.element(v.list, "li", ""), "Retry", func(button js.Value) { button.Set("disabled", true); v.loadInventory(ctx) })
+			return
+		}
+		v.status.Set("textContent", "")
+		if len(items) == 0 {
+			v.element(v.list, "li", "No inventory registered.")
+		}
+		for _, item := range items {
+			unit := " hire units"
+			if item.Kind == "lodge" {
+				unit = " beds"
+			}
+			row := v.element(v.list, "li", item.Name+" - "+strconv.Itoa(item.Units)+unit)
+			if item.Kind == "lodge" {
+				v.allocationDisclosure(ctx, row, item)
+			}
+		}
+	}()
+}
+
+func (v *View) inventoryForm(ctx context.Context) {
+	form := v.element(v.root, "form", "")
+	kind := v.element(v.element(form, "label", "Inventory type "), "select", "")
+	for _, option := range []struct{ value, label string }{{"", "Choose inventory type"}, {"lodge", "Lodge beds"}, {"equipment", "Equipment"}} {
+		v.element(kind, "option", option.label).Set("value", option.value)
+	}
+	kind.Set("required", true)
+	name := v.element(v.element(form, "label", "Name "), "input", "")
+	name.Set("required", true)
+	name.Set("maxLength", 200)
+	units := v.element(v.element(form, "label", "Number of units "), "input", "")
+	units.Set("type", "number")
+	units.Set("min", 1)
+	units.Set("max", 10000)
+	units.Set("required", true)
+	submit := v.element(form, "button", "Register inventory")
+	submit.Set("type", "submit")
+	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
+		args[0].Call("preventDefault")
+		count, err := strconv.Atoi(units.Get("value").String())
+		if err != nil {
+			v.status.Set("textContent", "Enter a whole number of units.")
+			return nil
+		}
+		item := inventory{Kind: kind.Get("value").String(), Name: name.Get("value").String(), Units: count}
+		submit.Set("disabled", true)
+		go func() {
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, inventoryPath, nil, item)
+			if ctx.Err() != nil {
+				return
+			}
+			submit.Set("disabled", false)
+			if err != nil {
+				v.status.Set("textContent", "Could not register inventory. Check that the name is available.")
+				return
+			}
+			form.Call("reset")
+			v.loadInventory(ctx)
+		}()
+		return nil
+	})
+}
+
+type allocation struct {
+	Trip      int    `json:"trip_id"`
+	TripTitle string `json:"trip_title,omitempty"`
+	Arrival   string `json:"arrival"`
+	Departure string `json:"departure"`
+	Beds      int    `json:"beds"`
+}
+
+func (v *View) allocationDisclosure(ctx context.Context, row js.Value, item inventory) {
+	details := v.element(row, "details", "")
+	v.element(details, "summary", "Trip allocations")
+	panel := v.element(details, "div", "")
+	endpoint := inventoryPath + "/" + strconv.Itoa(item.ID) + "/allocations"
+	var load func()
+	loaded := false
+	load = func() {
+		loaded = true
+		panel.Set("textContent", "Loading allocations...")
+		go func() {
+			var allocations []allocation
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, endpoint, &allocations, nil)
+			if ctx.Err() != nil {
+				return
+			}
+			panel.Set("textContent", "")
+			if err != nil {
+				v.button(panel, "Retry allocations", func(_ js.Value) { load() })
+				return
+			}
+			if len(allocations) == 0 {
+				v.element(panel, "p", "No beds set aside for trips.")
+			}
+			for _, a := range allocations {
+				v.element(panel, "p", a.TripTitle+" - "+a.Arrival+" to "+a.Departure+" - "+strconv.Itoa(a.Beds)+" beds")
+			}
+			if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) &&
+				v.app.HasAccess("bookingV2Organiser", []string{http.MethodGet}, []string{"any"}) {
+				v.allocationForm(ctx, panel, item.Units, endpoint, load)
+			}
+		}()
+	}
+	domEvents.Listen(details, "toggle", func(_ js.Value, _ []js.Value) any {
+		if details.Get("open").Bool() && !loaded {
+			load()
+		}
+		return nil
+	})
+}
+
+func (v *View) allocationForm(ctx context.Context, panel js.Value, capacity int, endpoint string, reload func()) {
+	form := v.element(panel, "form", "")
+	selectTrip := v.element(v.element(form, "label", "Trip "), "select", "")
+	selectTrip.Set("required", true)
+	v.element(selectTrip, "option", "Choose a trip").Set("value", "")
+	arrival := v.element(v.element(form, "label", "First night "), "input", "")
+	departure := v.element(v.element(form, "label", "Departure date "), "input", "")
+	for _, field := range []js.Value{arrival, departure} {
+		field.Set("type", "date")
+		field.Set("required", true)
+	}
+	beds := v.element(v.element(form, "label", "Beds to set aside "), "input", "")
+	beds.Set("type", "number")
+	beds.Set("min", 1)
+	beds.Set("max", capacity)
+	beds.Set("required", true)
+	submit := v.element(form, "button", "Allocate lodge beds")
+	submit.Set("type", "submit")
+	submit.Set("disabled", true)
+	status := v.element(form, "p", "Loading trips...")
+	status.Call("setAttribute", "role", "status")
+	var loadTrips func()
+	loadTrips = func() {
+		go func() {
+			var trips []trip
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, "/booking-v2/organiser", &trips, nil)
+			if ctx.Err() != nil || !form.Get("isConnected").Bool() {
+				return
+			}
+			if err != nil {
+				status.Set("textContent", "Could not load trips.")
+				v.button(status, "Retry", func(_ js.Value) { status.Set("textContent", "Loading trips..."); loadTrips() })
+				return
+			}
+			status.Set("textContent", "")
+			for _, t := range trips {
+				v.element(selectTrip, "option", t.Title+" ("+t.Date+" to "+t.EndDate+")").Set("value", strconv.Itoa(t.ID))
+			}
+			submit.Set("disabled", false)
+		}()
+	}
+	loadTrips()
+	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
+		args[0].Call("preventDefault")
+		tripID, tripErr := strconv.Atoi(selectTrip.Get("value").String())
+		count, countErr := strconv.Atoi(beds.Get("value").String())
+		if tripErr != nil || countErr != nil {
+			status.Set("textContent", "Choose a trip and enter the number of beds.")
+			return nil
+		}
+		data := allocation{Trip: tripID, Arrival: arrival.Get("value").String(), Departure: departure.Get("value").String(), Beds: count}
+		submit.Set("disabled", true)
+		go func() {
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, endpoint, nil, data)
+			if ctx.Err() != nil || !form.Get("isConnected").Bool() {
+				return
+			}
+			submit.Set("disabled", false)
+			if err != nil {
+				status.Set("textContent", "Could not allocate beds. Check the trip dates and available beds.")
+				return
+			}
+			reload()
+		}()
+		return nil
+	})
+}

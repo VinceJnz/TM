@@ -684,10 +684,12 @@ Use the current workflows as the functional baseline for member search, particip
 
 Migration 0045 records the booking owner on each attendance row and backfills existing self-bookings. Members can search for registered participants using the trip-scoped lookup, which follows the current member privacy rule. Confirmation commits all selected places in one transaction. A unique trip and participant pair prevents duplicate places. The booking owner can cancel the places they booked. An organiser can set a participant limit and require the booker to acknowledge the fitness and gear requirements for everyone selected. Confirmation records the acknowledgement on each place and serializes confirmations for the trip before checking capacity.
 
+Migration 0046 adds a dedicated inventory capability and catalogue for lodge beds and hire stock. Organisers with inventory administration access can set aside part or all of a lodge for a trip. Each allocation is bounded by the trip dates and all competing allocations are checked against stock on each night before commit.
+
 ### Remaining milestones
 
-- Extend trip attendance to capacity and participant acknowledgements. Evaluate leader approval once the basic workflow is in use.
-- Add individual lodge bed-night reservations from general capacity or a partial or whole-lodge trip allocation. Keep one source of availability per physical inventory pool.
+- Add optional leader approval for trips that require individual assessment.
+- Add individual lodge bed-night reservations from general capacity or an existing trip allocation. Add allocation release and amendments. Keep one source of availability per physical inventory pool.
 - Add equipment reservations for individual hirers. A trip link can provide context and dates.
 - Add explicit product variants, effective-dated prices, itemized quote snapshots, vouchers, checkout, payments and refunds. Validate eligibility in the relevant workflow and preserve immutable quote lines. Keep the new financial records and reconciliation separate during parallel operation.
 - Use the catalogue and payment machinery for membership purchase and annual renewal. Life membership has no recurring charge.

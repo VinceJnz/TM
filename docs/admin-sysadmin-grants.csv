@@ -2,6 +2,8 @@ group_name,resource,method,scope
 Admin,bookingV2,delete,own
 Admin,bookingV2,get,own
 Admin,bookingV2,post,own
+Admin,bookingV2Inventory,get,any
+Admin,bookingV2Inventory,post,any
 Admin,bookingV2Organiser,get,any
 Admin,bookingV2Organiser,post,any
 Admin,bookingVouchers,delete,any
@@ -29,7 +31,9 @@ Admin,users,put,any
 SysAdmin,bookingV2,delete,own
 SysAdmin,bookingV2,get,own
 SysAdmin,bookingV2,post,own
-SysAdmin,bookingV2Organiser,get,any
+SysAdmin,bookingV2Inventory,get,any
+Admin,bookingV2Inventory,post,any
+Admin,bookingV2Organiser,get,any
 SysAdmin,bookingV2Organiser,post,any
 SysAdmin,auth,delete,any
 SysAdmin,auth,get,any

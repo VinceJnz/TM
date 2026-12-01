@@ -30,6 +30,7 @@ type View struct {
 	doc, root, list, status js.Value
 	app                     *appCore.AppCore
 	organiser               bool
+	inventory               bool
 	cancel                  context.CancelFunc
 }
 
@@ -71,6 +72,10 @@ func (v *View) FetchItems() {
 	v.cancel = cancel
 	v.status = v.element(v.root, "p", "Loading trips...")
 	v.status.Call("setAttribute", "role", "status")
+	if v.inventory {
+		v.inventoryPage(ctx)
+		return
+	}
 	if v.organiser && v.app.HasAccess("bookingV2Organiser", []string{http.MethodPost}, []string{"any"}) {
 		v.createForm(ctx)
 	}

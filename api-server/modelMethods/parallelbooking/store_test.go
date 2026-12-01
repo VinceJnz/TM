@@ -101,6 +101,29 @@ func TestFreeTripAttendance(t *testing.T) {
 	if err != nil || len(names) != 1 {
 		t.Fatalf("roster exceeded capacity: %v, %v", names, err)
 	}
+	lodge, err := s.RegisterInventory(ctx, Inventory{Kind: "lodge", Name: "Club lodge", Units: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RegisterInventory(ctx, Inventory{Kind: "lodge", Name: "CLUB LODGE", Units: 4}); !errors.Is(err, ErrInventoryName) {
+		t.Fatalf("inventory name uniqueness: %v", err)
+	}
+	first := Allocation{InventoryID: lodge.ID, TripID: id, Arrival: date, Departure: endDate, Beds: 3}
+	if _, err := s.AllocateLodge(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	overlap := Allocation{InventoryID: lodge.ID, TripID: limited, Arrival: date, Departure: endDate, Beds: 2}
+	if _, err := s.AllocateLodge(ctx, overlap); !errors.Is(err, ErrLodgeCapacity) {
+		t.Fatalf("overlapping allocation: %v", err)
+	}
+	overlap.Beds = 1
+	if _, err := s.AllocateLodge(ctx, overlap); err != nil {
+		t.Fatal(err)
+	}
+	allocations, err := s.LodgeAllocations(ctx, lodge.ID)
+	if err != nil || len(allocations) != 2 {
+		t.Fatalf("lodge allocations: %v, %v", allocations, err)
+	}
 	var legacy int
 	if err := db.Get(&legacy, "SELECT count(*) FROM at_bookings"); err != nil || legacy != 0 {
 		t.Fatalf("legacy bookings=%d, error=%v", legacy, err)

@@ -112,6 +112,7 @@ func (v *View) buildAdminMenuItems() []menuItemSpec {
 		{title: "Payments", apiURL: paymentsView.ApiURL, element: paymentsView.New(v.document, v.events, v.appCore)},
 		{title: "Questionnaires", apiURL: questionnaireView.ApiURL, element: questionnaireView.New(v.document, v.appCore)},
 		{title: "Refunds", apiURL: refundsView.ApiURL, element: refundsView.New(v.document, v.events, v.appCore)},
+		{title: "Inventory (New)", apiURL: parallelBookingView.InventoryResource, element: parallelBookingView.NewInventory(v.document, v.appCore)},
 		{title: "Trips (New)", apiURL: parallelBookingView.OrganiserResource, element: parallelBookingView.New(v.document, v.appCore, true)},
 		{title: "Trips", apiURL: tripView.ApiURL, element: tripView.New(v.document, v.events, v.appCore)},
 		{title: "User", apiURL: userView.ApiURL, element: userView.New(v.document, v.events, v.appCore)},

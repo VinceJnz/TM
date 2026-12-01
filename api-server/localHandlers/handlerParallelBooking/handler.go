@@ -27,6 +27,8 @@ func Register(app *appCore.Config, router *mux.Router, schema string) {
 	const base = "/booking-v2"
 	const member = "bookingV2"
 	const organiser = "bookingV2Organiser"
+	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/allocations", "bookingV2Inventory", h.lodgeAllocations).Methods(http.MethodGet, http.MethodPost)
+	helpers.CapabilityRoute(router, base+"/inventory", "bookingV2Inventory", h.inventory).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/trips", member, h.list).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/trips/{id:[0-9]+}/attendance", member, h.attend).Methods(http.MethodPost, http.MethodDelete)
 	helpers.CapabilityRoute(router, base+"/trips/{id:[0-9]+}/people", member, h.people).Methods(http.MethodGet)
