@@ -11,6 +11,7 @@ import (
 )
 
 type Trip struct {
+	LeaderApproval         bool   `json:"leader_approval" db:"leader_approval"`
 	PaidEntry              bool   `json:"paid_entry" db:"paid_entry"`
 	ID                     int    `json:"id"`
 	Title                  string `json:"title"`
@@ -35,7 +36,7 @@ func (s Store) query(statement string) string {
 func (s Store) List(ctx context.Context, user int) ([]Trip, error) {
 	trips := []Trip{}
 	err := s.DB.SelectContext(ctx, &trips, s.query(`SELECT t.id,t.title,t.start_date::text AS start_date,t.end_date::text AS end_date,
- u.name AS leader,t.requirements,t.paid_entry,t.require_acknowledgement, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a
+ u.name AS leader,t.requirements,t.paid_entry,t.leader_approval,t.require_acknowledgement, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a
  WHERE a.trip_id=t.id AND a.booker_id=$1 AND (a.order_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_booking_orders paid WHERE paid.id=a.order_id AND paid.status='confirmed'))) AS joined, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a WHERE a.trip_id=t.id AND a.user_id=$1 AND (a.order_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_booking_orders paid WHERE paid.id=a.order_id AND paid.status='confirmed'))) AS attending
  FROM booking_v2.at_trips t JOIN st_users u ON u.id=t.leader_id
  WHERE t.start_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
@@ -48,11 +49,35 @@ func (s Store) Create(ctx context.Context, title, date, endDate, requirements st
 	return s.Publish(ctx, title, date, endDate, requirements, leader, nil, false)
 }
 func (s Store) Publish(ctx context.Context, title, date, endDate, requirements string, leader int, capacity *int, acknowledgement bool, paid ...bool) (int, error) {
+	policy := TripEntryPolicy{PaidEntry: len(paid) > 0 && paid[0]}
+	return s.PublishTrip(ctx, title, date, endDate, requirements, leader, capacity, acknowledgement, policy)
+}
+
+type TripEntryPolicy struct {
+	PaidEntry      bool
+	LeaderApproval bool
+}
+
+func (s Store) PublishTrip(ctx context.Context, title, date, endDate, requirements string, leader int, capacity *int, acknowledgement bool, policy TripEntryPolicy) (int, error) {
+	tx, err := s.DB.BeginTxx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
 	var id int
-	paidEntry := len(paid) > 0 && paid[0]
-	err := s.DB.GetContext(ctx, &id, s.query(`INSERT INTO booking_v2.at_trips(title,start_date,end_date,requirements,leader_id,max_participants,require_acknowledgement,paid_entry)
- SELECT $1,$2::date,$3::date,$4,$5,$6,$7,$8 WHERE $2::date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date RETURNING id`), title, date, endDate, requirements, leader, capacity, acknowledgement, paidEntry)
-	return id, err
+	err = tx.GetContext(ctx, &id, s.query(`INSERT INTO booking_v2.at_trips(title,start_date,end_date,requirements,leader_id,max_participants,require_acknowledgement,paid_entry,leader_approval)
+ SELECT $1,$2::date,$3::date,$4,$5,$6,$7,$8,$9 WHERE $2::date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date RETURNING id`),
+		title, date, endDate, requirements, leader, capacity, acknowledgement, policy.PaidEntry || policy.LeaderApproval, policy.LeaderApproval)
+	if err != nil {
+		return 0, err
+	}
+	if policy.LeaderApproval && !policy.PaidEntry {
+		if _, err = tx.ExecContext(ctx, s.query(`INSERT INTO booking_v2.at_trip_entry_variants(trip_id,name,amount_minor)
+   VALUES($1,'Free attendance',0)`), id); err != nil {
+			return 0, err
+		}
+	}
+	return id, tx.Commit()
 }
 
 type Person struct {

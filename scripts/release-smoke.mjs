@@ -433,6 +433,11 @@ const readonly=await send('Runtime.evaluate',{expression:"!Array.from(document.q
   assert.deepEqual(JSON.parse(hikePeople.body), [{id: 2, name: 'Other Member'}]);
   const groupAttendance = await request(`${prefix}/booking-v2/trips/1/attendance`, 'POST', {participant_ids: [1, 2]}, cookie);
   assert.equal(groupAttendance.status, 204);
+  const approvalRequest = await request(`${prefix}/booking-v2/trips/2/quote`, 'POST', {variant_id: 1}, cookie);
+  assert.equal(approvalRequest.status, 201, 'attendance request could not be submitted');
+  const pendingEntry = JSON.parse(approvalRequest.body);
+  assert.equal(pendingEntry.status, 'awaiting_approval');
+  assert.equal((await request(`${prefix}/booking-v2/reservations/${pendingEntry.id}`, 'POST', undefined, cookie)).status, 409);
 const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie);
   assert.equal(legacyLogout.status,405,'GET logout still mutates session state');
   assert.equal((await request(`${prefix}/bookings`,'GET',undefined,cookie)).status,200,'GET logout revoked the session');
@@ -573,6 +578,16 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   const adminLogin=await request(`${prefix}/auth/verify-otp`,'POST',{token:'synthetic-admin-otp'});
   assert.equal(adminLogin.status,200);
   const adminCookie=sessionCookie(adminLogin);
+  const approvals = await request(`${prefix}/booking-v2/organiser/2/approvals`, 'GET', undefined, adminCookie);
+  assert.equal(approvals.status, 200, 'leader approval queue could not be loaded');
+  assert.deepEqual(JSON.parse(approvals.body).map(row=>row.id), [pendingEntry.id]);
+  assert.equal((await request(`${prefix}/booking-v2/organiser/2/approvals/${pendingEntry.id}`, 'POST', {approve: true}, adminCookie)).status, 204);
+  const approvalRoster = await request(`${prefix}/booking-v2/organiser/2/roster`, 'GET', undefined, adminCookie);
+  assert.equal(approvalRoster.status, 200);
+  assert.equal(JSON.parse(approvalRoster.body).length, 1, 'approved attendee did not appear on the roster');
+  const openPayments = await request(`${prefix}/booking-v2/finance/open-checkouts`, 'GET', undefined, adminCookie);
+  assert.equal(openPayments.status, 200);
+  assert.deepEqual(JSON.parse(openPayments.body), []);
   const groupRoster = await request(`${prefix}/booking-v2/organiser/1/roster`, 'GET', undefined, adminCookie);
   assert.equal(groupRoster.status, 200);
   assert.equal(JSON.parse(groupRoster.body).length, 2, 'additional participant was not recorded');

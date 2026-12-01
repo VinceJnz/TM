@@ -18,7 +18,7 @@ func SupportsScope(resource, method, scope string) bool {
 		case "bookingv2", "bookingv2reservations", "bookingv2membership":
 			return method == "GET" || method == "POST" || method == "DELETE"
 		case "bookingv2organiser":
-			return method == "GET"
+			return method == "GET" || method == "POST"
 		case "auth":
 			return method == "GET"
 		case "trips":

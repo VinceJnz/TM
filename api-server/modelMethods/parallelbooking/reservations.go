@@ -237,7 +237,7 @@ func (s Store) CancelReservation(ctx context.Context, id, owner int) error {
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_booking_orders SET status='cancelled'
- WHERE id=$1 AND owner_id=$2 AND (status IN ('draft','cancelled') OR (status='confirmed' AND total_minor=0))`), id, owner)
+ WHERE id=$1 AND owner_id=$2 AND (status IN ('draft','awaiting_approval','cancelled') OR (status='confirmed' AND total_minor=0))`), id, owner)
 	if err != nil {
 		return err
 	}

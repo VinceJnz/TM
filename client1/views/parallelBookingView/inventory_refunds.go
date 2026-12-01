@@ -28,6 +28,7 @@ func NewFinance(doc js.Value, app *appCore.AppCore) *View {
 }
 
 func (v *View) financePage(ctx context.Context) {
+	v.inventoryDisclosure(v.root, "Open checkout attempts", func(panel js.Value) { v.loadOpenCheckouts(ctx, panel) })
 	v.list = v.element(v.root, "div", "")
 	v.loadFinance(ctx)
 }
@@ -73,4 +74,69 @@ func (v *View) renderFinance(ctx context.Context, item inventoryPayment) {
 			ID string `json:"refund_id"`
 		}{strings.TrimSpace(ref.Get("value").String())}
 	}, func() { v.loadFinance(ctx) })
+}
+
+func (v *View) loadOpenCheckouts(ctx context.Context, panel js.Value) {
+	panel.Set("textContent", "Loading open checkouts...")
+	go func() {
+		var items []struct {
+			ID          int    `json:"reservation_id"`
+			Buyer       string `json:"buyer"`
+			Product     string `json:"product"`
+			AmountMinor int64  `json:"amount_minor"`
+			Overdue     bool   `json:"overdue"`
+			HasSession  bool   `json:"has_session"`
+		}
+		path := financePath + "/open-checkouts"
+		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, path, &items, nil)
+		if ctx.Err() != nil || !panel.Get("isConnected").Bool() {
+			return
+		}
+		panel.Set("textContent", "")
+		if err != nil {
+			v.button(panel, "Retry open checkouts", func(_ js.Value) { v.loadOpenCheckouts(ctx, panel) })
+			return
+		}
+		if len(items) == 0 {
+			v.element(panel, "p", "No open checkout attempts.")
+		}
+		canReconcile := v.app.HasAccess("bookingV2Finance", []string{http.MethodPost}, []string{"any"})
+		for _, item := range items {
+			row := v.element(panel, "div", fmt.Sprintf("%s - %s, NZ$%d.%02d", item.Product, item.Buyer, item.AmountMinor/100, item.AmountMinor%100))
+			if item.Overdue {
+				v.element(row, "p", "Overdue")
+			}
+			if !item.HasSession {
+				v.element(row, "p", "Provider session not yet attached")
+			}
+			if !canReconcile {
+				continue
+			}
+			status := v.element(row, "p", "")
+			status.Call("setAttribute", "role", "status")
+			v.button(row, "Check payment status", func(button js.Value) {
+				button.Set("disabled", true)
+				go func() {
+					var result struct {
+						State string `json:"status"`
+					}
+					err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, path+"/"+strconv.Itoa(item.ID), &result, nil)
+					if ctx.Err() != nil {
+						return
+					}
+					button.Set("disabled", false)
+					if err != nil {
+						v.reservationError(status, err, "Could not check payment status.")
+						return
+					}
+					if result.State == "open" {
+						status.Set("textContent", "Payment remains open.")
+						return
+					}
+					v.loadOpenCheckouts(ctx, panel)
+					v.loadFinance(ctx)
+				}()
+			})
+		}
+	}()
 }

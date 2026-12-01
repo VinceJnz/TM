@@ -176,3 +176,30 @@ func (s Store) DeferInventoryReconciliation(ctx context.Context, id int) error {
  WHERE reservation_id=$1 AND state='open'`), id)
 	return err
 }
+
+type OpenOrderCheckout struct {
+	ReservationID int    `json:"reservation_id" db:"reservation_id"`
+	Buyer         string `json:"buyer"`
+	Product       string `json:"product"`
+	AmountMinor   int64  `json:"amount_minor" db:"amount_minor"`
+	Overdue       bool   `json:"overdue"`
+	HasSession    bool   `json:"has_session" db:"has_session"`
+}
+
+func (s Store) OpenOrderCheckouts(ctx context.Context) ([]OpenOrderCheckout, error) {
+	items := []OpenOrderCheckout{}
+	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT r.id AS reservation_id,u.name AS buyer,r.inventory_name AS product,
+ c.amount_minor,c.expires_at<=CURRENT_TIMESTAMP AS overdue,c.session_id IS NOT NULL AS has_session
+ FROM booking_v2.at_reservation_checkout c JOIN booking_v2.at_booking_orders r ON r.id=c.reservation_id
+ JOIN st_users u ON u.id=r.owner_id WHERE c.state='open'
+ ORDER BY c.expires_at,c.id LIMIT 100`))
+	return items, err
+}
+
+func (s Store) OpenOrderCheckoutOwner(ctx context.Context, id int) (int, error) {
+	var owner int
+	err := s.DB.GetContext(ctx, &owner, s.query(`SELECT r.owner_id FROM booking_v2.at_booking_orders r
+ JOIN booking_v2.at_reservation_checkout c ON c.reservation_id=r.id
+ WHERE r.id=$1 AND c.state='open'`), id)
+	return owner, err
+}

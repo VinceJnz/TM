@@ -68,3 +68,9 @@ WITH plan AS (
 )
 INSERT INTO booking_v2.at_membership_prices(plan_id,effective_on,amount_minor)
 SELECT id,CURRENT_DATE-1,0 FROM plan;
+WITH approval_trip AS (
+  INSERT INTO booking_v2.at_trips(title,start_date,end_date,leader_id,requirements,paid_entry,leader_approval)
+  VALUES('Synthetic approval hike',CURRENT_DATE+2,CURRENT_DATE+3,3,'',true,true) RETURNING id
+)
+INSERT INTO booking_v2.at_trip_entry_variants(trip_id,name,amount_minor)
+SELECT id,'Free attendance',0 FROM approval_trip;

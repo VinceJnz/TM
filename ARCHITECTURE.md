@@ -704,10 +704,15 @@ Migration 0054 publishes individual, couple, family, youth, and life membership 
 
 Migration 0055 adds explicit trip-entry variants. A trip can keep direct free confirmation or require an entry variant. A quote covers the selected participants at the chosen per-person rate. Checkout holds capacity, and only confirmed places are shown on the roster. Verified expiry or a full refund releases the held places.
 
+Migration 0056 adds optional leader approval. Members can withdraw a waiting request before payment. An assigned leader with the organiser capability, or an any-scope organiser, can approve or decline requests. Approval confirms zero-priced attendance immediately when capacity is available. For paid entry it opens a 24-hour price review before checkout and the payment hold.
+
+The finance view lists open checkout attempts and lets any-scope finance staff check provider status. Operator reconciliation uses the same verified transition as customer and automated recovery.
+
+Focused PostgreSQL checks on 2 December 2026 passed for annual renewal, lifetime eligibility, paid trip capacity and roster confirmation, leader-scoped approval, and open checkout visibility. Go vet, the protected route checks, and the standard Go WASM build passed.
+
 ### Remaining milestones
 
-- Add optional leader approval for trips that require individual assessment.
 - Keep one source of availability per physical inventory pool when retiring the current booking system.
 
-- Add operator review of payment exceptions. Verify the new checkout against Stripe test mode before workstation acceptance.
+- Verify the new checkout against Stripe test mode before workstation acceptance.
 - Keep both interfaces available for workstation comparison. Retire current flows and consolidate schemas only after the owner requests replacement.

@@ -95,7 +95,11 @@ func (v *View) tripEntryForm(ctx context.Context, panel js.Value, item trip, bas
 		check.Set("required", true)
 		acknowledged = func() bool { return check.Get("checked").Bool() }
 	}
-	v.inventorySubmit(ctx, form, "Review trip price", base+"/quote", func() any {
+	action := "Review trip price"
+	if item.LeaderApproval {
+		action = "Request leader approval"
+	}
+	v.inventorySubmit(ctx, form, action, base+"/quote", func() any {
 		variantID, err := strconv.Atoi(selectVariant.Get("value").String())
 		if err != nil {
 			return nil
@@ -107,4 +111,80 @@ func (v *View) tripEntryForm(ctx context.Context, panel js.Value, item trip, bas
 			VoucherCode  string `json:"voucher_code,omitempty"`
 		}{variantID, people(), acknowledged(), voucher.Get("value").String()}
 	}, func() { js.Global().Get("location").Set("hash", "/bookingv2reservations") })
+}
+
+func (v *View) tripApprovalQueue(ctx context.Context, row js.Value, id string) {
+	endpoint := "/booking-v2/organiser/" + id + "/approvals"
+	v.inventoryDisclosure(row, "Attendance approvals", func(panel js.Value) {
+		var load func()
+		load = func() {
+			panel.Set("textContent", "Loading approvals...")
+			go func() {
+				var items []struct {
+					ID           int    `json:"id"`
+					Booker       string `json:"booker"`
+					Participants string `json:"participants"`
+					Variant      string `json:"variant"`
+				}
+				err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, endpoint, &items, nil)
+				if ctx.Err() != nil || !panel.Get("isConnected").Bool() {
+					return
+				}
+				panel.Set("textContent", "")
+				if err != nil {
+					v.button(panel, "Retry approvals", func(_ js.Value) { load() })
+					return
+				}
+				if len(items) == 0 {
+					v.element(panel, "p", "No requests awaiting approval.")
+				}
+				canReview := v.app.HasAccess("bookingV2Organiser", []string{http.MethodPost}, []string{"own", "any"})
+				for _, item := range items {
+					line := v.element(panel, "div", "Booked by "+item.Booker+" - "+item.Participants+" - "+item.Variant)
+					if canReview {
+						v.tripApprovalActions(ctx, line, endpoint+"/"+strconv.Itoa(item.ID), load)
+					}
+				}
+			}()
+		}
+		load()
+	})
+}
+
+func (v *View) tripApprovalActions(ctx context.Context, row js.Value, endpoint string, reload func()) {
+	actions := v.element(row, "div", "")
+	status := v.element(row, "p", "")
+	status.Call("setAttribute", "role", "status")
+	busy := false
+	for _, decision := range []struct {
+		label   string
+		approve bool
+	}{{"Approve attendance", true}, {"Decline attendance", false}} {
+		v.button(actions, decision.label, func(_ js.Value) {
+			if busy {
+				return
+			}
+			if !decision.approve && !js.Global().Call("confirm", "Decline this attendance request?").Bool() {
+				return
+			}
+			busy = true
+			actions.Set("inert", true)
+			go func() {
+				input := struct {
+					Approve bool `json:"approve"`
+				}{Approve: decision.approve}
+				err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, endpoint, nil, input)
+				if ctx.Err() != nil {
+					return
+				}
+				busy = false
+				actions.Set("inert", false)
+				if err != nil {
+					v.reservationError(status, err, "Could not review the request.")
+					return
+				}
+				reload()
+			}()
+		})
+	}
 }

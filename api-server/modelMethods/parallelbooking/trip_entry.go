@@ -47,10 +47,11 @@ func (s Store) QuoteTripEntry(ctx context.Context, trip, booker int, request Tri
 		Arrival         string
 		Departure       string
 		Price           int64
+		Approval        bool `db:"leader_approval"`
 		Acknowledgement bool `db:"require_acknowledgement"`
 	}
 	err = tx.GetContext(ctx, &admission, s.query(`SELECT v.name,t.title,t.start_date::text AS arrival,(t.end_date+1)::text AS departure,
- v.amount_minor AS price,t.require_acknowledgement FROM booking_v2.at_trips t
+ v.amount_minor AS price,t.require_acknowledgement,t.leader_approval FROM booking_v2.at_trips t
  JOIN booking_v2.at_trip_entry_variants v ON v.trip_id=t.id
  WHERE t.id=$1 AND v.id=$2 AND t.paid_entry AND t.end_date-t.start_date<366
  AND t.start_date>=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date`), trip, request.VariantID)
@@ -77,10 +78,14 @@ func (s Store) QuoteTripEntry(ctx context.Context, trip, booker int, request Tri
 	if err = s.applyInventoryVoucher(ctx, tx, &item, request.VoucherCode); err != nil {
 		return Reservation{}, err
 	}
+	state := "draft"
+	if admission.Approval {
+		state = "awaiting_approval"
+	}
 	err = tx.QueryRowContext(ctx, s.query(`INSERT INTO booking_v2.at_booking_orders
- (owner_id,trip_id,trip_entry,arrival,departure,units,inventory_name,variant_name,charging_unit,total_minor,voucher_id,discount_minor)
- VALUES($1,$2,true,$3,$4,$5,$6,$7,'entry',$8,$9,$10) RETURNING id,status,expires_at`),
-		booker, trip, item.Arrival, item.Departure, item.Units, item.InventoryName, item.VariantName, item.TotalMinor, item.VoucherID, item.DiscountMinor).Scan(&item.ID, &item.Status, &item.ExpiresAt)
+ (owner_id,trip_id,trip_entry,arrival,departure,units,inventory_name,variant_name,charging_unit,total_minor,voucher_id,discount_minor,status)
+ VALUES($1,$2,true,$3,$4,$5,$6,$7,'entry',$8,$9,$10,$11) RETURNING id,status,expires_at`),
+		booker, trip, item.Arrival, item.Departure, item.Units, item.InventoryName, item.VariantName, item.TotalMinor, item.VoucherID, item.DiscountMinor, state).Scan(&item.ID, &item.Status, &item.ExpiresAt)
 	if err != nil {
 		return Reservation{}, err
 	}

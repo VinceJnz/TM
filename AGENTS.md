@@ -186,3 +186,5 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 
 - Apply the pending booking migrations with the migration role and refresh the runtime grants before starting the candidate API. Verify free-trip creation, own attendance, and roster authorization with disposable PostgreSQL and the release smoke checks.
 - In the parallel schema, use `at_` for application tables, `et_` for lookup tables, and `st_` for security tables. Follow existing workflows for ordinary behavior and carry forward the agreed requirements in the architecture guide.
+- In the parallel booking workflow, let the member select the variant and record the quoted prices in integer NZ cents. Keep the legacy Cost Group design until the owner requests a cutover. Store trip attendance, inventory stock, and membership coverage under their respective rules.
+- Route verified inventory, membership, and trip-entry payment events to the parallel ledger. Release stock and trip places on authoritative expiry or full verified refund while preserving the payment, refund, and quote records.

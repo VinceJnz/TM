@@ -16,6 +16,7 @@ const OrganiserResource = "/bookingV2Organiser"
 
 type trip struct {
 	PaidEntry              bool   `json:"paid_entry"`
+	LeaderApproval         bool   `json:"leader_approval"`
 	ID                     int    `json:"id"`
 	Title                  string `json:"title"`
 	Date                   string `json:"date"`
@@ -156,6 +157,9 @@ func (v *View) renderTrip(ctx context.Context, item trip) {
 		if item.PaidEntry {
 			v.tripEntryAdmin(ctx, row, id)
 		}
+		if item.LeaderApproval {
+			v.tripApprovalQueue(ctx, row, id)
+		}
 		roster := v.element(row, "ul", "")
 		v.button(row, "Load roster", func(button js.Value) {
 			button.Set("disabled", true)
@@ -264,6 +268,8 @@ func (v *View) createForm(ctx context.Context) {
 	requireAck.Set("type", "checkbox")
 	paid := v.element(v.element(form, "label", "Require an entry variant "), "input", "")
 	paid.Set("type", "checkbox")
+	approval := v.element(v.element(form, "label", "Require leader approval before booking "), "input", "")
+	approval.Set("type", "checkbox")
 	submit := v.element(form, "button", "Publish trip")
 	submit.Set("type", "submit")
 	v.element(form, "p", "You will be listed as the trip leader.")
@@ -278,7 +284,8 @@ func (v *View) createForm(ctx context.Context) {
 			Capacity               *int   `json:"max_participants,omitempty"`
 			RequireAcknowledgement bool   `json:"require_acknowledgement"`
 			PaidEntry              bool   `json:"paid_entry"`
-		}{Title: title.Get("value").String(), Date: date.Get("value").String(), EndDate: end.Get("value").String(), Requirements: requirements.Get("value").String(), RequireAcknowledgement: requireAck.Get("checked").Bool(), PaidEntry: paid.Get("checked").Bool()}
+			LeaderApproval         bool   `json:"leader_approval"`
+		}{Title: title.Get("value").String(), Date: date.Get("value").String(), EndDate: end.Get("value").String(), Requirements: requirements.Get("value").String(), RequireAcknowledgement: requireAck.Get("checked").Bool(), PaidEntry: paid.Get("checked").Bool(), LeaderApproval: approval.Get("checked").Bool()}
 		if value := capacity.Get("value").String(); value != "" {
 			limit, err := strconv.Atoi(value)
 			if err != nil {

@@ -109,7 +109,7 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 	if item.DiscountMinor > 0 {
 		v.element(row, "p", fmt.Sprintf("Voucher discount NZ$%d.%02d", item.DiscountMinor/100, item.DiscountMinor%100))
 	}
-	labels := map[string]string{"draft": "Price review", "confirmed": "Confirmed", "cancelled": "Cancelled", "pending_payment": "Payment pending"}
+	labels := map[string]string{"awaiting_approval": "Awaiting leader approval", "declined": "Declined", "draft": "Price review", "confirmed": "Confirmed", "cancelled": "Cancelled", "pending_payment": "Payment pending"}
 	state := labels[item.Status]
 	if item.RefundedMinor > 0 {
 		v.element(row, "p", fmt.Sprintf("Refunded NZ$%d.%02d", item.RefundedMinor/100, item.RefundedMinor%100))
@@ -159,7 +159,7 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 	if item.Status == "pending_payment" && v.reservationAccess(http.MethodPost) {
 		v.reservationPaymentActions(ctx, row, endpoint, true)
 	}
-	if v.reservationAccess(http.MethodDelete) && (item.Status == "draft" || (item.Status == "confirmed" && item.TotalMinor == 0)) {
+	if v.reservationAccess(http.MethodDelete) && (item.Status == "draft" || item.Status == "awaiting_approval" || (item.Status == "confirmed" && item.TotalMinor == 0)) {
 		run(http.MethodDelete, "Cancel reservation")
 	}
 }

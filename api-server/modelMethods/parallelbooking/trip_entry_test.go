@@ -53,6 +53,10 @@ func TestTripEntryHoldsCapacityAndConfirmsAfterPayment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	open, err := store.OpenOrderCheckouts(ctx)
+	if err != nil || len(open) != 1 || open[0].ReservationID != first.ID || open[0].AmountMinor != 1000 {
+		t.Fatalf("open payment queue: %v, %v", open, err)
+	}
 	if _, err := store.PrepareInventoryCheckout(ctx, second.ID, 102, "other@example.test", "https://example.test"); !errors.Is(err, ErrTripFull) {
 		t.Fatalf("payment hold did not consume capacity: %v", err)
 	}
@@ -64,5 +68,36 @@ func TestTripEntryHoldsCapacityAndConfirmsAfterPayment(t *testing.T) {
 	}
 	if names, err := store.Roster(ctx, trip, 100, false); err != nil || len(names) != 1 || names[0] != "Hiker" {
 		t.Fatalf("paid roster: %v, %v", names, err)
+	}
+	approvalTrip, err := store.PublishTrip(ctx, "Approval hike", date, date, "Bring boots", 100, &count, true, TripEntryPolicy{LeaderApproval: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	choices, err := store.TripEntryVariants(ctx, approvalTrip)
+	if err != nil || len(choices) != 1 || choices[0].AmountMinor != 0 {
+		t.Fatalf("free approval options: %v, %v", choices, err)
+	}
+	waiting, err := store.QuoteTripEntry(ctx, approvalTrip, 101, TripEntryRequest{VariantID: choices[0].ID, Acknowledged: true})
+	if err != nil || waiting.Status != "awaiting_approval" {
+		t.Fatalf("pending approval=%+v error=%v", waiting, err)
+	}
+	if err := store.ConfirmFreeReservation(ctx, waiting.ID, 101); !errors.Is(err, ErrReservationClosed) {
+		t.Fatalf("confirmation bypassed leader approval: %v", err)
+	}
+	if _, err := store.TripApprovals(ctx, approvalTrip, 102, false); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("unassigned member read approvals: %v", err)
+	}
+	approvals, err := store.TripApprovals(ctx, approvalTrip, 100, false)
+	if err != nil || len(approvals) != 1 || approvals[0].Participants != "Hiker" {
+		t.Fatalf("leader approvals: %v, %v", approvals, err)
+	}
+	if err := store.ReviewTripApproval(ctx, approvalTrip, waiting.ID, 102, false, true); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("unassigned reviewer approved request: %v", err)
+	}
+	if err := store.ReviewTripApproval(ctx, approvalTrip, waiting.ID, 100, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := store.Roster(ctx, approvalTrip, 100, false); err != nil || len(names) != 1 || names[0] != "Hiker" {
+		t.Fatalf("approved roster: %v, %v", names, err)
 	}
 }
