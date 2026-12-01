@@ -109,6 +109,7 @@ func (v *View) inventoryForm(ctx context.Context) {
 }
 
 type allocation struct {
+	Released    bool   `json:"released,omitempty"`
 	ID          int    `json:"id,omitempty"`
 	InventoryID int    `json:"inventory_id,omitempty"`
 	Trip        int    `json:"trip_id"`
@@ -143,7 +144,14 @@ func (v *View) allocationDisclosure(ctx context.Context, row js.Value, item inve
 				v.element(panel, "p", "No beds set aside for trips.")
 			}
 			for _, a := range allocations {
-				v.element(panel, "p", a.TripTitle+" - "+a.Arrival+" to "+a.Departure+" - "+strconv.Itoa(a.Beds)+" beds")
+				line := v.element(panel, "div", a.TripTitle+" - "+a.Arrival+" to "+a.Departure+" - "+strconv.Itoa(a.Beds)+" beds")
+				if a.Released {
+					v.element(line, "span", " (released)")
+					continue
+				}
+				if v.app.HasAccess("bookingV2Inventory", []string{http.MethodDelete}, []string{"any"}) {
+					v.releaseAllocationButton(ctx, line, endpoint+"/"+strconv.Itoa(a.ID), load)
+				}
 			}
 			if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) &&
 				v.app.HasAccess("bookingV2Organiser", []string{http.MethodGet}, []string{"any"}) {
@@ -224,5 +232,26 @@ func (v *View) allocationForm(ctx context.Context, panel js.Value, capacity int,
 			reload()
 		}()
 		return nil
+	})
+}
+
+func (v *View) releaseAllocationButton(ctx context.Context, row js.Value, path string, reload func()) {
+	v.button(row, "Release unused beds", func(button js.Value) {
+		if !js.Global().Call("confirm", "Release unused beds to general availability? Existing reservations will retain their places.").Bool() {
+			return
+		}
+		button.Set("disabled", true)
+		go func() {
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodDelete, path, nil, nil)
+			if ctx.Err() != nil {
+				return
+			}
+			button.Set("disabled", false)
+			if err != nil {
+				v.reservationError(v.status, err, "Could not release the allocation.")
+				return
+			}
+			reload()
+		}()
 	})
 }

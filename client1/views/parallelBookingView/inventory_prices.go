@@ -10,10 +10,13 @@ import (
 )
 
 type inventoryVariant struct {
-	ID           int    `json:"id,omitempty"`
-	Name         string `json:"name"`
-	ChargingUnit string `json:"charging_unit"`
-	MemberOnly   bool   `json:"member_only"`
+	MemberStatusID *int   `json:"member_status_id,omitempty"`
+	AgeGroupID     *int   `json:"age_group_id,omitempty"`
+	SeasonID       *int   `json:"season_id,omitempty"`
+	ID             int    `json:"id,omitempty"`
+	Name           string `json:"name"`
+	ChargingUnit   string `json:"charging_unit"`
+	MemberOnly     bool   `json:"member_only"`
 }
 
 type inventoryPrice struct {
@@ -86,8 +89,18 @@ func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint 
 	}
 	memberOnly := v.element(v.element(form, "label", "Members only "), "input", "")
 	memberOnly.Set("type", "checkbox")
+	membership := v.element(v.element(form, "label", "Membership category "), "select", "")
+	age := v.element(v.element(form, "label", "Age group "), "select", "")
+	season := v.element(v.element(form, "label", "Season "), "select", "")
+	for _, node := range []js.Value{membership, age, season} {
+		v.element(node, "option", "Any").Set("value", "")
+	}
+	v.loadPricingOptions(ctx, form, membership, age, season)
 	v.inventorySubmit(ctx, form, "Register variant", endpoint, func() any {
-		return inventoryVariant{Name: name.Get("value").String(), ChargingUnit: unit.Get("value").String(), MemberOnly: memberOnly.Get("checked").Bool()}
+		if memberOnly.Get("checked").Bool() && optionID(membership) != nil {
+			return nil
+		}
+		return inventoryVariant{Name: name.Get("value").String(), ChargingUnit: unit.Get("value").String(), MemberOnly: memberOnly.Get("checked").Bool(), MemberStatusID: optionID(membership), AgeGroupID: optionID(age), SeasonID: optionID(season)}
 	}, reload)
 }
 
@@ -168,4 +181,50 @@ func (v *View) inventorySubmit(ctx context.Context, form js.Value, label, endpoi
 		}()
 		return nil
 	})
+}
+
+func optionID(selectEl js.Value) *int {
+	value, err := strconv.Atoi(selectEl.Get("value").String())
+	if err != nil {
+		return nil
+	}
+	return &value
+}
+
+func (v *View) loadPricingOptions(ctx context.Context, parent, membership, age, season js.Value) {
+	status := v.element(parent, "p", "Loading eligibility choices...")
+	status.Call("setAttribute", "role", "status")
+	go func() {
+		type choice struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		}
+		var options struct {
+			Memberships []choice `json:"memberships"`
+			AgeGroups   []choice `json:"age_groups"`
+			Seasons     []choice `json:"seasons"`
+		}
+		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, inventoryPath+"/pricing-options", &options, nil)
+		if ctx.Err() != nil || !parent.Get("isConnected").Bool() {
+			return
+		}
+		if err != nil {
+			status.Set("textContent", "Eligibility choices could not load.")
+			v.button(status, "Retry eligibility choices", func(button js.Value) {
+				button.Set("disabled", true)
+				status.Call("remove")
+				v.loadPricingOptions(ctx, parent, membership, age, season)
+			})
+			return
+		}
+		status.Set("textContent", "")
+		for _, group := range []struct {
+			node    js.Value
+			choices []choice
+		}{{membership, options.Memberships}, {age, options.AgeGroups}, {season, options.Seasons}} {
+			for _, item := range group.choices {
+				v.element(group.node, "option", item.Name).Set("value", strconv.Itoa(item.ID))
+			}
+		}
+	}()
 }

@@ -6,10 +6,13 @@ import (
 )
 
 type InventoryVariant struct {
-	ID           int    `json:"id"`
-	Name         string `json:"name"`
-	ChargingUnit string `json:"charging_unit" db:"charging_unit"`
-	MemberOnly   bool   `json:"member_only" db:"member_only"`
+	MemberStatusID *int   `json:"member_status_id,omitempty" db:"member_status_id"`
+	AgeGroupID     *int   `json:"age_group_id,omitempty" db:"age_group_id"`
+	SeasonID       *int   `json:"season_id,omitempty" db:"season_id"`
+	ID             int    `json:"id"`
+	Name           string `json:"name"`
+	ChargingUnit   string `json:"charging_unit" db:"charging_unit"`
+	MemberOnly     bool   `json:"member_only" db:"member_only"`
 }
 
 type InventoryPrice struct {
@@ -22,16 +25,19 @@ var ErrPriceExists = errors.New("a price already starts on that date")
 
 func (s Store) InventoryVariants(ctx context.Context, inventoryID int) ([]InventoryVariant, error) {
 	items := []InventoryVariant{}
-	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT id,name,charging_unit,member_only FROM booking_v2.at_inventory_variants
+	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT id,name,charging_unit,member_only,member_status_id,age_group_id,season_id FROM booking_v2.at_inventory_variants
  WHERE inventory_id=$1 ORDER BY lower(name),id LIMIT 100`), inventoryID)
 	return items, err
 }
 
 func (s Store) RegisterInventoryVariant(ctx context.Context, inventoryID int, in InventoryVariant) (InventoryVariant, error) {
-	err := s.DB.GetContext(ctx, &in, s.query(`INSERT INTO booking_v2.at_inventory_variants(inventory_id,name,charging_unit,member_only)
- SELECT id,$2,$3,$4 FROM booking_v2.at_inventory WHERE id=$1
+	err := s.DB.GetContext(ctx, &in, s.query(`INSERT INTO booking_v2.at_inventory_variants(inventory_id,name,charging_unit,member_only,member_status_id,age_group_id,season_id)
+ SELECT id,$2,$3,$4,$5,$6,$7 FROM booking_v2.at_inventory WHERE id=$1
  AND ((kind='lodge' AND $3='night') OR (kind='equipment' AND $3 IN ('day','week')))
- ON CONFLICT DO NOTHING RETURNING id,name,charging_unit,member_only`), inventoryID, in.Name, in.ChargingUnit, in.MemberOnly)
+ AND ($5::integer IS NULL OR EXISTS(SELECT 1 FROM et_member_status WHERE id=$5))
+ AND ($6::integer IS NULL OR EXISTS(SELECT 1 FROM et_user_age_groups WHERE id=$6))
+ AND ($7::integer IS NULL OR EXISTS(SELECT 1 FROM et_seasons WHERE id=$7 AND start_day BETWEEN 1 AND 365 AND length BETWEEN 1 AND 365))
+ ON CONFLICT DO NOTHING RETURNING id,name,charging_unit,member_only,member_status_id,age_group_id,season_id`), inventoryID, in.Name, in.ChargingUnit, in.MemberOnly, in.MemberStatusID, in.AgeGroupID, in.SeasonID)
 	if errors.Is(err, ErrUnavailable) {
 		return InventoryVariant{}, ErrVariantUnavailable
 	}
@@ -61,4 +67,27 @@ func (s Store) PublishInventoryPrice(ctx context.Context, inventoryID, variantID
 		return ErrPriceExists
 	}
 	return nil
+}
+
+type PricingOption struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+type InventoryPricingOptions struct {
+	Memberships []PricingOption `json:"memberships"`
+	AgeGroups   []PricingOption `json:"age_groups"`
+	Seasons     []PricingOption `json:"seasons"`
+}
+
+func (s Store) PricingOptions(ctx context.Context) (InventoryPricingOptions, error) {
+	items := InventoryPricingOptions{[]PricingOption{}, []PricingOption{}, []PricingOption{}}
+	if err := s.DB.SelectContext(ctx, &items.Memberships, `SELECT id,status AS name FROM et_member_status ORDER BY lower(status),id`); err != nil {
+		return items, err
+	}
+	if err := s.DB.SelectContext(ctx, &items.AgeGroups, `SELECT id,age_group AS name FROM et_user_age_groups ORDER BY lower(age_group),id`); err != nil {
+		return items, err
+	}
+	err := s.DB.SelectContext(ctx, &items.Seasons, `SELECT id,season AS name FROM et_seasons WHERE start_day BETWEEN 1 AND 365 AND length BETWEEN 1 AND 365 ORDER BY lower(season),id`)
+	return items, err
 }

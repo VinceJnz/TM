@@ -1,12 +1,14 @@
 package handlerParallelBooking
 
 import (
+	"api-server/v2/app/services/inventorycheckout"
 	"api-server/v2/localHandlers/helpers"
 	"api-server/v2/modelMethods/parallelbooking"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -14,6 +16,9 @@ import (
 
 func (h Handler) registerReservations(router *mux.Router, base string) {
 	const resource = "bookingV2Reservations"
+	helpers.CapabilityRoute(router, base+"/{id:[0-9]+}/quote", resource, h.inventoryQuoteLines).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, base+"/{id:[0-9]+}/checkout", resource, h.checkoutReservation).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, base+"/{id:[0-9]+}/reconcile", resource, h.reconcileReservation).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, base, resource, h.reservations).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/inventory", resource, h.reservationInventory).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants", resource, h.reservationVariants).Methods(http.MethodGet)
@@ -35,9 +40,10 @@ func (h Handler) reservations(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&input)
+	input.VoucherCode = strings.ToUpper(strings.TrimSpace(input.VoucherCode))
 	from, fromErr := time.Parse("2006-01-02", input.Arrival)
 	to, toErr := time.Parse("2006-01-02", input.Departure)
-	if err != nil || decoder.Decode(new(any)) != io.EOF || input.InventoryID <= 0 || input.VariantID <= 0 || input.Units < 1 || input.Units > 10000 ||
+	if err != nil || decoder.Decode(new(any)) != io.EOF || input.InventoryID <= 0 || input.VariantID <= 0 || input.Units < 1 || input.Units > 10000 || (input.VoucherCode != "" && !inventoryVoucherCode.MatchString(input.VoucherCode)) ||
 		(input.TripID != nil && *input.TripID <= 0) || (input.AllocationID != nil && *input.AllocationID <= 0) ||
 		fromErr != nil || toErr != nil || from.Year() < 1 || !to.After(from) || to.Sub(from) > 366*24*time.Hour {
 		helpers.WriteError(w, 400, "invalid_reservation", "Choose valid stock, variant, dates and quantity")
@@ -94,6 +100,10 @@ func (h Handler) confirmReservation(w http.ResponseWriter, r *http.Request) {
 
 func respondReservation(w http.ResponseWriter, status int, result any, err error) {
 	switch {
+	case errors.Is(err, parallelbooking.ErrInventoryVoucher):
+		helpers.WriteError(w, 409, "voucher_unavailable", "This voucher is unavailable for the selected variant")
+	case errors.Is(err, parallelbooking.ErrInventoryCheckout):
+		helpers.WriteError(w, 409, "checkout_unavailable", "Checkout is unavailable. Check payment status or request a new price review.")
 	case errors.Is(err, parallelbooking.ErrUnavailable):
 		helpers.WriteError(w, 404, "reservation_unavailable", "Reservation or selected stock is unavailable")
 	case errors.Is(err, parallelbooking.ErrReservationCapacity):
@@ -107,4 +117,54 @@ func respondReservation(w http.ResponseWriter, status int, result any, err error
 	default:
 		respond(w, status, result, err)
 	}
+}
+
+func (h Handler) checkoutReservation(w http.ResponseWriter, r *http.Request) {
+	session := h.session(w, r)
+	if session == nil {
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id == 0 {
+		return
+	}
+	if h.app.PaymentSvc == nil || h.app.PaymentSvc.Client == nil {
+		helpers.WriteError(w, 503, "provider_unavailable", "Payment service is unavailable")
+		return
+	}
+	payment := inventorycheckout.Service{Store: h.store, Provider: h.app.PaymentSvc}
+	origin := strings.TrimSuffix(h.app.PaymentSvc.Domain, h.app.Settings.APIprefix)
+	url, err := payment.Start(r.Context(), id, session.UserID, session.Email, origin+"/#/bookingv2reservations")
+	respondReservation(w, 200, map[string]string{"checkout_url": url}, err)
+}
+
+func (h Handler) reconcileReservation(w http.ResponseWriter, r *http.Request) {
+	session := h.session(w, r)
+	if session == nil {
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id == 0 {
+		return
+	}
+	if h.app.PaymentSvc == nil || h.app.PaymentSvc.Client == nil {
+		helpers.WriteError(w, 503, "provider_unavailable", "Payment service is unavailable")
+		return
+	}
+	payment := inventorycheckout.Service{Store: h.store, Provider: h.app.PaymentSvc}
+	state, err := payment.Reconcile(r.Context(), id, session.UserID)
+	respondReservation(w, 200, map[string]string{"status": state}, err)
+}
+
+func (h Handler) inventoryQuoteLines(w http.ResponseWriter, r *http.Request) {
+	session := h.session(w, r)
+	if session == nil {
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id == 0 {
+		return
+	}
+	lines, err := h.store.InventoryQuoteLines(r.Context(), id, session.UserID)
+	respondReservation(w, 200, lines, err)
 }

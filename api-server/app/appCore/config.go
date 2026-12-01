@@ -5,9 +5,12 @@ import (
 	"api-server/v2/app/gateways/oAuthGateway/oAuthGateway"
 	"api-server/v2/app/gateways/stripe"
 	"api-server/v2/app/services/checkout"
+	"api-server/v2/app/services/inventorycheckout"
 	"api-server/v2/app/services/notifications"
+	"api-server/v2/internal/bookingschema"
 	"api-server/v2/migrations"
 	notificationStore "api-server/v2/modelMethods/notifications"
+	"api-server/v2/modelMethods/parallelbooking"
 	"api-server/v2/models"
 	"context"
 	"errors"
@@ -105,7 +108,22 @@ func (c *Config) Run(ctx context.Context) error {
 		paymentCtx, cancel := context.WithCancel(ctx)
 		c.paymentStop = cancel
 		c.paymentDone = make(chan struct{})
-		go func() { defer close(c.paymentDone); checkout.New(c.Db, c.PaymentSvc).RunRecovery(paymentCtx) }()
+		var schema string
+		if err := c.Db.GetContext(ctx, &schema, "SELECT current_schema()"); err != nil {
+			close(c.paymentDone)
+			return err
+		}
+		go func() {
+			defer close(c.paymentDone)
+			inventoryDone := make(chan struct{})
+			go func() {
+				defer close(inventoryDone)
+				service := inventorycheckout.Service{Store: parallelbooking.Store{DB: c.Db, Schema: bookingschema.Name(schema)}, Provider: c.PaymentSvc}
+				service.RunRecovery(paymentCtx)
+			}()
+			checkout.New(c.Db, c.PaymentSvc).RunRecovery(paymentCtx)
+			<-inventoryDone
+		}()
 	}
 	log.Printf(debugTag+"Run() Stripe gateway initialized with domain: %s", domain)
 	if c.Settings.DevMode && c.Settings.StripeWebhookSecret == "" {

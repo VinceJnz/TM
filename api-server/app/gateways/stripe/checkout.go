@@ -36,6 +36,10 @@ func (g *Gateway) Create(ctx context.Context, a paymentLedger.Attempt) (checkout
 	params := &stripe.CheckoutSessionParams{
 		LineItems: []*stripe.CheckoutSessionLineItemParams{{PriceData: &stripe.CheckoutSessionLineItemPriceDataParams{Currency: stripe.String("nzd"), UnitAmount: stripe.Int64(a.Amount), ProductData: product}, Quantity: stripe.Int64(1)}},
 		Mode:      stripe.String("payment"), ExpiresAt: stripe.Int64(a.Expires.Unix()), SuccessURL: stripe.String(a.Domain + "/bookings/checkout/success/" + strconv.Itoa(a.BookingID)), CancelURL: stripe.String(a.Domain + "/bookings/checkout/cancel/" + strconv.Itoa(a.BookingID)), InvoiceCreation: &stripe.CheckoutSessionInvoiceCreationParams{Enabled: stripe.Bool(true)}}
+	if a.ReturnURL != "" {
+		params.SuccessURL = stripe.String(a.ReturnURL)
+		params.CancelURL = stripe.String(a.ReturnURL)
+	}
 	email := a.Email
 	if g.RecipientOverride != "" {
 		email = g.RecipientOverride

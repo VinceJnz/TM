@@ -17,12 +17,14 @@ const ReservationResource = "/bookingV2Reservations"
 const reservationPath = "/booking-v2/reservations"
 
 type reservation struct {
+	RefundedMinor int64     `json:"refunded_minor"`
 	ID            int       `json:"id"`
 	InventoryName string    `json:"inventory_name"`
 	VariantName   string    `json:"variant_name"`
 	Arrival       string    `json:"arrival"`
 	Departure     string    `json:"departure"`
 	Units         int       `json:"units"`
+	DiscountMinor int64     `json:"discount_minor"`
 	TotalMinor    int64     `json:"total_minor"`
 	Status        string    `json:"status"`
 	ExpiresAt     time.Time `json:"expires_at"`
@@ -84,13 +86,23 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 	row.Set("className", "tm-booking-card")
 	v.element(row, "h3", item.InventoryName+" - "+item.VariantName)
 	v.element(row, "p", fmt.Sprintf("%s to %s, %d unit(s), NZ$%d.%02d", item.Arrival, item.Departure, item.Units, item.TotalMinor/100, item.TotalMinor%100))
+	if item.DiscountMinor > 0 {
+		v.element(row, "p", fmt.Sprintf("Voucher discount NZ$%d.%02d", item.DiscountMinor/100, item.DiscountMinor%100))
+	}
 	labels := map[string]string{"draft": "Price review", "confirmed": "Confirmed", "cancelled": "Cancelled", "pending_payment": "Payment pending"}
 	state := labels[item.Status]
+	if item.RefundedMinor > 0 {
+		v.element(row, "p", fmt.Sprintf("Refunded NZ$%d.%02d", item.RefundedMinor/100, item.RefundedMinor%100))
+		if item.RefundedMinor == item.TotalMinor {
+			state = "Fully refunded"
+		}
+	}
 	if item.Status == "draft" && !time.Now().Before(item.ExpiresAt) {
 		state = "Quote expired"
 	}
 	v.element(row, "p", state)
 	endpoint := reservationPath + "/" + strconv.Itoa(item.ID)
+	v.reservationQuoteDisclosure(ctx, row, endpoint+"/quote", item.Units)
 	run := func(method, label string) {
 		v.button(row, label, func(button js.Value) {
 			if method == http.MethodDelete && !js.Global().Call("confirm", "Cancel this reservation?").Bool() {
@@ -116,8 +128,13 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 			run(http.MethodPost, "Confirm free reservation")
 		}
 		if item.TotalMinor > 0 {
-			v.element(row, "p", "Payment is required to confirm this reservation.")
+			if v.reservationAccess(http.MethodPost) {
+				v.reservationPaymentActions(ctx, row, endpoint, false)
+			}
 		}
+	}
+	if item.Status == "pending_payment" && v.reservationAccess(http.MethodPost) {
+		v.reservationPaymentActions(ctx, row, endpoint, true)
 	}
 	if v.reservationAccess(http.MethodDelete) && (item.Status == "draft" || (item.Status == "confirmed" && item.TotalMinor == 0)) {
 		run(http.MethodDelete, "Cancel reservation")
@@ -176,12 +193,16 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 		field.Set("required", true)
 	}
 	arrival.Set("value", prefill.Date)
-	departure.Set("value", prefill.EndDate)
+	if end, err := time.Parse("2006-01-02", prefill.EndDate); err == nil {
+		departure.Set("value", end.AddDate(0, 0, 1).Format("2006-01-02"))
+	}
 	units := v.element(v.element(form, "label", "Number of units "), "input", "")
 	units.Set("type", "number")
 	units.Set("value", 1)
 	units.Set("min", 1)
 	units.Set("required", true)
+	voucher := v.element(v.element(form, "label", "Voucher code (optional) "), "input", "")
+	voucher.Set("maxLength", 40)
 	submit := v.element(form, "button", "Review price")
 	submit.Set("type", "submit")
 	submit.Set("disabled", true)
@@ -256,13 +277,15 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 		allocationID, _ := strconv.Atoi(chooseAllocation.Get("value").String())
 		data := struct {
 			InventoryID  int    `json:"inventory_id"`
+			VoucherCode  string `json:"voucher_code,omitempty"`
 			VariantID    int    `json:"variant_id"`
 			AllocationID int    `json:"allocation_id,omitempty"`
 			TripID       int    `json:"trip_id,omitempty"`
 			Arrival      string `json:"arrival"`
 			Departure    string `json:"departure"`
 			Units        int    `json:"units"`
-		}{inventoryID, variantID, allocationID, allocationByID[allocationID].Trip, arrival.Get("value").String(), departure.Get("value").String(), count}
+		}{InventoryID: inventoryID, VariantID: variantID, AllocationID: allocationID, TripID: allocationByID[allocationID].Trip,
+			Arrival: arrival.Get("value").String(), Departure: departure.Get("value").String(), Units: count, VoucherCode: voucher.Get("value").String()}
 		if byID[inventoryID].Kind == "equipment" {
 			data.TripID = prefill.ID
 		}
@@ -302,4 +325,82 @@ func (v *View) takeReservationTrip() trip {
 		_ = json.Unmarshal([]byte(data.String()), &item)
 	}
 	return item
+}
+
+func (v *View) reservationPaymentActions(ctx context.Context, row js.Value, endpoint string, pending bool) {
+	label := "Pay for reservation"
+	if pending {
+		label = "Resume checkout"
+	}
+	v.button(row, label, func(button js.Value) {
+		button.Set("disabled", true)
+		go func() {
+			var result struct {
+				URL string `json:"checkout_url"`
+			}
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, endpoint+"/checkout", &result, nil)
+			if ctx.Err() != nil {
+				return
+			}
+			button.Set("disabled", false)
+			if err != nil {
+				v.reservationError(v.status, err, "Could not open checkout.")
+				return
+			}
+			js.Global().Get("location").Call("assign", result.URL)
+		}()
+	})
+	if pending {
+		v.button(row, "Check payment status", func(button js.Value) {
+			button.Set("disabled", true)
+			go func() {
+				var result struct {
+					Status string `json:"status"`
+				}
+				err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, endpoint+"/reconcile", &result, nil)
+				if ctx.Err() != nil {
+					return
+				}
+				button.Set("disabled", false)
+				if err != nil {
+					v.reservationError(v.status, err, "Could not check payment status.")
+					return
+				}
+				if result.Status == "open" {
+					v.status.Set("textContent", "Payment has not yet been confirmed.")
+					return
+				}
+				v.loadReservations(ctx)
+			}()
+		})
+	}
+}
+
+func (v *View) reservationQuoteDisclosure(ctx context.Context, row js.Value, path string, quantity int) {
+	v.inventoryDisclosure(row, "Price breakdown", func(panel js.Value) {
+		var load func()
+		load = func() {
+			panel.Set("textContent", "Loading price breakdown...")
+			go func() {
+				var lines []struct {
+					ChargeOn       string `json:"charge_on"`
+					UnitPriceMinor int64  `json:"unit_price_minor"`
+				}
+				err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, path, &lines, nil)
+				if ctx.Err() != nil || !panel.Get("isConnected").Bool() {
+					return
+				}
+				panel.Set("textContent", "")
+				if err != nil {
+					v.button(panel, "Retry price breakdown", func(_ js.Value) { load() })
+					return
+				}
+				list := v.element(panel, "ul", "")
+				for _, line := range lines {
+					v.element(list, "li", fmt.Sprintf("%s - %d x NZ$%d.%02d", line.ChargeOn, quantity, line.UnitPriceMinor/100, line.UnitPriceMinor%100))
+				}
+			}()
+		}
+		load()
+	})
 }

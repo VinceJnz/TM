@@ -32,6 +32,8 @@ type View struct {
 	organiser               bool
 	inventory               bool
 	reservations            bool
+	vouchers                bool
+	finance                 bool
 	cancel                  context.CancelFunc
 }
 
@@ -73,6 +75,14 @@ func (v *View) FetchItems() {
 	v.cancel = cancel
 	v.status = v.element(v.root, "p", "Loading trips...")
 	v.status.Call("setAttribute", "role", "status")
+	if v.finance {
+		v.financePage(ctx)
+		return
+	}
+	if v.vouchers {
+		v.vouchersPage(ctx)
+		return
+	}
 	if v.reservations {
 		v.reservationsPage(ctx)
 		return

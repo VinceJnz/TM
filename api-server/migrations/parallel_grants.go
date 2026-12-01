@@ -12,8 +12,8 @@ import (
 func configureParallelBookingAccess(ctx context.Context, tx *sqlx.Tx, mainSchema, role string, grant bool) error {
 	schema := bookingschema.Name(mainSchema)
 	namespace, target := pq.QuoteIdentifier(schema), pq.QuoteIdentifier(role)
-	policy := map[string]string{"at_trips": "SELECT,INSERT", "at_trip_attendance": "SELECT,INSERT,DELETE", "at_inventory": "SELECT,INSERT", "at_lodge_allocations": "SELECT,INSERT", "at_inventory_variants": "SELECT,INSERT", "at_inventory_variant_prices": "SELECT,INSERT", "at_inventory_reservations": "SELECT,INSERT,UPDATE (status)", "at_inventory_quote_lines": "SELECT,INSERT"}
-	tables := []string{"at_trips", "at_trip_attendance", "at_inventory", "at_lodge_allocations", "at_inventory_variants", "at_inventory_variant_prices", "at_inventory_reservations", "at_inventory_quote_lines"}
+	policy := map[string]string{"at_trips": "SELECT,INSERT", "at_trip_attendance": "SELECT,INSERT,DELETE", "at_inventory": "SELECT,INSERT", "at_lodge_allocations": "SELECT,INSERT,UPDATE (released_at)", "at_inventory_variants": "SELECT,INSERT", "at_inventory_variant_prices": "SELECT,INSERT", "at_inventory_reservations": "SELECT,INSERT,UPDATE (status,refunded_minor)", "at_inventory_quote_lines": "SELECT,INSERT", "at_reservation_checkout": "SELECT,INSERT,UPDATE (session_id,checkout_url,state,reconcile_after)", "at_reservation_payments": "SELECT,INSERT", "at_inventory_vouchers": "SELECT,INSERT", "at_inventory_voucher_uses": "SELECT,INSERT,UPDATE (state)", "at_reservation_refunds": "SELECT,INSERT"}
+	tables := []string{"at_trips", "at_trip_attendance", "at_inventory", "at_lodge_allocations", "at_inventory_variants", "at_inventory_variant_prices", "at_inventory_reservations", "at_inventory_quote_lines", "at_reservation_checkout", "at_reservation_payments", "at_inventory_vouchers", "at_inventory_voucher_uses", "at_reservation_refunds"}
 	sequences := map[string]bool{}
 	if grant {
 		if _, err := tx.ExecContext(ctx, "REVOKE ALL ON SCHEMA "+namespace+" FROM "+target+"; GRANT USAGE ON SCHEMA "+namespace+" TO "+target); err != nil {

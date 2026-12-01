@@ -690,11 +690,21 @@ Migration 0047 adds named lodge and equipment variants and an append-only schedu
 
 Migration 0048 adds member-owned lodge and equipment reservations. A member explicitly selects the variant and dates, then reviews a 30-minute quote that stores each charging unit and its rate. Independent hires belong to the hirer. Lodge reservations use general stock or draw from an allocation for a trip the guest is attending. Confirmation rechecks stock against both allocations and confirmed reservations. Only an explicitly zero-priced quote can be confirmed through the free path.
 
+Migration 0049 adds separate inventory checkout attempts and payments. It holds stock before contacting the existing Stripe gateway, reuses the stored request on retry and confirms each verified payment once. The signed webhook dispatches inventory attempts to the inventory checkout service. Recovery checks the provider and releases stock after an authoritative expiry. Migration 0050 adds fixed or percentage inventory vouchers, optional variant restrictions, expiry dates and use limits. A used discount stays attached to the quote and its redemption history.
+
+Migration 0051 adds a separate payments view and provider refund records for reservations. Finance staff enter a refund reference, and the service verifies that it succeeded against the original Stripe session before recording it. Replays are idempotent, partial refunds preserve the reservation, and a full verified refund releases the stock.
+
+Migration 0052 lets inventory variants use the existing membership categories, age groups, and seasons. The selected variant must apply to every booked date. A visitor can make separate reservations when their dates span multiple seasons.
+
+Migration 0053 lets the inventory administrator release unused beds from an allocation. Existing confirmed stays and payment holds keep consuming the underlying lodge stock. An organiser can publish a replacement allocation within the remaining nightly capacity.
+
+The focused PostgreSQL suite verified quote ownership, stock holds and release, signed payment replay and amount checks, voucher use limits, partial and full refund accounting, and seasonal eligibility. The signed payment test uses synthetic evidence. The workstation has Stripe test mode enabled and currently needs a webhook signing secret for automatic local delivery.
+
 ### Remaining milestones
 
 - Add optional leader approval for trips that require individual assessment.
-- Add allocation release and amendments while preserving existing lodge reservations. Keep one source of availability per physical inventory pool.
-- Link equipment reservations to the trip UI for context and date suggestions.
-- Add season and age-band eligibility where relevant, plus vouchers, paid checkout, payments, and refunds. Keep the new financial records and reconciliation separate during parallel operation.
+- Keep one source of availability per physical inventory pool when retiring the current booking system.
+
+- Add operator review of payment exceptions. Verify the new checkout against Stripe test mode before workstation acceptance.
 - Use the catalogue and payment machinery for membership purchase and annual renewal. Life membership has no recurring charge.
 - Keep both interfaces available for workstation comparison. Retire current flows and consolidate schemas only after the owner requests replacement.

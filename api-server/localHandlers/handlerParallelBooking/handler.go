@@ -20,13 +20,19 @@ import (
 type Handler struct {
 	store parallelbooking.Store
 	key   appCore.ContextKey
+	app   *appCore.Config
 }
 
 func Register(app *appCore.Config, router *mux.Router, schema string) {
-	h := Handler{parallelbooking.Store{DB: app.Db, Schema: bookingschema.Name(schema)}, app.SessionIDKey}
+	h := Handler{store: parallelbooking.Store{DB: app.Db, Schema: bookingschema.Name(schema)}, key: app.SessionIDKey, app: app}
 	const base = "/booking-v2"
 	const member = "bookingV2"
 	const organiser = "bookingV2Organiser"
+	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/allocations/{allocation:[0-9]+}", "bookingV2Inventory", h.releaseAllocation).Methods(http.MethodDelete)
+	helpers.CapabilityRoute(router, base+"/inventory/pricing-options", "bookingV2Inventory", h.pricingOptions).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, base+"/finance", "bookingV2Finance", h.inventoryPayments).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, base+"/finance/{id:[0-9]+}/refunds", "bookingV2Finance", h.inventoryRefund).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, base+"/vouchers", "bookingV2Vouchers", h.inventoryVouchers).Methods(http.MethodGet, http.MethodPost)
 	h.registerReservations(router, base+"/reservations")
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants", "bookingV2Inventory", h.variants).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants/{variant:[0-9]+}/prices", "bookingV2Inventory", h.prices).Methods(http.MethodGet, http.MethodPost)

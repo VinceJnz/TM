@@ -55,3 +55,11 @@ INSERT INTO st_token(user_id,name,host,token,token_valid,valid_from,valid_to)
 VALUES(3,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-admin-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes');
 INSERT INTO booking_v2.at_trips(title,start_date,end_date,leader_id,requirements)
 VALUES('Synthetic free hike',(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+1,(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+2,2,'Bring hiking boots');
+WITH stock AS (
+  INSERT INTO booking_v2.at_inventory(kind,name,units) VALUES ('equipment','Synthetic tent',2) RETURNING id
+), variant AS (
+  INSERT INTO booking_v2.at_inventory_variants(inventory_id,name,charging_unit)
+  SELECT id,'Synthetic day rate','day' FROM stock RETURNING id
+)
+INSERT INTO booking_v2.at_inventory_variant_prices(variant_id,effective_on,amount_minor)
+SELECT id,CURRENT_DATE-1,0 FROM variant;

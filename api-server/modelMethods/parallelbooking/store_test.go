@@ -4,10 +4,12 @@ import (
 	"api-server/v2/internal/bookingschema"
 	"api-server/v2/internal/testdb"
 	"api-server/v2/migrations"
+	"api-server/v2/modelMethods/paymentLedger"
 	"context"
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestFreeTripAttendance(t *testing.T) {
@@ -200,11 +202,136 @@ func TestFreeTripAttendance(t *testing.T) {
 	if err != nil || quote.TotalMinor != 3000 {
 		t.Fatalf("allocated lodge quote=%+v error=%v", quote, err)
 	}
+	if lines, err := s.InventoryQuoteLines(ctx, quote.ID, 101); err != nil || len(lines) != 2 || lines[0].UnitPriceMinor != 1500 {
+		t.Fatalf("quote lines=%v error=%v", lines, err)
+	}
+	if _, err := s.InventoryQuoteLines(ctx, quote.ID, 102); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("another owner accessed quote lines: %v", err)
+	}
 	if err := s.ConfirmFreeReservation(ctx, quote.ID, 101); !errors.Is(err, ErrPaymentRequired) {
 		t.Fatalf("paid quote confirmed without payment: %v", err)
 	}
-	if err := s.CancelReservation(ctx, quote.ID, 101); err != nil {
+	attempt, err := s.PrepareInventoryCheckout(ctx, quote.ID, 101, "member@example.test", "https://tm.example.test/#/bookingv2reservations")
+	if err != nil || attempt.Amount != 3000 || attempt.BookingID != quote.ID {
+		t.Fatalf("checkout attempt=%+v error=%v", attempt, err)
+	}
+	retry, err := s.PrepareInventoryCheckout(ctx, quote.ID, 101, "alternate@example.test", "https://different.example.test")
+	if err != nil || retry.ID != attempt.ID || retry.Attempt.ReturnURL != attempt.Attempt.ReturnURL || retry.Email != attempt.Email {
+		t.Fatalf("checkout replay changed provider data: %v", err)
+	}
+	if err := s.CancelReservation(ctx, quote.ID, 101); !errors.Is(err, ErrReservationClosed) {
+		t.Fatalf("pending payment was cancelled: %v", err)
+	}
+	if err := s.RecordInventoryPayment(ctx, attempt.ID, "cs_synthetic", "evt_wrong", "nzd", 2999, time.Now()); !errors.Is(err, ErrInventoryPayment) {
+		t.Fatalf("incorrect payment accepted: %v", err)
+	}
+	for _, event := range []string{"evt_test", "evt_replay"} {
+		if err := s.RecordInventoryPayment(ctx, attempt.ID, "cs_synthetic", event, "nzd", 3000, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reservations, err := s.ListReservations(ctx, 101)
+	if err != nil || len(reservations) == 0 || reservations[0].Status != "confirmed" {
+		t.Fatalf("payment did not confirm the reserved bed: %v, %v", reservations, err)
+	}
+	partial := paymentLedger.ProviderRefund{ID: "re_partial", SessionID: "cs_synthetic", Currency: "nzd", Status: "succeeded", Amount: 1000}
+	for i := 0; i < 2; i++ {
+		if err := s.RecordInventoryRefund(ctx, quote.ID, 100, partial); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tooMuch := partial
+	tooMuch.ID = "re_excess"
+	tooMuch.Amount = 2001
+	if err := s.RecordInventoryRefund(ctx, quote.ID, 100, tooMuch); !errors.Is(err, ErrInventoryRefund) {
+		t.Fatalf("accepted refund above payment: %v", err)
+	}
+	final := partial
+	final.ID = "re_remaining"
+	final.Amount = 2000
+	if err := s.RecordInventoryRefund(ctx, quote.ID, 100, final); err != nil {
 		t.Fatal(err)
+	}
+	reservations, err = s.ListReservations(ctx, 101)
+	if err != nil || len(reservations) == 0 || reservations[0].Status != "cancelled" || reservations[0].RefundedMinor != 3000 {
+		t.Fatalf("full refund did not release the reservation: %v, %v", reservations, err)
+	}
+	percent := 100
+	if _, err := s.CreateInventoryVoucher(ctx, InventoryVoucher{Code: "FREE-LODGE", VariantID: &publicVariant.ID, Percent: &percent, MaxUses: 1, ExpiresOn: endDate}); err != nil {
+		t.Fatal(err)
+	}
+	lodgeRequest.VoucherCode = "FREE-LODGE"
+	discounted, err := s.QuoteInventory(ctx, 101, lodgeRequest)
+	if err != nil || discounted.TotalMinor != 0 || discounted.DiscountMinor != 3000 {
+		t.Fatalf("voucher quote=%+v error=%v", discounted, err)
+	}
+	duplicateVoucher, err := s.QuoteInventory(ctx, 101, lodgeRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConfirmFreeReservation(ctx, discounted.ID, 101); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConfirmFreeReservation(ctx, duplicateVoucher.ID, 101); !errors.Is(err, ErrInventoryVoucher) {
+		t.Fatalf("limited voucher was reused: %v", err)
+	}
+	seasonalStock, err := s.RegisterInventory(ctx, Inventory{Kind: "equipment", Name: "Summer tent", Units: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seasonID int
+	if err := db.Get(&seasonID, `INSERT INTO et_seasons(season,start_day,length)
+      VALUES('One day',EXTRACT(DOY FROM make_date(2001,EXTRACT(MONTH FROM $1::date)::integer,
+      CASE WHEN EXTRACT(MONTH FROM $1::date)=2 THEN LEAST(28,EXTRACT(DAY FROM $1::date)::integer)
+      ELSE EXTRACT(DAY FROM $1::date)::integer END))::integer,1) RETURNING id`, date); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE st_users SET user_age_group_id=1 WHERE id=101"); err != nil {
+		t.Fatal(err)
+	}
+	age, status := 1, 0
+	restricted, err := s.RegisterInventoryVariant(ctx, seasonalStock.ID, InventoryVariant{Name: "Restricted", ChargingUnit: "day", AgeGroupID: &age, MemberStatusID: &status, SeasonID: &seasonID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PublishInventoryPrice(ctx, seasonalStock.ID, restricted.ID, InventoryPrice{EffectiveOn: date, AmountMinor: 2500}); err != nil {
+		t.Fatal(err)
+	}
+	var nextDate string
+	if err := db.Get(&nextDate, "SELECT ($1::date+1)::text", date); err != nil {
+		t.Fatal(err)
+	}
+	seasonalRequest := ReservationRequest{InventoryID: seasonalStock.ID, VariantID: restricted.ID, Arrival: date, Departure: nextDate, Units: 1}
+	if price, err := s.QuoteInventory(ctx, 101, seasonalRequest); err != nil || price.TotalMinor != 2500 {
+		t.Fatalf("eligible variant quote: %v, %v", price, err)
+	}
+	if _, err := s.QuoteInventory(ctx, 102, seasonalRequest); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("ineligible age group: %v", err)
+	}
+	seasonalRequest.Departure = endDate
+	if _, err := s.QuoteInventory(ctx, 101, seasonalRequest); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("out-of-season variant was accepted: %v", err)
+	}
+	if err := s.ReleaseLodgeAllocation(ctx, lodge.ID, allocations[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	availableAllocations, err := s.MemberAllocations(ctx, 101)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, allocation := range availableAllocations {
+		if allocation.ID == allocations[0].ID {
+			t.Fatal("released allocation still available")
+		}
+	}
+	if err := s.ConfirmFreeReservation(ctx, discounted.ID, 101); err != nil {
+		t.Fatalf("existing reservation was lost: %v", err)
+	}
+	lodgeRequest.AllocationID = nil
+	lodgeRequest.TripID = nil
+	lodgeRequest.VoucherCode = ""
+	if _, err := s.QuoteInventory(ctx, 101, lodgeRequest); err != nil {
+		t.Fatalf("released beds were not available to general bookings: %v", err)
 	}
 	var legacy int
 	if err := db.Get(&legacy, "SELECT count(*) FROM at_bookings"); err != nil || legacy != 0 {

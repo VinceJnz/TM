@@ -42,7 +42,7 @@ func (h Handler) variants(w http.ResponseWriter, r *http.Request) {
 	err := decoder.Decode(&variant)
 	variant.Name = strings.TrimSpace(variant.Name)
 	if err != nil || decoder.Decode(new(any)) != io.EOF || variant.ID != 0 || len([]rune(variant.Name)) < 1 || len([]rune(variant.Name)) > 200 || strings.ContainsRune(variant.Name, 0) ||
-		(variant.ChargingUnit != "night" && variant.ChargingUnit != "day" && variant.ChargingUnit != "week") {
+		(variant.MemberOnly && variant.MemberStatusID != nil) || (variant.MemberStatusID != nil && *variant.MemberStatusID < 0) || (variant.ChargingUnit != "night" && variant.ChargingUnit != "day" && variant.ChargingUnit != "week") {
 		helpers.WriteError(w, 400, "invalid_variant", "Enter the variant name and an applicable charging unit")
 		return
 	}
@@ -87,4 +87,17 @@ func (h Handler) prices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 204, nil, err)
+}
+
+func (h Handler) pricingOptions(w http.ResponseWriter, r *http.Request) {
+	session := h.session(w, r)
+	if session == nil {
+		return
+	}
+	if session.AccessScope != "any" {
+		helpers.WriteError(w, 403, "forbidden", "Inventory administration required")
+		return
+	}
+	items, err := h.store.PricingOptions(r.Context())
+	respond(w, 200, items, err)
 }

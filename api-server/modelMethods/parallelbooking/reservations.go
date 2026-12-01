@@ -11,9 +11,10 @@ import (
 
 const reservationColumns = `id,owner_id,inventory_id,variant_id,allocation_id,trip_id,
  arrival::text AS arrival,departure::text AS departure,units,inventory_name,variant_name,charging_unit,
- total_minor,status,expires_at`
+ total_minor,voucher_id,discount_minor,refunded_minor,status,expires_at`
 
 type ReservationRequest struct {
+	VoucherCode  string `json:"voucher_code,omitempty" db:"-"`
 	InventoryID  int    `json:"inventory_id" db:"inventory_id"`
 	VariantID    int    `json:"variant_id" db:"variant_id"`
 	AllocationID *int   `json:"allocation_id,omitempty" db:"allocation_id"`
@@ -24,6 +25,9 @@ type ReservationRequest struct {
 }
 
 type Reservation struct {
+	RefundedMinor int64 `json:"refunded_minor" db:"refunded_minor"`
+	VoucherID     *int  `json:"-" db:"voucher_id"`
+	DiscountMinor int64 `json:"discount_minor" db:"discount_minor"`
 	ReservationRequest
 	ID            int       `json:"id"`
 	OwnerID       int       `json:"-" db:"owner_id"`
@@ -65,7 +69,7 @@ func (s Store) MemberAllocations(ctx context.Context, owner int) ([]Allocation, 
 	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT a.id,a.inventory_id,a.trip_id,t.title AS trip_title,
  a.arrival::text AS arrival,a.departure::text AS departure,a.beds
  FROM booking_v2.at_lodge_allocations a JOIN booking_v2.at_trips t ON t.id=a.trip_id
- WHERE a.departure>(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date AND EXISTS(
+ WHERE a.released_at IS NULL AND a.departure>(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date AND EXISTS(
  SELECT 1 FROM booking_v2.at_trip_attendance p WHERE p.trip_id=a.trip_id AND p.user_id=$1)
  ORDER BY a.arrival,a.id LIMIT 100`), owner)
 	return items, err
@@ -76,10 +80,18 @@ func (s Store) eligibleVariant(ctx context.Context, tx *sqlx.Tx, request Reserva
 	err := tx.GetContext(ctx, &item, s.query(`SELECT i.name AS inventory_name,v.name AS variant_name,v.charging_unit,i.kind,i.units
  FROM booking_v2.at_inventory_variants v JOIN booking_v2.at_inventory i ON i.id=v.inventory_id
  WHERE i.id=$1 AND v.id=$2 AND $4::date>=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
- AND (NOT v.member_only OR EXISTS(
-   SELECT 1 FROM st_users u JOIN et_member_status m ON m.id=u.member_status_id
-   WHERE u.id=$3 AND lower(trim(m.status)) IN ('member','ttc member')
- ))`), request.InventoryID, request.VariantID, owner, request.Arrival)
+ AND EXISTS(SELECT 1 FROM st_users u LEFT JOIN et_member_status m ON m.id=u.member_status_id
+  WHERE u.id=$3 AND (NOT v.member_only OR lower(trim(m.status)) IN ('member','ttc member'))
+    AND (v.member_status_id IS NULL OR u.member_status_id=v.member_status_id)
+    AND (v.age_group_id IS NULL OR u.user_age_group_id=v.age_group_id))
+ AND (v.season_id IS NULL OR EXISTS(
+  SELECT 1 FROM et_seasons e WHERE e.id=v.season_id AND e.start_day BETWEEN 1 AND 365 AND e.length BETWEEN 1 AND 365
+  AND NOT EXISTS(
+   SELECT 1 FROM generate_series($4::date::timestamp,($5::date-1)::timestamp,interval '1 day') AS d(day)
+   WHERE (EXTRACT(DOY FROM make_date(2001,EXTRACT(MONTH FROM d.day)::integer,
+     CASE WHEN EXTRACT(MONTH FROM d.day)=2 THEN LEAST(28,EXTRACT(DAY FROM d.day)::integer)
+          ELSE EXTRACT(DAY FROM d.day)::integer END))::integer-e.start_day+365)%365>=e.length
+  )))`), request.InventoryID, request.VariantID, owner, request.Arrival, request.Departure)
 	return item, err
 }
 
@@ -87,7 +99,7 @@ func (s Store) checkStock(ctx context.Context, tx *sqlx.Tx, item Reservation, va
 	capacity := variant.Units
 	if item.AllocationID != nil {
 		err := tx.GetContext(ctx, &capacity, s.query(`SELECT a.beds FROM booking_v2.at_lodge_allocations a
-   WHERE a.id=$1 AND a.inventory_id=$2 AND $4::date>=a.arrival AND $5::date<=a.departure
+   WHERE a.id=$1 AND a.inventory_id=$2 AND a.released_at IS NULL AND $4::date>=a.arrival AND $5::date<=a.departure
    AND a.trip_id=$6 AND EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance p WHERE p.trip_id=a.trip_id AND p.user_id=$3)`),
 			item.AllocationID, item.InventoryID, item.OwnerID, item.Arrival, item.Departure, item.TripID)
 		if err != nil {
@@ -98,11 +110,11 @@ func (s Store) checkStock(ctx context.Context, tx *sqlx.Tx, item Reservation, va
 	err := tx.GetContext(ctx, &peak, s.query(`SELECT COALESCE(max(booked+allocated),0) FROM (
  SELECT
  (SELECT COALESCE(sum(r.units),0) FROM booking_v2.at_inventory_reservations r
-  WHERE r.inventory_id=$1 AND r.allocation_id IS NOT DISTINCT FROM $4::integer
+  WHERE r.inventory_id=$1 AND (r.allocation_id IS NOT DISTINCT FROM $4::integer OR ($4::integer IS NULL AND EXISTS(SELECT 1 FROM booking_v2.at_lodge_allocations closed WHERE closed.id=r.allocation_id AND closed.released_at IS NOT NULL)))
     AND r.arrival<=$2::date+n.day AND r.departure>$2::date+n.day
     AND r.status IN ('confirmed','pending_payment')) AS booked,
  (SELECT COALESCE(sum(a.beds),0) FROM booking_v2.at_lodge_allocations a
-  WHERE $4::integer IS NULL AND a.inventory_id=$1 AND a.arrival<=$2::date+n.day AND a.departure>$2::date+n.day) AS allocated
+  WHERE $4::integer IS NULL AND a.inventory_id=$1 AND a.released_at IS NULL AND a.arrival<=$2::date+n.day AND a.departure>$2::date+n.day) AS allocated
  FROM generate_series(0,$3::date-$2::date-1) n(day)
  ) daily`), item.InventoryID, item.Arrival, item.Departure, item.AllocationID)
 	if err != nil {
@@ -163,9 +175,13 @@ func (s Store) QuoteInventory(ctx context.Context, owner int, request Reservatio
 		}
 		item.TotalMinor += line.Price.Int64 * int64(item.Units)
 	}
+	if err = s.applyInventoryVoucher(ctx, tx, &item, request.VoucherCode); err != nil {
+		return Reservation{}, err
+	}
+	item.VoucherCode = ""
 	err = tx.QueryRowContext(ctx, s.query(`INSERT INTO booking_v2.at_inventory_reservations
- (owner_id,inventory_id,variant_id,allocation_id,trip_id,arrival,departure,units,inventory_name,variant_name,charging_unit,total_minor)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,status,expires_at`), owner, item.InventoryID, item.VariantID, item.AllocationID, item.TripID, item.Arrival, item.Departure, item.Units, item.InventoryName, item.VariantName, item.ChargingUnit, item.TotalMinor).Scan(&item.ID, &item.Status, &item.ExpiresAt)
+ (owner_id,inventory_id,variant_id,allocation_id,trip_id,arrival,departure,units,inventory_name,variant_name,charging_unit,total_minor,voucher_id,discount_minor)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,status,expires_at`), owner, item.InventoryID, item.VariantID, item.AllocationID, item.TripID, item.Arrival, item.Departure, item.Units, item.InventoryName, item.VariantName, item.ChargingUnit, item.TotalMinor, item.VoucherID, item.DiscountMinor).Scan(&item.ID, &item.Status, &item.ExpiresAt)
 	if err != nil {
 		return Reservation{}, err
 	}
@@ -207,6 +223,9 @@ func (s Store) ConfirmFreeReservation(ctx context.Context, id, owner int) error 
 	if err = s.checkStock(ctx, tx, item, variant); err != nil {
 		return err
 	}
+	if err = s.takeInventoryVoucher(ctx, tx, item, "redeemed"); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, s.query(`UPDATE booking_v2.at_inventory_reservations SET status='confirmed' WHERE id=$1`), id); err != nil {
 		return err
 	}
@@ -227,4 +246,23 @@ func (s Store) CancelReservation(ctx context.Context, id, owner int) error {
 		return ErrReservationClosed
 	}
 	return nil
+}
+
+type QuoteLine struct {
+	ChargeOn       string `json:"charge_on" db:"charge_on"`
+	UnitPriceMinor int64  `json:"unit_price_minor" db:"unit_price_minor"`
+}
+
+func (s Store) InventoryQuoteLines(ctx context.Context, reservation, owner int) ([]QuoteLine, error) {
+	lines := []QuoteLine{}
+	err := s.DB.SelectContext(ctx, &lines, s.query(`SELECT q.charge_on::text AS charge_on,q.unit_price_minor
+ FROM booking_v2.at_inventory_quote_lines q JOIN booking_v2.at_inventory_reservations r ON r.id=q.reservation_id
+ WHERE r.id=$1 AND r.owner_id=$2 ORDER BY q.charge_on`), reservation, owner)
+	if err != nil {
+		return nil, err
+	}
+	if len(lines) == 0 {
+		return nil, ErrUnavailable
+	}
+	return lines, nil
 }

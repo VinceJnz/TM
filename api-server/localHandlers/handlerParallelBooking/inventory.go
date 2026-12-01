@@ -5,8 +5,10 @@ import (
 	"api-server/v2/modelMethods/parallelbooking"
 	"encoding/json"
 	"errors"
+	"github.com/gorilla/mux"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -82,4 +84,17 @@ func (h Handler) lodgeAllocations(w http.ResponseWriter, r *http.Request) {
 	default:
 		respond(w, 201, item, err)
 	}
+}
+
+func (h Handler) releaseAllocation(w http.ResponseWriter, r *http.Request) {
+	id := h.inventoryID(w, r)
+	if id == 0 {
+		return
+	}
+	allocation, err := strconv.Atoi(mux.Vars(r)["allocation"])
+	if err != nil || allocation <= 0 {
+		helpers.WriteError(w, 400, "invalid_allocation", "Choose a lodge allocation")
+		return
+	}
+	respond(w, 204, nil, h.store.ReleaseLodgeAllocation(r.Context(), id, allocation))
 }
