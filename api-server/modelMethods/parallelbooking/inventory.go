@@ -120,6 +120,9 @@ func (s Store) AllocateLodge(ctx context.Context, in Allocation) (Allocation, er
 		return Allocation{}, err
 	}
 	defer tx.Rollback()
+	if err = s.lockTrip(ctx, tx, in.TripID); err != nil {
+		return Allocation{}, err
+	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1),$2)`, s.Schema+":inventory", in.InventoryID); err != nil {
 		return Allocation{}, err
 	}

@@ -11,6 +11,7 @@ import (
 )
 
 type Trip struct {
+	Published              bool   `json:"published"`
 	LeaderApproval         bool   `json:"leader_approval" db:"leader_approval"`
 	PaidEntry              bool   `json:"paid_entry" db:"paid_entry"`
 	ID                     int    `json:"id"`
@@ -35,11 +36,11 @@ func (s Store) query(statement string) string {
 
 func (s Store) List(ctx context.Context, user int) ([]Trip, error) {
 	trips := []Trip{}
-	err := s.DB.SelectContext(ctx, &trips, s.query(`SELECT t.id,t.title,t.start_date::text AS start_date,t.end_date::text AS end_date,
+	err := s.DB.SelectContext(ctx, &trips, s.query(`SELECT t.id,t.title,t.published,t.start_date::text AS start_date,t.end_date::text AS end_date,
  u.name AS leader,t.requirements,t.paid_entry,t.leader_approval,t.require_acknowledgement, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a
  WHERE a.trip_id=t.id AND a.booker_id=$1 AND (a.order_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_booking_orders paid WHERE paid.id=a.order_id AND paid.status='confirmed'))) AS joined, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a WHERE a.trip_id=t.id AND a.user_id=$1 AND (a.order_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_booking_orders paid WHERE paid.id=a.order_id AND paid.status='confirmed'))) AS attending
  FROM booking_v2.at_trips t JOIN st_users u ON u.id=t.leader_id
- WHERE t.start_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
+ WHERE (t.published AND t.start_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date)
  OR EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a WHERE a.trip_id=t.id AND (a.booker_id=$1 OR a.user_id=$1))
  ORDER BY t.start_date,t.id LIMIT 100`), user)
 	return trips, err
@@ -59,25 +60,11 @@ type TripEntryPolicy struct {
 }
 
 func (s Store) PublishTrip(ctx context.Context, title, date, endDate, requirements string, leader int, capacity *int, acknowledgement bool, policy TripEntryPolicy) (int, error) {
-	tx, err := s.DB.BeginTxx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	var id int
-	err = tx.GetContext(ctx, &id, s.query(`INSERT INTO booking_v2.at_trips(title,start_date,end_date,requirements,leader_id,max_participants,require_acknowledgement,paid_entry,leader_approval)
- SELECT $1,$2::date,$3::date,$4,$5,$6,$7,$8,$9 WHERE $2::date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date RETURNING id`),
-		title, date, endDate, requirements, leader, capacity, acknowledgement, policy.PaidEntry || policy.LeaderApproval, policy.LeaderApproval)
-	if err != nil {
-		return 0, err
-	}
-	if policy.LeaderApproval && !policy.PaidEntry {
-		if _, err = tx.ExecContext(ctx, s.query(`INSERT INTO booking_v2.at_trip_entry_variants(trip_id,name,amount_minor)
-   VALUES($1,'Free attendance',0)`), id); err != nil {
-			return 0, err
-		}
-	}
-	return id, tx.Commit()
+	return s.CreateTrip(ctx, leader, TripDetails{
+		Title: title, Date: date, EndDate: endDate, Requirements: requirements,
+		Capacity: capacity, RequireAcknowledgement: acknowledgement,
+		PaidEntry: policy.PaidEntry, LeaderApproval: policy.LeaderApproval,
+	}, true)
 }
 
 type Person struct {
@@ -94,7 +81,7 @@ func (s Store) SearchPeople(ctx context.Context, trip, viewer int, search string
 	err := s.DB.SelectContext(ctx, &people, s.query(`SELECT u.id,u.name FROM st_users u
  WHERE (u.id=$2 OR u.user_account_hidden IS NOT TRUE)
  AND strpos(lower(u.name),lower($3))>0
- AND EXISTS(SELECT 1 FROM booking_v2.at_trips WHERE id=$1
+ AND EXISTS(SELECT 1 FROM booking_v2.at_trips WHERE id=$1 AND published
  AND start_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date)
  ORDER BY lower(u.name),lower(u.username),u.id LIMIT 25`), trip, viewer, search)
 	return people, err
@@ -112,7 +99,7 @@ func (s Store) Confirm(ctx context.Context, trip, booker int, acknowledged bool,
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1),$2)`, s.Schema, trip); err != nil {
+	if err = s.lockTrip(ctx, tx, trip); err != nil {
 		return err
 	}
 	var rules struct {
@@ -120,7 +107,7 @@ func (s Store) Confirm(ctx context.Context, trip, booker int, acknowledged bool,
 		Acknowledgement bool          `db:"require_acknowledgement"`
 	}
 	err = tx.GetContext(ctx, &rules, s.query(`SELECT max_participants,require_acknowledgement FROM booking_v2.at_trips
- WHERE id=$1 AND NOT paid_entry AND start_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date`), trip)
+ WHERE id=$1 AND published AND NOT paid_entry AND start_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date`), trip)
 	if err != nil {
 		return err
 	}

@@ -16,6 +16,7 @@ func (h Handler) registerTripEntry(router *mux.Router, base string) {
 	helpers.CapabilityRoute(router, base+"/trips/{id:[0-9]+}/variants", "bookingV2", h.tripEntryVariants).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/trips/{id:[0-9]+}/quote", "bookingV2", h.tripEntryQuote).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/organiser/{id:[0-9]+}/variants", "bookingV2Organiser", h.publishTripEntry).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, base+"/organiser/{id:[0-9]+}/variants", "bookingV2Organiser", h.organiserTripVariants).Methods(http.MethodGet)
 }
 
 func (h Handler) tripEntryVariants(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +27,20 @@ func (h Handler) tripEntryVariants(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		return
 	}
-	items, err := h.store.TripEntryVariants(r.Context(), id)
+	items, err := h.store.MemberTripEntryVariants(r.Context(), id)
+	respond(w, 200, items, err)
+}
+
+func (h Handler) organiserTripVariants(w http.ResponseWriter, r *http.Request) {
+	session := h.session(w, r)
+	if session == nil {
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id == 0 {
+		return
+	}
+	items, err := h.store.OrganiserTripVariants(r.Context(), id, session.UserID, session.AccessScope == "any")
 	respond(w, 200, items, err)
 }
 

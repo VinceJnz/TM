@@ -12,7 +12,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gorilla/mux"
 )
@@ -48,8 +47,10 @@ func Register(app *appCore.Config, router *mux.Router, schema string) {
 	helpers.CapabilityRoute(router, base+"/trips", member, h.list).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/trips/{id:[0-9]+}/attendance", member, h.attend).Methods(http.MethodPost, http.MethodDelete)
 	helpers.CapabilityRoute(router, base+"/trips/{id:[0-9]+}/people", member, h.people).Methods(http.MethodGet)
-	helpers.CapabilityRoute(router, base+"/organiser", organiser, h.list).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, base+"/organiser", organiser, h.organiserTrips).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/organiser", organiser, h.create).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, base+"/organiser/{id:[0-9]+}/details", organiser, h.editTrip).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, base+"/organiser/{id:[0-9]+}/publication", organiser, h.tripPublication).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/organiser/{id:[0-9]+}/roster", organiser, h.roster).Methods(http.MethodGet)
 }
 
@@ -100,32 +101,20 @@ func (h Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Title                  string `json:"title"`
-		Date                   string `json:"date"`
-		EndDate                string `json:"end_date"`
-		Requirements           string `json:"requirements"`
-		Capacity               *int   `json:"max_participants"`
-		RequireAcknowledgement bool   `json:"require_acknowledgement"`
-		PaidEntry              bool   `json:"paid_entry"`
-		LeaderApproval         bool   `json:"leader_approval"`
+		parallelbooking.TripDetails
+		Published *bool `json:"published"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 24<<10))
-	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&input)
-	input.Title = strings.TrimSpace(input.Title)
-	if input.EndDate == "" {
-		input.EndDate = input.Date
-	}
-	start, dateErr := time.Parse("2006-01-02", input.Date)
-	end, endErr := time.Parse("2006-01-02", input.EndDate)
-	if err != nil || decoder.Decode(new(any)) != io.EOF || len(input.Title) == 0 || len([]rune(input.Title)) > 200 ||
-		len([]rune(input.Requirements)) > 4000 || dateErr != nil || endErr != nil || end.Before(start) || ((input.PaidEntry || input.LeaderApproval) && end.Sub(start) >= 366*24*time.Hour) || strings.HasPrefix(input.Date, "0000") ||
-		(input.Capacity != nil && (*input.Capacity <= 0 || *input.Capacity > 10000)) || (input.RequireAcknowledgement && strings.TrimSpace(input.Requirements) == "") || strings.ContainsRune(input.Title, 0) || strings.ContainsRune(input.Requirements, 0) {
+	if !decodeTripDetails(w, r, &input) || !validTripDetails(&input.TripDetails) {
 		helpers.WriteError(w, 400, "invalid_trip", "Enter a title, valid trip dates, and requirements within the form limits")
 		return
 	}
-	id, err := h.store.PublishTrip(r.Context(), input.Title, input.Date, input.EndDate, input.Requirements, session.UserID, input.Capacity, input.RequireAcknowledgement, parallelbooking.TripEntryPolicy{PaidEntry: input.PaidEntry, LeaderApproval: input.LeaderApproval})
-	respond(w, 201, map[string]int{"id": id}, err)
+	published := input.Published == nil || *input.Published
+	if input.Published != nil && published && input.PaidEntry && input.InitialPrice == nil {
+		respondTripChange(w, 201, nil, parallelbooking.ErrTripEntryRate)
+		return
+	}
+	id, err := h.store.CreateTrip(r.Context(), session.UserID, input.TripDetails, published)
+	respondTripChange(w, 201, map[string]int{"id": id}, err)
 }
 
 func (h Handler) attend(w http.ResponseWriter, r *http.Request) {

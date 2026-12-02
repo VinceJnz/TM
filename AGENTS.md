@@ -191,3 +191,5 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 
 - Present Trip, Accommodation and Equipment in one member booking workspace. Load inventory categories from the booking catalogue, retain trip links, and show the effective rates and server quote before confirmation. Keep Accommodation location and bed capacity on each offering.
 - Provide a Pricing (New) list using shared administration rows and existing resource grants. Show current and scheduled rates and expose authorised publishing actions beside each offering. Preserve effective dates and quoted amounts.
+- Manage trip details, publication, and entry rates from the trip administration row. Use versioned edits and serialize publication changes with attendance and quote creation. Unpublishing closes new attendance while preserving existing bookings, checkout, allocations, and financial history.
+- Use the established My Bookings cards, schedule filter layout, and administration rows in the parallel screens. Keep forms and related actions with the corresponding record. Open creation forms from a named Add action and use NZ dollars consistently for price controls.

@@ -42,8 +42,9 @@ func bookingMoney(minor int64) string {
 
 func (v *View) pricingPage(ctx context.Context) {
 	v.status.Set("textContent", "")
-	v.element(v.root, "h2", "Pricing (New)")
-	filter := v.element(v.element(v.root, "label", "Category "), "select", "")
+	filters := v.element(v.root, "div", "")
+	filters.Set("className", "tm-schedule-filters")
+	filter := v.element(v.element(filters, "label", "Category "), "select", "")
 	v.element(filter, "option", "Choose a category").Set("value", "")
 	rows := v.element(v.root, "div", "")
 	nav := v.element(v.root, "div", "")
@@ -130,6 +131,14 @@ func (v *View) pricingPage(ctx context.Context) {
 		load(0)
 		return nil
 	})
+	selectFirst := func() {
+		if selected == "" && filter.Get("length").Int() > 1 {
+			filter.Set("selectedIndex", 1)
+			selected = filter.Get("value").String()
+			load(0)
+		}
+	}
+	selectFirst()
 	if v.app.HasAccess("bookingV2Inventory", []string{http.MethodGet}, anyScope) {
 		categoryStatus := v.element(v.root, "div", "")
 		v.loadBookingCategories(ctx, categoryStatus, inventoryPath+"/categories", func(items []inventoryCategory) {
@@ -137,6 +146,7 @@ func (v *View) pricingPage(ctx context.Context) {
 				key := strconv.Itoa(item.ID)
 				add(key, priceCategory{item.Name, inventoryPath + "/pricing?category=" + key + "&", "bookingV2Inventory", anyScope})
 			}
+			selectFirst()
 		})
 	}
 }
@@ -188,7 +198,7 @@ func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category pri
 			editor.Set("className", "tm-admin-inline-edit")
 			*activeEditor = editor
 			form := v.dollarPriceForm(ctx, editor, endpoint, category.resource, reload)
-			v.button(form, "Cancel", func(_ js.Value) {
+			v.button(form.Call("querySelector", ".form-button-row"), "Cancel", func(_ js.Value) {
 				if canClose() {
 					editor.Call("remove")
 					*activeEditor = js.Undefined()

@@ -3,6 +3,7 @@ package parallelBookingView
 import (
 	"client1/v2/app/appCore"
 	"client1/v2/app/domEvents"
+	"client1/v2/views/utils/viewHelpers"
 	"context"
 	"net/http"
 	"net/url"
@@ -15,6 +16,11 @@ const MemberResource = "/bookingV2"
 const OrganiserResource = "/bookingV2Organiser"
 
 type trip struct {
+	Published              bool   `json:"published"`
+	Version                int    `json:"version"`
+	LeaderID               int    `json:"leader_id"`
+	Capacity               *int   `json:"max_participants"`
+	HasVariants            bool   `json:"has_entry_variants"`
 	BookingKind            string `json:"booking_kind,omitempty"`
 	PaidEntry              bool   `json:"paid_entry"`
 	LeaderApproval         bool   `json:"leader_approval"`
@@ -41,6 +47,8 @@ type View struct {
 	membership              bool
 	membershipAdmin         bool
 	pricing                 bool
+	rowEditor               viewHelpers.RowEditor
+	editHost                js.Value
 	showBookingCategory     func(string)
 	bookingContext          context.Context
 	setMembershipPeople     func([]memberChoice)
@@ -49,6 +57,7 @@ type View struct {
 
 func New(doc js.Value, app *appCore.AppCore, organiser bool) *View {
 	root := doc.Call("createElement", "section")
+	root.Set("className", "tm-parallel-booking")
 	root.Set("hidden", true)
 	return &View{doc: doc, root: root, app: app, organiser: organiser}
 }
@@ -60,7 +69,11 @@ func (v *View) ResetView() {
 		v.cancel()
 		v.cancel = nil
 	}
+	viewHelpers.CancelDialogs(v.root)
+	v.root.Set("inert", false)
 	v.root.Set("textContent", "")
+	v.rowEditor = viewHelpers.RowEditor{}
+	v.editHost = js.Undefined()
 	v.setMembershipPeople = nil
 	v.showBookingCategory = nil
 	v.bookingContext = nil
@@ -69,25 +82,30 @@ func (v *View) ResetView() {
 
 func (v *View) element(parent js.Value, tag, text string) js.Value {
 	node := v.doc.Call("createElement", tag)
+	if tag == "button" {
+		viewHelpers.StyleButtonSecondary(node)
+	}
 	node.Set("textContent", text)
 	parent.Call("appendChild", node)
 	return node
 }
 
-func (v *View) button(parent js.Value, text string, action func(js.Value)) {
+func (v *View) button(parent js.Value, text string, action func(js.Value)) js.Value {
 	button := v.element(parent, "button", text)
 	button.Set("type", "button")
 	domEvents.Listen(button, "click", func(_ js.Value, _ []js.Value) any {
 		action(button)
 		return nil
 	})
+	return button
 }
 
 func (v *View) FetchItems() {
 	v.ResetView()
 	ctx, cancel := context.WithCancel(context.Background())
 	v.cancel = cancel
-	v.status = v.element(v.root, "p", "Loading trips...")
+	v.status = v.element(v.root, "p", "Loading...")
+	v.status.Set("className", "tm-feedback tm-parallel-status")
 	v.status.Call("setAttribute", "role", "status")
 	if v.pricing {
 		v.pricingPage(ctx)
@@ -117,8 +135,19 @@ func (v *View) FetchItems() {
 		v.inventoryPage(ctx)
 		return
 	}
-	if v.organiser && v.app.HasAccess("bookingV2Organiser", []string{http.MethodPost}, []string{"any"}) {
-		v.createForm(ctx)
+	if v.organiser {
+		tools := v.element(v.root, "div", "")
+		tools.Set("className", "tm-booking-actions")
+		if v.app.HasAccess("bookingV2Organiser", []string{http.MethodPost}, []string{"any"}) {
+			add := v.button(tools, "Add trip", func(button js.Value) {
+				if v.rowEditor.Open(js.Undefined(), button) {
+					v.tripDetailsForm(ctx, trip{})
+				}
+			})
+			viewHelpers.StyleButtonPrimary(add)
+		}
+		v.editHost = v.doc.Call("createElement", "div")
+		v.rowEditor.Mount(v.root, v.editHost)
 	}
 	v.list = v.element(v.root, "div", "")
 	v.load(ctx)
@@ -150,64 +179,42 @@ func (v *View) load(ctx context.Context) {
 			list.Set("textContent", "No trips to show.")
 		}
 		for _, item := range trips {
-			v.renderTrip(ctx, list, item)
+			if v.organiser {
+				v.renderOrganiserTrip(ctx, list, item)
+			} else {
+				v.renderTrip(ctx, list, item)
+			}
 		}
 	}()
 }
 
 func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
 	row := v.element(list, "article", "")
-	row.Set("className", "tm-booking-card")
-	v.element(row, "h3", item.Title)
+	row.Set("className", "tm-card tm-booking-card")
+	summary := v.element(row, "div", "")
+	summary.Set("className", "tm-booking-summary")
+	v.element(summary, "h3", item.Title).Set("className", "tm-booking-title")
+	if !item.PaidEntry {
+		v.element(summary, "span", "Free").Set("className", "tm-booking-cost")
+	}
 	dates := item.Date
 	if item.EndDate != "" && item.EndDate != item.Date {
 		dates += " to " + item.EndDate
 	}
-	v.element(row, "p", dates+" - Led by "+item.Leader)
+	v.element(row, "p", dates+" · Led by "+item.Leader).Set("className", "tm-trip-meta")
 	if item.Requirements != "" {
 		requirement := v.element(row, "p", item.Requirements)
-		requirement.Get("style").Set("whiteSpace", "pre-wrap")
+		requirement.Set("className", "tm-booking-notes")
 	}
 	id := strconv.Itoa(item.ID)
-	if v.organiser {
-		if item.PaidEntry {
-			v.tripEntryAdmin(ctx, row, id)
-		}
-		if item.LeaderApproval {
-			v.tripApprovalQueue(ctx, row, id)
-		}
-		roster := v.element(row, "ul", "")
-		v.button(row, "Load roster", func(button js.Value) {
-			button.Set("disabled", true)
-			go func() {
-				var names []string
-				err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, "/booking-v2/organiser/"+id+"/roster", &names, nil)
-				if ctx.Err() != nil {
-					return
-				}
-				button.Set("disabled", false)
-				roster.Set("textContent", "")
-				if err != nil {
-					v.status.Set("textContent", "Could not load roster.")
-					return
-				}
-				v.status.Set("textContent", "")
-				if len(names) == 0 {
-					v.element(roster, "li", "No confirmed attendees")
-				}
-				for _, name := range names {
-					v.element(roster, "li", name)
-				}
-			}()
-		})
-		return
-	}
 	if item.Attending && v.reservationAccess(http.MethodGet) {
+		extras := v.element(row, "div", "")
+		extras.Set("className", "tm-booking-actions")
 		for _, choice := range []struct{ label, kind string }{
 			{"Book accommodation for this trip", "lodge"},
 			{"Hire equipment for this trip", "equipment"},
 		} {
-			v.button(row, choice.label, func(_ js.Value) {
+			v.button(extras, choice.label, func(_ js.Value) {
 				v.appReservationTrip(item, choice.kind)
 				if v.showBookingCategory != nil {
 					v.showBookingCategory(choice.kind)
@@ -218,18 +225,20 @@ func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
 	if item.Attending && !item.Joined {
 		v.element(row, "p", "Your place was booked by another member.")
 	}
+	if !item.Published {
+		v.element(row, "p", "Closed to new bookings")
+	}
 	if item.PaidEntry {
 		v.tripEntryMember(ctx, row, item, id)
 		return
 	}
-	v.element(row, "p", "Free")
 	method, label := http.MethodPost, "Confirm booking"
 	if item.Joined {
-		v.element(row, "p", "Confirmed")
+		v.element(row, "p", "Confirmed").Set("className", "tm-booking-status")
 		method, label = http.MethodDelete, "Cancel booking"
 	}
 	acknowledged := func() bool { return false }
-	if v.app.HasAccess("bookingV2", []string{http.MethodPost}, []string{"own", "any"}) {
+	if item.Published && v.app.HasAccess("bookingV2", []string{http.MethodPost}, []string{"own", "any"}) {
 		if item.RequireAcknowledgement {
 			ack := v.element(v.element(row, "label", "I confirm the fitness and gear requirements for the people I am booking "), "input", "")
 			ack.Set("type", "checkbox")
@@ -237,10 +246,12 @@ func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
 		}
 		v.groupBooking(ctx, row, id, acknowledged)
 	}
-	if (!item.Joined && item.Attending) || !v.app.HasAccess("bookingV2", []string{method}, []string{"own", "any"}) {
+	if (!item.Joined && (item.Attending || !item.Published)) || !v.app.HasAccess("bookingV2", []string{method}, []string{"own", "any"}) {
 		return
 	}
-	v.button(row, label, func(button js.Value) {
+	actions := v.element(row, "div", "")
+	actions.Set("className", "tm-booking-actions")
+	button := v.button(actions, label, func(button js.Value) {
 		if item.Joined && !js.Global().Call("confirm", "Cancel all the places you booked on this trip?").Bool() {
 			return
 		}
@@ -269,76 +280,14 @@ func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
 			v.load(ctx)
 		}()
 	})
-}
-
-func (v *View) createForm(ctx context.Context) {
-	form := v.element(v.root, "form", "")
-	title := v.element(v.element(form, "label", "Trip title "), "input", "")
-	title.Set("required", true)
-	title.Set("maxLength", 200)
-	date := v.element(v.element(form, "label", "Start date "), "input", "")
-	date.Set("type", "date")
-	date.Set("required", true)
-	end := v.element(v.element(form, "label", "End date "), "input", "")
-	end.Set("type", "date")
-	end.Set("required", true)
-	requirements := v.element(v.element(form, "label", "Fitness and equipment requirements "), "textarea", "")
-	requirements.Set("maxLength", 4000)
-	capacity := v.element(v.element(form, "label", "Maximum participants (optional) "), "input", "")
-	capacity.Set("type", "number")
-	capacity.Set("min", 1)
-	capacity.Set("max", 10000)
-	requireAck := v.element(v.element(form, "label", "Require attendees to confirm the trip requirements "), "input", "")
-	requireAck.Set("type", "checkbox")
-	paid := v.element(v.element(form, "label", "Require an entry variant "), "input", "")
-	paid.Set("type", "checkbox")
-	approval := v.element(v.element(form, "label", "Require leader approval before booking "), "input", "")
-	approval.Set("type", "checkbox")
-	submit := v.element(form, "button", "Publish trip")
-	submit.Set("type", "submit")
-	v.element(form, "p", "You will be listed as the trip leader.")
-	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
-		args[0].Call("preventDefault")
-		submit.Set("disabled", true)
-		data := struct {
-			Title                  string `json:"title"`
-			Date                   string `json:"date"`
-			EndDate                string `json:"end_date"`
-			Requirements           string `json:"requirements"`
-			Capacity               *int   `json:"max_participants,omitempty"`
-			RequireAcknowledgement bool   `json:"require_acknowledgement"`
-			PaidEntry              bool   `json:"paid_entry"`
-			LeaderApproval         bool   `json:"leader_approval"`
-		}{Title: title.Get("value").String(), Date: date.Get("value").String(), EndDate: end.Get("value").String(), Requirements: requirements.Get("value").String(), RequireAcknowledgement: requireAck.Get("checked").Bool(), PaidEntry: paid.Get("checked").Bool(), LeaderApproval: approval.Get("checked").Bool()}
-		if value := capacity.Get("value").String(); value != "" {
-			limit, err := strconv.Atoi(value)
-			if err != nil {
-				submit.Set("disabled", false)
-				v.status.Set("textContent", "Enter a whole-number participant limit.")
-				return nil
-			}
-			data.Capacity = &limit
-		}
-		go func() {
-			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, "/booking-v2/organiser", nil, data)
-			if ctx.Err() != nil {
-				return
-			}
-			submit.Set("disabled", false)
-			if err != nil {
-				v.status.Set("textContent", "Could not publish trip. Check the date and title.")
-				return
-			}
-			form.Call("reset")
-			v.load(ctx)
-		}()
-		return nil
-	})
+	if method == http.MethodPost {
+		viewHelpers.StyleButtonPrimary(button)
+	}
 }
 
 func (v *View) groupBooking(ctx context.Context, row js.Value, id string, acknowledged func() bool) {
 	details := v.element(row, "details", "")
-	v.element(details, "summary", "Book for other people")
+	v.disclosureHeading(details, "Book for other people")
 	input := v.element(v.element(details, "label", "Search by participant name "), "input", "")
 	input.Set("type", "search")
 	input.Set("maxLength", 100)

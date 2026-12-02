@@ -22,19 +22,40 @@ type TripEntryRequest struct {
 }
 
 func (s Store) TripEntryVariants(ctx context.Context, trip int) ([]TripEntryVariant, error) {
+	return s.tripEntryVariants(ctx, trip, false)
+}
+
+func (s Store) MemberTripEntryVariants(ctx context.Context, trip int) ([]TripEntryVariant, error) {
+	return s.tripEntryVariants(ctx, trip, true)
+}
+
+func (s Store) tripEntryVariants(ctx context.Context, trip int, member bool) ([]TripEntryVariant, error) {
 	items := []TripEntryVariant{}
 	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT v.id,v.name,COALESCE((SELECT p.amount_minor FROM booking_v2.at_trip_entry_prices p
  WHERE p.variant_id=v.id AND p.effective_on<=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
  ORDER BY p.effective_on DESC LIMIT 1),v.amount_minor) AS amount_minor
- FROM booking_v2.at_trip_entry_variants v WHERE trip_id=$1 ORDER BY lower(name),id LIMIT 100`), trip)
+ FROM booking_v2.at_trip_entry_variants v JOIN booking_v2.at_trips t ON t.id=v.trip_id
+ WHERE v.trip_id=$1 AND (NOT $2 OR (t.published AND t.paid_entry AND t.start_date>=`+nzToday+`))
+ ORDER BY lower(v.name),v.id LIMIT 100`), trip, member)
 	return items, err
 }
 
 func (s Store) PublishTripEntry(ctx context.Context, trip, actor int, anyTrip bool, variant TripEntryVariant) (TripEntryVariant, error) {
-	err := s.DB.GetContext(ctx, &variant, s.query(`INSERT INTO booking_v2.at_trip_entry_variants(trip_id,name,amount_minor)
+	tx, err := s.DB.BeginTxx(ctx, nil)
+	if err != nil {
+		return variant, err
+	}
+	defer tx.Rollback()
+	if err = s.lockTrip(ctx, tx, trip); err != nil {
+		return variant, err
+	}
+	err = tx.GetContext(ctx, &variant, s.query(`INSERT INTO booking_v2.at_trip_entry_variants(trip_id,name,amount_minor)
  SELECT id,$4,$5 FROM booking_v2.at_trips WHERE id=$1 AND paid_entry AND ($3 OR leader_id=$2)
  ON CONFLICT DO NOTHING RETURNING id,name,amount_minor`), trip, actor, anyTrip, variant.Name, variant.AmountMinor)
-	return variant, err
+	if err != nil {
+		return variant, err
+	}
+	return variant, tx.Commit()
 }
 
 func (s Store) QuoteTripEntry(ctx context.Context, trip, booker int, request TripEntryRequest) (Reservation, error) {
@@ -43,6 +64,9 @@ func (s Store) QuoteTripEntry(ctx context.Context, trip, booker int, request Tri
 		return Reservation{}, err
 	}
 	defer tx.Rollback()
+	if err = s.lockTrip(ctx, tx, trip); err != nil {
+		return Reservation{}, err
+	}
 	var admission struct {
 		Name            string
 		Title           string
@@ -57,7 +81,7 @@ func (s Store) QuoteTripEntry(ctx context.Context, trip, booker int, request Tri
  WHERE p.variant_id=v.id AND p.effective_on<=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
  ORDER BY p.effective_on DESC LIMIT 1),v.amount_minor) AS price,t.require_acknowledgement,t.leader_approval FROM booking_v2.at_trips t
  JOIN booking_v2.at_trip_entry_variants v ON v.trip_id=t.id
- WHERE t.id=$1 AND v.id=$2 AND t.paid_entry AND t.end_date-t.start_date<366
+ WHERE t.id=$1 AND v.id=$2 AND t.published AND t.paid_entry AND t.end_date-t.start_date<366
  AND t.start_date>=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date`), trip, request.VariantID)
 	if err != nil {
 		return Reservation{}, err

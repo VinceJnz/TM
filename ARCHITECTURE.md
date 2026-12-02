@@ -728,3 +728,15 @@ Pricing (New) lists current rates by category and exposes inline publishing and 
 The release checks cover the 0057 backfill, stale offering edits, another organiser's rate permissions, and stored quote amounts across rate revisions. The Chromium smoke publishes NZ$35.50 per night through Pricing (New), then checks that a member sees the configured accommodation category, location, six beds, and an NZ$71.00 two-night total before checkout. The test uses disposable PostgreSQL and synthetic accounts.
 
 On 2 December 2026 the API and PostgreSQL suites, Go vet, WASM tests, and final standard Go package passed. Both compilers built successfully. The final TinyGo package passed the booking and pricing browser scenarios and failed the later Appearance restore check. The standard Go package passed the full browser smoke and was selected for the workstation release.
+
+### Trip editing and publication
+
+Trip administration keeps editing, publication and entry pricing on each trip row. Existing trips start published. New trips can be saved as drafts or published with their initial rate. Unpublishing closes the trip to new attendance and trip-entry quotes while preserving current orders and allowing existing bookings to be managed. Republish the same trip after correcting its details.
+
+Detail and publication changes use a shared trip version and require organiser write access for the assigned trip or any scope. Dates cannot move while the trip has active bookings or lodge allocations. Existing entries protect the booking and acknowledgement rules, and occupancy limits cannot fall below held or booked places. Rate changes append a new effective rate and preserve the price already quoted.
+
+The parallel screens reuse the current trip administration list and inline editors, the schedule filter layout, and the My Bookings card summary and actions. Trip pricing is accessible on the trip row. Inventory and membership rates remain with their offerings and can also be reviewed in the cross-category Pricing list.
+
+Migration 0058 adds the trip publication flag and edit version. It preserves existing trips as published and leaves orders, rates and allocations intact. Apply it with the migration role, refresh runtime grants and verify the role with the packaged image before starting the replacement API.
+
+On 3 December 2026, the API and PostgreSQL tests, Go vet, and WASM package tests passed, and both frontend toolchains built. Chromium verified the shared booking summary, inline inventory and trip editors, narrow trip form layout, and draft, edit, pricing, publish and unpublish actions with synthetic data. The PostgreSQL regression verified that a quote created before unpublishing can still enter checkout at its original price.

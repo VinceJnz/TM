@@ -3,6 +3,7 @@ package parallelBookingView
 import (
 	"client1/v2/app/appCore"
 	"client1/v2/app/domEvents"
+	"client1/v2/views/utils/viewHelpers"
 	"context"
 	"fmt"
 	"net/http"
@@ -29,12 +30,25 @@ func NewInventoryVouchers(doc js.Value, app *appCore.AppCore) *View {
 }
 
 func (v *View) vouchersPage(ctx context.Context) {
-	v.list = v.element(v.root, "ul", "")
-	v.loadVouchers(ctx)
-	if !v.app.HasAccess("bookingV2Vouchers", []string{http.MethodPost}, []string{"any"}) {
-		return
+	if v.app.HasAccess("bookingV2Vouchers", []string{http.MethodPost}, []string{"any"}) {
+		tools := v.element(v.root, "div", "")
+		tools.Set("className", "tm-booking-actions")
+		v.editHost = v.doc.Call("createElement", "div")
+		v.rowEditor.Mount(v.root, v.editHost)
+		add := v.button(tools, "Add voucher", func(button js.Value) {
+			if v.rowEditor.Open(js.Undefined(), button) {
+				v.voucherForm(ctx)
+				v.rowEditor.Focus()
+			}
+		})
+		viewHelpers.StyleButtonPrimary(add)
 	}
-	form := v.element(v.root, "form", "")
+	v.list = v.element(v.root, "div", "")
+	v.loadVouchers(ctx)
+}
+
+func (v *View) voucherForm(ctx context.Context) {
+	form := v.element(v.editHost, "form", "")
 	code := v.element(v.element(form, "label", "Voucher code "), "input", "")
 	code.Set("required", true)
 	code.Set("maxLength", 40)
@@ -43,15 +57,27 @@ func (v *View) vouchersPage(ctx context.Context) {
 	expires.Set("required", true)
 	limit := v.voucherNumber(form, "Maximum uses ", 10000)
 	discountType := v.element(v.element(form, "label", "Discount type "), "select", "")
-	v.element(discountType, "option", "Fixed amount (NZ cents)").Set("value", "fixed")
+	v.element(discountType, "option", "Fixed amount").Set("value", "fixed")
 	v.element(discountType, "option", "Percentage reduction").Set("value", "percent")
-	discount := v.voucherNumber(form, "Discount amount ", 10000000)
+	amountLabel := v.element(form, "label", "Discount amount in NZ dollars ")
+	discount := v.element(amountLabel, "input", "")
+	discount.Set("inputMode", "decimal")
+	discount.Set("pattern", "[0-9]{1,6}(\\.[0-9]{1,2})?")
+	discount.Set("required", true)
+	percentLabel := v.element(form, "label", "Discount percentage ")
+	percent := v.element(percentLabel, "input", "")
+	percent.Set("required", true)
+	percent.Set("type", "number")
+	percent.Set("min", 1)
+	percent.Set("max", 100)
+	percentLabel.Set("hidden", true)
+	percent.Set("disabled", true)
 	domEvents.Listen(discountType, "change", func(_ js.Value, _ []js.Value) any {
-		maximum := 10000000
-		if discountType.Get("value").String() == "percent" {
-			maximum = 100
-		}
-		discount.Set("max", maximum)
+		byPercent := discountType.Get("value").String() == "percent"
+		amountLabel.Set("hidden", byPercent)
+		discount.Set("disabled", byPercent)
+		percentLabel.Set("hidden", !byPercent)
+		percent.Set("disabled", !byPercent)
 		return nil
 	})
 	chooseStock := v.element(v.element(form, "label", "Restrict to stock (optional) "), "select", "")
@@ -61,24 +87,30 @@ func (v *View) vouchersPage(ctx context.Context) {
 	v.loadVoucherStock(ctx, chooseStock, chooseVariant)
 	v.inventorySubmit(ctx, form, "Create voucher", inventoryVoucherPath, func() any {
 		usage, usageErr := strconv.Atoi(limit.Get("value").String())
-		amount, amountErr := strconv.Atoi(discount.Get("value").String())
 		variantID, _ := strconv.Atoi(chooseVariant.Get("value").String())
-		if usageErr != nil || amountErr != nil || (chooseStock.Get("value").String() != "" && variantID <= 0) {
+		if usageErr != nil || (chooseStock.Get("value").String() != "" && variantID <= 0) {
 			return nil
 		}
 		input := inventoryVoucher{Code: code.Get("value").String(), VariantID: variantID, MaxUses: usage, ExpiresOn: expires.Get("value").String()}
 		if discountType.Get("value").String() == "percent" {
-			input.Percent = amount
+			value, err := strconv.Atoi(percent.Get("value").String())
+			if err != nil {
+				return nil
+			}
+			input.Percent = value
 		} else {
-			input.FixedMinor = int64(amount)
+			amount, valid := dollarAmount(discount.Get("value").String(), 10000000)
+			if !valid || amount == 0 {
+				return nil
+			}
+			input.FixedMinor = amount
 		}
 		return input
 	}, func() {
-		form.Call("reset")
-		chooseVariant.Set("disabled", true)
-		chooseVariant.Set("textContent", "")
+		v.rowEditor.Close(true)
 		v.loadVouchers(ctx)
 	})
+	v.inlineCancel(form)
 }
 
 func (v *View) voucherNumber(form js.Value, label string, max int) js.Value {
@@ -138,19 +170,24 @@ func (v *View) loadVouchers(ctx context.Context) {
 		v.list.Set("textContent", "")
 		if err != nil {
 			v.status.Set("textContent", "Could not load vouchers.")
-			v.button(v.element(v.list, "li", ""), "Retry vouchers", func(button js.Value) { button.Set("disabled", true); v.loadVouchers(ctx) })
+			v.button(v.list, "Retry vouchers", func(button js.Value) { button.Set("disabled", true); v.loadVouchers(ctx) })
 			return
 		}
 		v.status.Set("textContent", "")
 		if len(items) == 0 {
-			v.element(v.list, "li", "No vouchers registered.")
+			v.element(v.list, "p", "No vouchers registered.").Set("className", "tm-empty")
 		}
 		for _, item := range items {
 			discount := fmt.Sprintf("NZ$%d.%02d off", item.FixedMinor/100, item.FixedMinor%100)
 			if item.Percent > 0 {
 				discount = strconv.Itoa(item.Percent) + "% off"
 			}
-			v.element(v.list, "li", fmt.Sprintf("%s - %s, up to %d uses, valid through %s", item.Code, discount, item.MaxUses, item.ExpiresOn))
+			row := v.element(v.list, "article", "")
+			viewHelpers.AdminRecordFields(row, viewHelpers.RecordField{Label: "Voucher", Value: item.Code},
+				viewHelpers.RecordField{Label: "Discount", Value: discount},
+				viewHelpers.RecordField{Label: "Maximum uses", Value: strconv.Itoa(item.MaxUses)},
+				viewHelpers.RecordField{Label: "Valid through", Value: item.ExpiresOn})
+			viewHelpers.LayoutAdminRecord(row)
 		}
 	}()
 }

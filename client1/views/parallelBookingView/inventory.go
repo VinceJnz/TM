@@ -3,6 +3,7 @@ package parallelBookingView
 import (
 	"client1/v2/app/appCore"
 	"client1/v2/app/domEvents"
+	"client1/v2/views/utils/viewHelpers"
 	"context"
 	"net/http"
 	"strconv"
@@ -65,18 +66,32 @@ func NewInventory(doc js.Value, app *appCore.AppCore) *View {
 }
 
 func (v *View) inventoryPage(ctx context.Context) {
+	tools := v.element(v.root, "div", "")
+	tools.Set("className", "tm-booking-actions")
+	v.editHost = v.doc.Call("createElement", "div")
+	v.rowEditor.Mount(v.root, v.editHost)
 	if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
-		categoryStatus := v.element(v.root, "div", "")
-		formHost := v.element(v.root, "div", "")
-		refresh := func() {
-			v.loadBookingCategories(ctx, categoryStatus, inventoryPath+"/categories", func(items []inventoryCategory) {
-				formHost.Set("textContent", "")
-				v.inventoryForm(ctx, formHost, items)
+		add := v.button(tools, "Add offering", func(button js.Value) {
+			if !v.rowEditor.Open(js.Undefined(), button) {
+				return
+			}
+			wait := v.element(v.editHost, "div", "")
+			v.button(v.editHost, "Cancel", func(_ js.Value) { v.closeEditor() })
+			v.loadBookingCategories(ctx, wait, inventoryPath+"/categories", func(items []inventoryCategory) {
+				if !wait.Get("isConnected").Bool() {
+					return
+				}
+				v.editHost.Set("textContent", "")
+				v.inventoryForm(ctx, v.editHost, items)
+				v.rowEditor.Focus()
 			})
-		}
-		refresh()
-		v.inventoryDisclosure(v.root, "Add booking category", func(panel js.Value) {
-			form := v.element(panel, "form", "")
+		})
+		viewHelpers.StyleButtonPrimary(add)
+		v.button(tools, "Add booking category", func(button js.Value) {
+			if !v.rowEditor.Open(js.Undefined(), button) {
+				return
+			}
+			form := v.element(v.editHost, "form", "")
 			name := v.element(v.element(form, "label", "Category name "), "input", "")
 			name.Set("required", true)
 			name.Set("maxLength", 100)
@@ -87,10 +102,12 @@ func (v *View) inventoryPage(ctx context.Context) {
 			v.element(kind, "option", "Daily or weekly equipment hire").Set("value", "equipment")
 			v.inventorySubmit(ctx, form, "Add category", inventoryPath+"/categories", func() any {
 				return inventoryCategory{Name: name.Get("value").String(), Kind: kind.Get("value").String()}
-			}, func() { form.Call("reset"); refresh() })
+			}, func() { v.rowEditor.Close(true); v.loadInventory(ctx) })
+			v.inlineCancel(form)
+			v.rowEditor.Focus()
 		})
 	}
-	v.list = v.element(v.root, "ul", "")
+	v.list = v.element(v.root, "div", "")
 	v.loadInventory(ctx)
 }
 
@@ -105,12 +122,12 @@ func (v *View) loadInventory(ctx context.Context) {
 		v.list.Set("textContent", "")
 		if err != nil {
 			v.status.Set("textContent", "Could not load inventory.")
-			v.button(v.element(v.list, "li", ""), "Retry", func(button js.Value) { button.Set("disabled", true); v.loadInventory(ctx) })
+			v.button(v.list, "Retry inventory", func(button js.Value) { button.Set("disabled", true); v.loadInventory(ctx) })
 			return
 		}
 		v.status.Set("textContent", "")
 		if len(items) == 0 {
-			v.element(v.list, "li", "No inventory registered.")
+			v.element(v.list, "p", "No offerings registered.").Set("className", "tm-empty")
 		}
 		for _, item := range items {
 			label := inventoryLabel(item)
@@ -120,14 +137,14 @@ func (v *View) loadInventory(ctx context.Context) {
 			if item.Retired {
 				label += " · Retired"
 			}
-			row := v.element(v.list, "li", label)
-			v.variantDisclosure(ctx, row, item)
-			if item.Kind == "lodge" {
-				v.allocationDisclosure(ctx, row, item)
-			}
+			row := v.element(v.list, "article", label)
+			id := strconv.Itoa(item.ID)
 			if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
-				v.inventoryDisclosure(row, "Edit offering", func(panel js.Value) {
-					form := v.element(panel, "form", "")
+				v.button(row, "Edit offering", func(button js.Value) {
+					if !v.rowEditor.Open(row, button) {
+						return
+					}
+					form := v.element(v.editHost, "form", "")
 					name := v.element(v.element(form, "label", "Name "), "input", "")
 					name.Set("required", true)
 					name.Set("maxLength", 200)
@@ -147,9 +164,23 @@ func (v *View) loadInventory(ctx context.Context) {
 							Retired  bool   `json:"retired"`
 							Version  int    `json:"version"`
 						}{name.Get("value").String(), location.Get("value").String(), retired.Get("checked").Bool(), item.Version}
-					}, func() { v.loadInventory(ctx) })
+					}, func() { v.rowEditor.Close(true); v.loadInventory(ctx) })
+					v.inlineCancel(form)
+					v.rowEditor.Focus()
 				})
 			}
+			panel := v.doc.Call("createElement", "div")
+			loaded := false
+			viewHelpers.LayoutDisclosureRecord(row, panel, "parallel-stock-"+id, func(open bool) {
+				if !open || loaded {
+					return
+				}
+				loaded = true
+				v.variantList(ctx, panel, item)
+				if item.Kind == "lodge" {
+					v.allocationDisclosure(ctx, panel, item)
+				}
+			})
 		}
 	}()
 }
@@ -188,13 +219,9 @@ func (v *View) inventoryForm(ctx context.Context, parent js.Value, categories []
 	units.Set("min", 1)
 	units.Set("max", 10000)
 	units.Set("required", true)
-	submit := v.element(form, "button", "Register inventory")
-	submit.Set("type", "submit")
-	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
-		args[0].Call("preventDefault")
+	v.inventorySubmit(ctx, form, "Add offering", inventoryPath, func() any {
 		count, err := strconv.Atoi(units.Get("value").String())
 		if err != nil {
-			v.status.Set("textContent", "Enter a whole number of units.")
 			return nil
 		}
 		category := categoriesByID[kind.Get("value").String()]
@@ -202,23 +229,9 @@ func (v *View) inventoryForm(ctx context.Context, parent js.Value, categories []
 		if category.Kind == "lodge" {
 			item.Location = location.Get("value").String()
 		}
-		submit.Set("disabled", true)
-		go func() {
-			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, inventoryPath, nil, item)
-			if ctx.Err() != nil {
-				return
-			}
-			submit.Set("disabled", false)
-			if err != nil {
-				v.status.Set("textContent", "Could not register inventory. Check that the name is available.")
-				return
-			}
-			form.Call("reset")
-			updateLabels()
-			v.loadInventory(ctx)
-		}()
-		return nil
-	})
+		return item
+	}, func() { v.rowEditor.Close(true); v.loadInventory(ctx) })
+	v.inlineCancel(form)
 }
 
 type allocation struct {

@@ -3,8 +3,8 @@ package parallelBookingView
 import (
 	"client1/v2/app/domEvents"
 	"client1/v2/app/httpProcessor"
+	"client1/v2/views/utils/viewHelpers"
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 	"syscall/js"
@@ -28,7 +28,7 @@ type inventoryPrice struct {
 
 func (v *View) inventoryDisclosure(parent js.Value, title string, load func(js.Value)) {
 	details := v.element(parent, "details", "")
-	v.element(details, "summary", title)
+	v.disclosureHeading(details, title)
 	panel := v.element(details, "div", "")
 	loaded := false
 	domEvents.Listen(details, "toggle", func(_ js.Value, _ []js.Value) any {
@@ -40,40 +40,57 @@ func (v *View) inventoryDisclosure(parent js.Value, title string, load func(js.V
 	})
 }
 
-func (v *View) variantDisclosure(ctx context.Context, row js.Value, item inventory) {
+func (v *View) disclosureHeading(details js.Value, title string) {
+	details.Get("classList").Call("add", "tm-booking-details", "tm-record-details")
+	heading := v.element(details, "summary", title)
+	heading.Set("className", "tm-disclosure")
+	heading.Call("prepend", viewHelpers.DisclosureTriangle(v.doc))
+}
+
+func (v *View) variantList(ctx context.Context, parent js.Value, item inventory) {
 	endpoint := inventoryPath + "/" + strconv.Itoa(item.ID) + "/variants"
-	v.inventoryDisclosure(row, "Product variants", func(panel js.Value) {
-		var reload func()
-		reload = func() {
-			panel.Set("textContent", "Loading variants...")
-			go func() {
-				var variants []inventoryVariant
-				err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, endpoint, &variants, nil)
-				if ctx.Err() != nil || !panel.Get("isConnected").Bool() {
-					return
-				}
-				panel.Set("textContent", "")
-				if err != nil {
-					v.button(panel, "Retry variants", func(_ js.Value) { reload() })
-					return
-				}
-				for _, variant := range variants {
-					line := v.element(panel, "div", variant.Name+" - per "+variant.ChargingUnit)
-					if variant.MemberOnly {
-						v.element(line, "span", " (members only)")
+	panel := v.element(parent, "div", "")
+	canWrite := v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"})
+	var reload func()
+	reload = func() {
+		panel.Set("textContent", "Loading variants...")
+		go func() {
+			var variants []inventoryVariant
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, endpoint, &variants, nil)
+			if ctx.Err() != nil || !panel.Get("isConnected").Bool() {
+				return
+			}
+			panel.Set("textContent", "")
+			if err != nil {
+				v.button(panel, "Retry variants", func(_ js.Value) { reload() })
+				return
+			}
+			heading := v.element(panel, "div", "Product variants")
+			if canWrite {
+				v.button(heading, "Add variant", func(button js.Value) {
+					if v.rowEditor.Open(heading, button) {
+						v.variantForm(ctx, v.editHost, item.Kind, endpoint, func() { v.rowEditor.Close(true); reload() })
+						v.inlineCancel(v.editHost.Call("querySelector", "form"))
+						v.rowEditor.Focus()
 					}
-					v.priceDisclosure(ctx, line, endpoint+"/"+strconv.Itoa(variant.ID)+"/prices")
+				})
+			}
+			viewHelpers.LayoutAdminRecord(heading)
+			if len(variants) == 0 {
+				v.element(panel, "p", "No variants registered.").Set("className", "tm-empty")
+			}
+			for _, variant := range variants {
+				label := variant.Name + " · per " + variant.ChargingUnit
+				if variant.MemberOnly {
+					label += " · Members only"
 				}
-				if len(variants) == 0 {
-					v.element(panel, "p", "No variants registered.")
-				}
-				if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
-					v.variantForm(ctx, panel, item.Kind, endpoint, reload)
-				}
-			}()
-		}
-		reload()
-	})
+				line := v.element(panel, "article", label)
+				v.managePrices(ctx, line, endpoint+"/"+strconv.Itoa(variant.ID)+"/prices", "bookingV2Inventory", canWrite)
+				viewHelpers.LayoutAdminRecord(line)
+			}
+		}()
+	}
+	reload()
 }
 
 func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint string, reload func()) {
@@ -106,8 +123,17 @@ func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint 
 	}, reload)
 }
 
-func (v *View) priceDisclosure(ctx context.Context, row js.Value, endpoint string) {
-	v.inventoryDisclosure(row, "Prices", func(panel js.Value) {
+func (v *View) managePrices(ctx context.Context, row js.Value, endpoint, resource string, canWrite bool) {
+	label := "View rates"
+	if canWrite {
+		label = "Manage rates"
+	}
+	v.button(row, label, func(button js.Value) {
+		if !v.rowEditor.Open(row, button) {
+			return
+		}
+		panel := v.element(v.editHost, "div", "")
+		v.button(v.editHost, "Close rates", func(_ js.Value) { v.closeEditor() })
 		var reload func()
 		reload = func() {
 			panel.Set("textContent", "Loading prices...")
@@ -123,17 +149,14 @@ func (v *View) priceDisclosure(ctx context.Context, row js.Value, endpoint strin
 					return
 				}
 				for _, price := range prices {
-					v.element(panel, "p", fmt.Sprintf("%s - NZ$%d.%02d", price.EffectiveOn, price.AmountMinor/100, price.AmountMinor%100))
+					v.element(panel, "p", price.EffectiveOn+" · "+bookingMoney(price.AmountMinor)).Set("className", "tm-trip-meta")
 				}
 				if len(prices) == 0 {
 					v.element(panel, "p", "No price published.")
 				}
-				resource := "bookingV2Inventory"
-				if v.membershipAdmin {
-					resource = "bookingV2MembershipAdmin"
-				}
-				if v.app.HasAccess(resource, []string{http.MethodPost}, []string{"any"}) {
-					v.priceForm(ctx, panel, endpoint, reload)
+				if canWrite {
+					v.dollarPriceForm(ctx, panel, endpoint, resource, reload)
+					v.rowEditor.Focus()
 				}
 			}()
 		}
@@ -141,32 +164,12 @@ func (v *View) priceDisclosure(ctx context.Context, row js.Value, endpoint strin
 	})
 }
 
-func (v *View) priceForm(ctx context.Context, parent js.Value, endpoint string, reload func()) {
-	form := v.element(parent, "form", "")
-	effective := v.element(v.element(form, "label", "Effective from "), "input", "")
-	effective.Set("type", "date")
-	effective.Set("required", true)
-	amount := v.element(v.element(form, "label", "Price (NZ cents) "), "input", "")
-	amount.Set("type", "number")
-	amount.Set("min", 0)
-	maximum := 10000000
-	if v.membershipAdmin {
-		maximum = 99999999
-	}
-	amount.Set("max", maximum)
-	amount.Set("required", true)
-	v.inventorySubmit(ctx, form, "Publish price", endpoint, func() any {
-		minor, err := strconv.ParseInt(amount.Get("value").String(), 10, 64)
-		if err != nil {
-			return nil
-		}
-		return inventoryPrice{EffectiveOn: effective.Get("value").String(), AmountMinor: minor}
-	}, reload)
-}
-
 func (v *View) inventorySubmit(ctx context.Context, form js.Value, label, endpoint string, payload func() any, reload func()) {
-	submit := v.element(form, "button", label)
+	actions := v.element(form, "div", "")
+	actions.Set("className", "form-button-row")
+	submit := v.element(actions, "button", label)
 	submit.Set("type", "submit")
+	viewHelpers.StyleButtonPrimary(submit)
 	status := v.element(form, "p", "")
 	status.Call("setAttribute", "role", "status")
 	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
@@ -177,6 +180,7 @@ func (v *View) inventorySubmit(ctx context.Context, form js.Value, label, endpoi
 			return nil
 		}
 		submit.Set("disabled", true)
+		form.Call("setAttribute", "aria-busy", "true")
 		status.Set("textContent", "")
 		go func() {
 			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, endpoint, nil, data)
@@ -184,6 +188,7 @@ func (v *View) inventorySubmit(ctx context.Context, form js.Value, label, endpoi
 				return
 			}
 			submit.Set("disabled", false)
+			form.Call("removeAttribute", "aria-busy")
 			if err != nil {
 				v.reservationError(status, err, "Could not save. Check the values and try again.")
 				if apiErr := httpProcessor.FindAPIError(err); apiErr != nil && apiErr.Code == "stale_record" {

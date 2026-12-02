@@ -4,6 +4,7 @@ import (
 	"client1/v2/app/appCore"
 	"client1/v2/app/domEvents"
 	"client1/v2/app/httpProcessor"
+	"client1/v2/views/utils/viewHelpers"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -42,7 +43,9 @@ func (v *View) reservationsPage(ctx context.Context) {
 	v.bookingContext = ctx
 	v.status.Set("textContent", "")
 	v.element(v.root, "h2", "Make a booking")
-	label := v.element(v.root, "label", "What would you like to book? ")
+	filter := v.element(v.root, "div", "")
+	filter.Set("className", "tm-schedule-filters")
+	label := v.element(filter, "label", "What would you like to book? ")
 	category := v.element(label, "select", "")
 	prompt := v.element(category, "option", "Choose a booking category")
 	prompt.Set("value", "")
@@ -112,7 +115,7 @@ func (v *View) reservationsPage(ctx context.Context) {
 		})
 	}
 	if v.reservationAccess(http.MethodGet) {
-		v.element(v.root, "h2", "Your price reviews and bookings")
+		v.element(v.root, "h2", "Your bookings")
 		v.list = v.element(v.root, "div", "")
 		v.list.Set("tabIndex", -1)
 		v.loadReservations(ctx)
@@ -165,22 +168,21 @@ func (v *View) loadReservations(ctx context.Context) {
 
 func (v *View) renderReservation(ctx context.Context, item reservation) {
 	row := v.element(v.list, "article", "")
-	row.Set("className", "tm-booking-card")
-	v.element(row, "h3", item.InventoryName+" - "+item.VariantName)
+	row.Set("className", "tm-card tm-booking-card")
+	summary := v.element(row, "div", "")
+	summary.Set("className", "tm-booking-summary")
+	v.element(summary, "h3", item.InventoryName+" · "+item.VariantName).Set("className", "tm-booking-title")
+	v.element(summary, "p", "Total "+bookingMoney(item.TotalMinor)).Set("className", "tm-booking-cost")
 	if v.membership {
 		coverage := item.Arrival + " to " + item.Departure
 		if item.Departure == "" {
 			coverage = "Lifetime from " + item.Arrival
 		}
-		v.element(row, "p", fmt.Sprintf("%s, NZ$%d.%02d", coverage, item.TotalMinor/100, item.TotalMinor%100))
+		v.element(row, "p", coverage).Set("className", "tm-trip-meta")
 	} else if item.TripEntry {
 		v.element(row, "p", fmt.Sprintf("%s, %d participant(s)", item.Arrival, item.Units))
 	} else {
 		v.element(row, "p", fmt.Sprintf("%s to %s, quantity %d", item.Arrival, item.Departure, item.Units))
-	}
-	if !v.membership {
-		total := v.element(row, "p", "")
-		v.element(total, "strong", "Total "+bookingMoney(item.TotalMinor))
 	}
 	if item.DiscountMinor > 0 {
 		v.element(row, "p", fmt.Sprintf("Voucher discount NZ$%d.%02d", item.DiscountMinor/100, item.DiscountMinor%100))
@@ -196,14 +198,16 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 	if item.Status == "draft" && !time.Now().Before(item.ExpiresAt) {
 		state = "Quote expired"
 	}
-	v.element(row, "p", state)
+	v.element(summary, "span", state).Set("className", "tm-booking-status")
 	endpoint := v.orderPath() + "/" + strconv.Itoa(item.ID)
 	if v.membership {
 		v.membershipOrderDetails(ctx, row, endpoint, item)
 	}
 	v.reservationQuoteDisclosure(ctx, row, endpoint+"/quote", item.Units)
+	actions := v.element(row, "div", "")
+	actions.Set("className", "tm-booking-actions")
 	run := func(method, label string) {
-		v.button(row, label, func(button js.Value) {
+		button := v.button(actions, label, func(button js.Value) {
 			if method == http.MethodDelete && !js.Global().Call("confirm", "Cancel this reservation?").Bool() {
 				return
 			}
@@ -221,6 +225,9 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 				v.loadReservations(ctx)
 			}()
 		})
+		if method == http.MethodPost {
+			viewHelpers.StyleButtonPrimary(button)
+		}
 	}
 	if state == "Price review" {
 		if item.TotalMinor == 0 && v.reservationAccess(http.MethodPost) {
@@ -228,12 +235,12 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 		}
 		if item.TotalMinor > 0 {
 			if v.reservationAccess(http.MethodPost) {
-				v.reservationPaymentActions(ctx, row, endpoint, false)
+				v.reservationPaymentActions(ctx, actions, endpoint, false)
 			}
 		}
 	}
 	if item.Status == "pending_payment" && v.reservationAccess(http.MethodPost) {
-		v.reservationPaymentActions(ctx, row, endpoint, true)
+		v.reservationPaymentActions(ctx, actions, endpoint, true)
 	}
 	if v.reservationAccess(http.MethodDelete) && (item.Status == "draft" || item.Status == "awaiting_approval" || (item.Status == "confirmed" && item.TotalMinor == 0)) {
 		run(http.MethodDelete, "Cancel reservation")
@@ -268,7 +275,7 @@ func (v *View) loadReservationOptions(ctx context.Context, options js.Value, cat
 
 func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inventory, allocations []allocation, category inventoryCategory, prefill trip) {
 	form := v.element(parent, "form", "")
-	form.Set("className", "tm-member-form")
+	form.Set("className", "tm-card tm-booking-form tm-member-form")
 	fields := v.element(form, "div", "")
 	fields.Set("className", "tm-booking-fields")
 	chooseStock := v.element(v.element(fields, "label", "Offering "), "select", "")
@@ -311,8 +318,11 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 	units.Set("required", true)
 	voucher := v.element(v.element(fields, "label", "Voucher code (optional) "), "input", "")
 	voucher.Set("maxLength", 40)
-	submit := v.element(form, "button", "Review price")
+	actions := v.element(form, "div", "")
+	actions.Set("className", "tm-booking-actions")
+	submit := v.element(actions, "button", "Review price")
 	submit.Set("type", "submit")
+	viewHelpers.StyleButtonPrimary(submit)
 	submit.Set("disabled", true)
 	status := v.element(form, "p", "")
 	status.Call("setAttribute", "role", "status")

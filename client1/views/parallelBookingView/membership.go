@@ -2,6 +2,7 @@ package parallelBookingView
 
 import (
 	"client1/v2/app/appCore"
+	"client1/v2/views/utils/viewHelpers"
 	"context"
 	"net/http"
 	"net/url"
@@ -43,7 +44,21 @@ func (v *View) membershipPage(ctx context.Context) {
 }
 
 func (v *View) membershipAdminPage(ctx context.Context) {
+	tools := v.element(v.root, "div", "")
+	tools.Set("className", "tm-booking-actions")
+	v.editHost = v.doc.Call("createElement", "div")
+	v.rowEditor.Mount(v.root, v.editHost)
 	panel := v.element(v.root, "div", "")
+	if v.app.HasAccess("bookingV2MembershipAdmin", []string{http.MethodPost}, []string{"any"}) {
+		button := v.button(tools, "Add membership plan", func(trigger js.Value) {
+			if v.rowEditor.Open(js.Undefined(), trigger) {
+				v.membershipPlanForm(ctx, v.editHost, func() { v.rowEditor.Close(true); v.loadMembershipPlans(ctx, panel, true) })
+				v.inlineCancel(v.editHost.Call("querySelector", "form"))
+				v.rowEditor.Focus()
+			}
+		})
+		viewHelpers.StyleButtonPrimary(button)
+	}
 	v.loadMembershipPlans(ctx, panel, true)
 }
 
@@ -68,12 +83,11 @@ func (v *View) loadMembershipPlans(ctx context.Context, panel js.Value, admin bo
 			v.element(panel, "p", "No membership plans published.")
 		}
 		if admin {
+			canWrite := v.app.HasAccess("bookingV2MembershipAdmin", []string{http.MethodPost}, []string{"any"})
 			for _, plan := range plans {
-				line := v.element(panel, "div", plan.Name+" - "+plan.Kind)
-				v.priceDisclosure(ctx, line, membershipAdminPath+"/"+strconv.Itoa(plan.ID)+"/prices")
-			}
-			if v.app.HasAccess("bookingV2MembershipAdmin", []string{http.MethodPost}, []string{"any"}) {
-				v.membershipPlanForm(ctx, panel)
+				line := v.element(panel, "article", plan.Name+" · "+plan.Kind)
+				v.managePrices(ctx, line, membershipAdminPath+"/"+strconv.Itoa(plan.ID)+"/prices", "bookingV2MembershipAdmin", canWrite)
+				viewHelpers.LayoutAdminRecord(line)
 			}
 		} else if len(plans) > 0 {
 			v.membershipOrderForm(ctx, panel, plans)
@@ -83,6 +97,7 @@ func (v *View) loadMembershipPlans(ctx context.Context, panel js.Value, admin bo
 
 func (v *View) membershipOrderForm(ctx context.Context, panel js.Value, plans []membershipPlan) {
 	form := v.element(panel, "form", "")
+	form.Set("className", "tm-card tm-booking-form tm-member-form")
 	plan := v.element(v.element(form, "label", "Membership plan "), "select", "")
 	plan.Set("id", "tm-new-membership-plan")
 	plan.Set("required", true)
@@ -114,7 +129,7 @@ func (v *View) membershipOrderForm(ctx context.Context, panel js.Value, plans []
 
 func (v *View) pickPeople(ctx context.Context, form js.Value, endpoint string, limit int, help string) (func() []int, func([]memberChoice)) {
 	details := v.element(form, "details", "")
-	v.element(details, "summary", "Choose participants")
+	v.disclosureHeading(details, "Choose participants")
 	v.element(details, "p", help)
 	name := v.element(v.element(details, "label", "Participant name "), "input", "")
 	name.Set("type", "search")
@@ -222,7 +237,7 @@ func (v *View) membershipOrderDetails(ctx context.Context, row js.Value, endpoin
 	}
 }
 
-func (v *View) membershipPlanForm(ctx context.Context, panel js.Value) {
+func (v *View) membershipPlanForm(ctx context.Context, panel js.Value, reload func()) {
 	form := v.element(panel, "form", "")
 	name := v.element(v.element(form, "label", "Plan name "), "input", "")
 	name.Set("required", true)
@@ -238,16 +253,15 @@ func (v *View) membershipPlanForm(ctx context.Context, panel js.Value) {
 	effective := v.element(v.element(form, "label", "Initial price effective from "), "input", "")
 	effective.Set("required", true)
 	effective.Set("type", "date")
-	price := v.element(v.element(form, "label", "Initial price (NZ cents) "), "input", "")
+	price := v.element(v.element(form, "label", "Initial price in NZ dollars "), "input", "")
 	price.Set("required", true)
-	price.Set("type", "number")
-	price.Set("min", 0)
-	price.Set("max", 99999999)
+	price.Set("inputMode", "decimal")
+	price.Set("pattern", "[0-9]{1,6}(\\.[0-9]{1,2})?")
 	v.loadMembershipAges(ctx, form, age)
 	v.inventorySubmit(ctx, form, "Publish membership plan", membershipAdminPath, func() any {
-		minor, err := strconv.ParseInt(price.Get("value").String(), 10, 64)
+		minor, valid := dollarAmount(price.Get("value").String(), 99999999)
 		groupID := optionID(age)
-		if err != nil || (kind.Get("value").String() == "youth" && groupID == nil) {
+		if !valid || (kind.Get("value").String() == "youth" && groupID == nil) {
 			return nil
 		}
 		return struct {
@@ -256,7 +270,7 @@ func (v *View) membershipPlanForm(ctx context.Context, panel js.Value) {
 			AgeGroupID *int           `json:"age_group_id,omitempty"`
 			Price      inventoryPrice `json:"price"`
 		}{name.Get("value").String(), kind.Get("value").String(), groupID, inventoryPrice{EffectiveOn: effective.Get("value").String(), AmountMinor: minor}}
-	}, func() { v.loadMembershipPlans(ctx, panel, true) })
+	}, reload)
 }
 
 func (v *View) loadMembershipAges(ctx context.Context, form, age js.Value) {

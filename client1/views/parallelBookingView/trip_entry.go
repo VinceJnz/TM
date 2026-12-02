@@ -14,15 +14,6 @@ type tripEntryVariant struct {
 	AmountMinor int64  `json:"amount_minor"`
 }
 
-func (v *View) tripEntryAdmin(ctx context.Context, row js.Value, id string) {
-	if !v.app.HasAccess("bookingV2Organiser", []string{http.MethodPost}, []string{"any", "own"}) {
-		return
-	}
-	v.inventoryDisclosure(row, "Publish entry variant", func(panel js.Value) {
-		v.tripEntryEditor(ctx, panel, id, func() { v.status.Set("textContent", "Entry variant published.") })
-	})
-}
-
 func (v *View) tripEntryEditor(ctx context.Context, panel js.Value, id string, saved func()) {
 	form := v.element(panel, "form", "")
 	name := v.element(v.element(form, "label", "Entry variant name "), "input", "")
@@ -51,7 +42,7 @@ func (v *View) tripEntryMember(ctx context.Context, row js.Value, item trip, id 
 	if v.list.Truthy() && v.bookingContext != nil {
 		v.button(row, "View price reviews and bookings", func(_ js.Value) { v.list.Call("focus") })
 	}
-	if !v.app.HasAccess("bookingV2", []string{http.MethodPost}, []string{"own", "any"}) {
+	if !item.Published || !v.app.HasAccess("bookingV2", []string{http.MethodPost}, []string{"own", "any"}) {
 		return
 	}
 	base := "/booking-v2/trips/" + id
@@ -83,6 +74,7 @@ func (v *View) tripEntryMember(ctx context.Context, row js.Value, item trip, id 
 
 func (v *View) tripEntryForm(ctx context.Context, panel js.Value, item trip, base string, variants []tripEntryVariant) {
 	form := v.element(panel, "form", "")
+	form.Set("className", "tm-member-form")
 	selectVariant := v.element(v.element(form, "label", "Entry variant "), "select", "")
 	selectVariant.Set("required", true)
 	v.element(selectVariant, "option", "Choose an entry variant").Set("value", "")

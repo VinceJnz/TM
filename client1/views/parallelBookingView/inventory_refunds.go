@@ -2,6 +2,7 @@ package parallelBookingView
 
 import (
 	"client1/v2/app/appCore"
+	"client1/v2/views/utils/viewHelpers"
 	"context"
 	"fmt"
 	"net/http"
@@ -29,6 +30,8 @@ func NewFinance(doc js.Value, app *appCore.AppCore) *View {
 
 func (v *View) financePage(ctx context.Context) {
 	v.inventoryDisclosure(v.root, "Open checkout attempts", func(panel js.Value) { v.loadOpenCheckouts(ctx, panel) })
+	v.editHost = v.doc.Call("createElement", "div")
+	v.rowEditor.Mount(v.root, v.editHost)
 	v.list = v.element(v.root, "div", "")
 	v.loadFinance(ctx)
 }
@@ -59,21 +62,33 @@ func (v *View) loadFinance(ctx context.Context) {
 
 func (v *View) renderFinance(ctx context.Context, item inventoryPayment) {
 	row := v.element(v.list, "article", "")
-	v.element(row, "h3", item.InventoryName+" - "+item.Guest)
-	v.element(row, "p", fmt.Sprintf("Reservation %d. Paid NZ$%d.%02d, refunded NZ$%d.%02d.",
-		item.ReservationID, item.AmountMinor/100, item.AmountMinor%100, item.RefundedMinor/100, item.RefundedMinor%100))
-	if !v.app.HasAccess("bookingV2Finance", []string{http.MethodPost}, []string{"any"}) || item.AmountMinor == item.RefundedMinor {
-		return
+	viewHelpers.AdminRecordFields(row, viewHelpers.RecordField{Label: "Booking", Value: item.InventoryName},
+		viewHelpers.RecordField{Label: "Member", Value: item.Guest},
+		viewHelpers.RecordField{Label: "Reservation", Value: strconv.Itoa(item.ReservationID)},
+		viewHelpers.RecordField{Label: "Paid", Value: fmt.Sprintf("NZ$%d.%02d", item.AmountMinor/100, item.AmountMinor%100)},
+		viewHelpers.RecordField{Label: "Refunded", Value: fmt.Sprintf("NZ$%d.%02d", item.RefundedMinor/100, item.RefundedMinor%100)})
+	if v.app.HasAccess("bookingV2Finance", []string{http.MethodPost}, []string{"any"}) && item.AmountMinor != item.RefundedMinor {
+		v.button(row, "Record refund", func(button js.Value) {
+			if v.rowEditor.Open(row, button) {
+				v.refundForm(ctx, item.ReservationID)
+				v.rowEditor.Focus()
+			}
+		})
 	}
-	form := v.element(row, "form", "")
+	viewHelpers.LayoutAdminRecord(row)
+}
+
+func (v *View) refundForm(ctx context.Context, id int) {
+	form := v.element(v.editHost, "form", "")
 	ref := v.element(v.element(form, "label", "Stripe refund reference "), "input", "")
 	ref.Set("required", true)
 	ref.Set("maxLength", 103)
-	v.inventorySubmit(ctx, form, "Verify and record refund", financePath+"/"+strconv.Itoa(item.ReservationID)+"/refunds", func() any {
+	v.inventorySubmit(ctx, form, "Verify and record refund", financePath+"/"+strconv.Itoa(id)+"/refunds", func() any {
 		return struct {
 			ID string `json:"refund_id"`
 		}{strings.TrimSpace(ref.Get("value").String())}
-	}, func() { v.loadFinance(ctx) })
+	}, func() { v.rowEditor.Close(true); v.loadFinance(ctx) })
+	v.inlineCancel(form)
 }
 
 func (v *View) loadOpenCheckouts(ctx context.Context, panel js.Value) {
