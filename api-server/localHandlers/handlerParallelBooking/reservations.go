@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,9 +23,16 @@ func (h Handler) registerReservations(router *mux.Router, base string) {
 	helpers.CapabilityRoute(router, base+"/{id:[0-9]+}/reconcile", resource, h.reconcileReservation).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, base, resource, h.reservations).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/inventory", resource, h.reservationInventory).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, base+"/categories", resource, h.reservationCategories).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants", resource, h.reservationVariants).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/allocations", resource, h.reservationAllocations).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/{id:[0-9]+}", resource, h.confirmReservation).Methods(http.MethodPost, http.MethodDelete)
+}
+
+func (h Handler) reservationCategories(w http.ResponseWriter, r *http.Request) {
+	if h.session(w, r) != nil {
+		h.writeInventoryCategories(w, r)
+	}
 }
 
 func (h Handler) reservations(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +66,16 @@ func (h Handler) reservationInventory(w http.ResponseWriter, r *http.Request) {
 	if h.session(w, r) == nil {
 		return
 	}
-	items, err := h.store.ListInventory(r.Context())
+	category := 0
+	if raw := r.URL.Query().Get("category"); raw != "" {
+		var err error
+		category, err = strconv.Atoi(raw)
+		if err != nil || category <= 0 {
+			helpers.WriteError(w, 400, "invalid_category", "Choose a booking category")
+			return
+		}
+	}
+	items, err := h.store.BookableInventory(r.Context(), category)
 	respond(w, 200, items, err)
 }
 
@@ -70,7 +87,17 @@ func (h Handler) reservationVariants(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		return
 	}
-	items, err := h.store.InventoryVariants(r.Context(), id)
+	start := r.URL.Query().Get("starts_on")
+	if start == "" {
+		items, err := h.store.InventoryVariants(r.Context(), id)
+		respond(w, 200, items, err)
+		return
+	}
+	if date, err := time.Parse("2006-01-02", start); err != nil || date.Year() < 1 {
+		helpers.WriteError(w, 400, "invalid_start", "Choose a valid start date")
+		return
+	}
+	items, err := h.store.InventoryVariantsAt(r.Context(), id, start)
 	respond(w, 200, items, err)
 }
 

@@ -45,6 +45,7 @@ INSERT INTO at_refunds(payment_id,refund_date,amount,reason,external_ref)
 SELECT id,CURRENT_DATE,1,'Synthetic refund','SMOKE REF' FROM at_payments WHERE booking_id=106;
 INSERT INTO st_token(user_id,name,host,token,token_valid,valid_from,valid_to)
 VALUES(1,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-release-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes'),
+      (1,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-pricing-member-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes'),
       (2,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-booking-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes'),
       (1,'password-login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-password-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes');
 INSERT INTO st_users(id,name,username,email,member_status_id,user_age_group_id,user_account_status_id,user_birth_date)

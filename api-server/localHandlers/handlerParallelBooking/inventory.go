@@ -32,8 +32,10 @@ func (h Handler) inventory(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&item)
 	item.Name = strings.TrimSpace(item.Name)
-	if err != nil || decoder.Decode(new(any)) != io.EOF || item.ID != 0 || len([]rune(item.Name)) < 1 || len([]rune(item.Name)) > 200 ||
-		strings.ContainsRune(item.Name, 0) || (item.Kind != "lodge" && item.Kind != "equipment") || item.Units < 1 || item.Units > 10000 {
+	item.Location = strings.TrimSpace(item.Location)
+	if err != nil || decoder.Decode(new(any)) != io.EOF || item.ID != 0 || item.Version != 0 || item.Retired || len([]rune(item.Name)) < 1 || len([]rune(item.Name)) > 200 ||
+		strings.ContainsRune(item.Name, 0) || (item.Kind != "lodge" && item.Kind != "equipment") || item.Units < 1 || item.Units > 10000 ||
+		item.CategoryID < 0 || !validInventoryLocation(item.Location) || (item.Kind == "equipment" && item.Location != "") {
 		helpers.WriteError(w, 400, "invalid_inventory", "Enter a name, inventory type and number of units")
 		return
 	}
@@ -43,6 +45,77 @@ func (h Handler) inventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 201, item, err)
+}
+
+func validInventoryLocation(location string) bool {
+	return len([]rune(location)) <= 300 && !strings.ContainsRune(location, 0)
+}
+
+func (h Handler) inventoryCategories(w http.ResponseWriter, r *http.Request) {
+	session := h.session(w, r)
+	if session == nil {
+		return
+	}
+	if session.AccessScope != "any" {
+		helpers.WriteError(w, 403, "forbidden", "Inventory administration required")
+		return
+	}
+	if r.Method == http.MethodGet {
+		h.writeInventoryCategories(w, r)
+		return
+	}
+	var item parallelbooking.InventoryCategory
+	valid := decodeMembership(w, r, &item)
+	item.Name = strings.TrimSpace(item.Name)
+	if !valid || item.ID != 0 || item.Name == "" || len([]rune(item.Name)) > 100 || strings.ContainsRune(item.Name, 0) ||
+		strings.EqualFold(item.Name, "Trip") || strings.EqualFold(item.Name, "Membership") || (item.Kind != "lodge" && item.Kind != "equipment") {
+		helpers.WriteError(w, 400, "invalid_category", "Enter a category name and choose its booking rules")
+		return
+	}
+	item, err := h.store.RegisterInventoryCategory(r.Context(), item)
+	if errors.Is(err, parallelbooking.ErrInventoryName) {
+		helpers.WriteError(w, 409, "category_name_taken", "That category name is already in use")
+		return
+	}
+	respond(w, 201, item, err)
+}
+
+func (h Handler) writeInventoryCategories(w http.ResponseWriter, r *http.Request) {
+	items, err := h.store.InventoryCategories(r.Context())
+	respond(w, 200, items, err)
+}
+
+func (h Handler) editInventory(w http.ResponseWriter, r *http.Request) {
+	session := h.session(w, r)
+	if session == nil {
+		return
+	}
+	if session.AccessScope != "any" {
+		helpers.WriteError(w, 403, "forbidden", "Inventory administration required")
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id == 0 {
+		return
+	}
+	var input parallelbooking.InventoryEdit
+	valid := decodeMembership(w, r, &input)
+	input.Name = strings.TrimSpace(input.Name)
+	input.Location = strings.TrimSpace(input.Location)
+	if !valid || input.Name == "" || len([]rune(input.Name)) > 200 || strings.ContainsRune(input.Name, 0) || !validInventoryLocation(input.Location) {
+		helpers.WriteError(w, 400, "invalid_inventory", "Enter a name and a valid location for accommodation")
+		return
+	}
+	err := h.store.UpdateInventory(r.Context(), id, input)
+	if errors.Is(err, parallelbooking.ErrStaleInventory) {
+		helpers.WriteError(w, 409, "stale_record", "This offering changed. Reload inventory before saving.")
+		return
+	}
+	if errors.Is(err, parallelbooking.ErrInventoryName) {
+		helpers.WriteError(w, 409, "inventory_name_taken", "That inventory name is already in use")
+		return
+	}
+	respond(w, 204, nil, err)
 }
 
 func (h Handler) lodgeAllocations(w http.ResponseWriter, r *http.Request) {

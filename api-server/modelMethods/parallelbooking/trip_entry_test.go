@@ -46,6 +46,26 @@ func TestTripEntryHoldsCapacityAndConfirmsAfterPayment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rate := InventoryPrice{EffectiveOn: date, AmountMinor: 4000}
+	if err := store.PublishTripPrice(ctx, trip, variant.ID, 102, false, rate); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("other organiser changed the rate: %v", err)
+	}
+	if err := store.PublishTripPrice(ctx, trip, variant.ID, 100, false, rate); err != nil {
+		t.Fatal(err)
+	}
+	if choices, err := store.TripEntryVariants(ctx, trip); err != nil || len(choices) != 1 || choices[0].AmountMinor != 1000 {
+		t.Fatalf("future rate should not apply today: %v, %v", choices, err)
+	}
+	rate = InventoryPrice{EffectiveOn: "2021-01-01", AmountMinor: 2500}
+	if err := store.PublishTripPrice(ctx, trip, variant.ID, 100, false, rate); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PublishTripPrice(ctx, trip, variant.ID, 100, false, rate); !errors.Is(err, ErrPriceExists) {
+		t.Fatalf("duplicate rate date was accepted: %v", err)
+	}
+	if updated, err := store.QuoteTripEntry(ctx, trip, 102, req); err != nil || updated.TotalMinor != 2500 {
+		t.Fatalf("new quotes should use the revised rate: %+v, %v", updated, err)
+	}
 	if err := store.ConfirmFreeReservation(ctx, first.ID, 101); !errors.Is(err, ErrPaymentRequired) {
 		t.Fatalf("paid entry confirmed without payment: %v", err)
 	}

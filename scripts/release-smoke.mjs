@@ -160,11 +160,12 @@ try {
   const hireFromTrip = "Array.from(document.querySelectorAll('article button')).find(button=>button.getClientRects().length&&button.textContent==='Hire equipment for this trip')";
   await waitUI(`!!(${hireFromTrip})`,'trip equipment link did not render');
   await send('Runtime.evaluate',{expression:`(${hireFromTrip}).click()`});
-  const stockChoice = "Array.from(document.querySelectorAll('label')).find(label=>label.getClientRects().length&&label.textContent.startsWith('Lodge or equipment'))?.querySelector('select')";
+  const stockChoice = "Array.from(document.querySelectorAll('label')).find(label=>label.getClientRects().length&&label.textContent.startsWith('Offering '))?.querySelector('select')";
   await waitUI(`(${stockChoice})?.options.length===2`,'equipment stock did not load');
   await send('Runtime.evaluate',{expression:`(() => {const stock=(${stockChoice});stock.selectedIndex=1;stock.dispatchEvent(new Event('change',{bubbles:true}));})()`});
   const variantChoice = "Array.from(document.querySelectorAll('label')).find(label=>label.getClientRects().length&&label.textContent.startsWith('Variant '))?.querySelector('select')";
   await waitUI(`(${variantChoice})?.options.length===2`,'equipment variant did not load');
+  await waitUI(`(${variantChoice})?.options[1]?.textContent.includes('Free')`,'equipment variant did not show the effective rate');
   await send('Runtime.evaluate',{expression:`(() => {const variant=(${variantChoice});variant.selectedIndex=1;variant.closest('form').requestSubmit();})()`});
   const freeStock = "Array.from(document.querySelectorAll('article button')).find(button=>button.getClientRects().length&&button.textContent==='Confirm free reservation')";
   await waitUI(`!!(${freeStock})`,'free equipment quote did not render');
@@ -600,6 +601,26 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   assert.equal(newHike.status, 201, 'organiser could not publish a free hike');
   const inventoryPath = `${prefix}/booking-v2/inventory`;
   assert.equal((await request(inventoryPath, 'GET', undefined, limitedCookie)).status, 403);
+  assert.equal((await request(`${inventoryPath}/pricing?category=1`, 'GET', undefined, limitedCookie)).status, 403);
+  const categoriesPath = `${inventoryPath}/categories`;
+  assert.equal((await request(categoriesPath, 'POST', {kind:'lodge',name:'Cabins'}, limitedCookie)).status, 403);
+  const cabinCategory = await request(categoriesPath, 'POST', {kind:'lodge',name:'Cabins'}, adminCookie);
+  assert.equal(cabinCategory.status, 201);
+  const cabin = await request(inventoryPath, 'POST', {
+    kind:'lodge', category_id:JSON.parse(cabinCategory.body).id, name:'Smoke cabin', units:6, location:'Upper valley'
+  }, adminCookie);
+  assert.equal(cabin.status, 201);
+  const cabinRecord = JSON.parse(cabin.body);
+  const cabinVariant = await request(`${inventoryPath}/${cabinRecord.id}/variants`, 'POST', {
+    name:'Nightly rate',charging_unit:'night'
+  }, adminCookie);
+  assert.equal(cabinVariant.status, 201);
+  assert.equal((await request(`${inventoryPath}/${cabinRecord.id}`, 'POST', {
+    name:cabinRecord.name,location:'Lower valley',version:cabinRecord.version,retired:false
+  }, adminCookie)).status, 204);
+  assert.equal((await request(`${inventoryPath}/${cabinRecord.id}`, 'POST', {
+    name:cabinRecord.name,location:'Stale valley',version:cabinRecord.version,retired:false
+  }, adminCookie)).status, 409);
   const lodge = await request(inventoryPath, 'POST', {kind: 'lodge', name: 'Smoke lodge', units: 4}, adminCookie);
   assert.equal(lodge.status, 201, 'inventory administrator could not register lodge stock');
   const allocationsPath = `${inventoryPath}/${JSON.parse(lodge.body).id}/allocations`;
@@ -626,6 +647,36 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await send('Page.navigate',{url:`${origin}/`});
   async function waitUI(expression,message){for(let i=0;i<120;i++){const value=await send('Runtime.evaluate',{expression,returnByValue:true});if(value.result?.value===true)return;await delay(100);}const diagnostic=await send('Runtime.evaluate',{expression:"JSON.stringify({active:document.activeElement.outerHTML,disclosures:Array.from(document.querySelectorAll('.tm-disclosure')).map(e=>({html:e.outerHTML,visible:!!e.getClientRects().length,disabled:e.disabled})),writes:window.__accountWrites,invalid:Array.from(document.querySelectorAll('input,select,textarea')).filter(e=>e.getClientRects().length&&!e.validity.valid).map(e=>({id:e.id,message:e.validationMessage})),feedback:Array.from(document.querySelectorAll('.tm-feedback')).map(e=>e.textContent)})",returnByValue:true});assert.fail(message+' '+diagnostic.result?.value+' exceptions='+exceptions.join(',')+' console='+browserConsole.slice(-24).join(' | '));}
   await waitUI("document.querySelector('#userDisplay')?.textContent.includes('Smoke Administrator')",'admin UI did not load');
+  await send('Runtime.evaluate',{expression:"location.hash='/bookingv2pricing'"});
+  const pricingFilter = "Array.from(document.querySelectorAll('label')).find(e=>e.getClientRects().length&&e.textContent.startsWith('Category '))?.querySelector('select')";
+  await waitUI(`Array.from((${pricingFilter})?.options??[]).some(o=>o.textContent==='Cabins')`,'pricing category missing');
+  await send('Runtime.evaluate',{expression:`(() => {const filter=(${pricingFilter}); filter.value=Array.from(filter.options).find(o=>o.textContent==='Cabins').value; filter.dispatchEvent(new Event('change',{bubbles:true}));})()`});
+  const cabinRow = "Array.from(document.querySelectorAll('.tm-admin-record')).find(e=>e.getClientRects().length&&e.textContent.includes('Smoke cabin'))";
+  await waitUI(`(${cabinRow})?.textContent.includes('No price set')===true`,'unpriced cabin missing from the list');
+  await send('Runtime.evaluate',{expression:`Array.from((${cabinRow}).querySelectorAll('button')).find(b=>b.textContent==='Set price').click()`});
+  const rateDate = new Date(Date.now()-2*86400000).toISOString().slice(0,10);
+  await send('Runtime.evaluate',{expression:`(() => {const form=(${cabinRow}).querySelector('form'); form.querySelector('input[type=date]').value='${rateDate}'; form.querySelector('input[inputmode=decimal]').value='35.50'; form.requestSubmit();})()`});
+  await waitUI(`(${cabinRow})?.textContent.includes('NZ$35.50 per night')===true`,'published price missing from the pricing list');
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await waitUI(`(() => {const row=(${cabinRow});return !!row&&innerWidth===390&&row.getBoundingClientRect().right<=391&&row.scrollWidth<=row.clientWidth+1;})()`,'pricing row overflowed the mobile layout');
+  await send('Emulation.clearDeviceMetricsOverride');
+  const pricingMember = await request(`${prefix}/auth/verify-otp`, 'POST', {token:'synthetic-pricing-member-otp'});
+  assert.equal(pricingMember.status, 200);
+  const pricingCookie = sessionCookie(pricingMember);
+  await send('Network.setCookie',{name:'session',value:pricingCookie.slice('session='.length),url:origin,secure:true,httpOnly:true,sameSite:'Lax'});
+  await send('Page.navigate',{url:`${origin}/?smoke=member#/bookingv2`});
+  const bookingCategory = "Array.from(document.querySelectorAll('label')).find(e=>e.getClientRects().length&&e.textContent.startsWith('What would you like to book?'))?.querySelector('select')";
+  await waitUI(`Array.from((${bookingCategory})?.options??[]).some(o=>o.textContent==='Cabins')`,'configured category missing from member booking');
+  await send('Runtime.evaluate',{expression:`(() => {const select=(${bookingCategory}); select.value=Array.from(select.options).find(o=>o.textContent==='Cabins').value; select.dispatchEvent(new Event('change',{bubbles:true}));})()`});
+  await waitUI(`(${stockChoice})?.options[1]?.textContent.includes('Lower valley · 6 beds')===true`,'accommodation location and bed capacity missing');
+  const stayEnd = new Date(Date.parse(dates.arrival)+2*86400000).toISOString().slice(0,10);
+  await send('Runtime.evaluate',{expression:`(() => {const stock=(${stockChoice});const [arrival,departure]=stock.form.querySelectorAll('input[type=date]');arrival.value='${dates.arrival}';departure.value='${stayEnd}';stock.selectedIndex=1;stock.dispatchEvent(new Event('change',{bubbles:true}));})()`});
+  await waitUI(`(${variantChoice})?.options[1]?.textContent.includes('NZ$35.50 per night')===true`,'member did not see the published nightly rate');
+  await send('Runtime.evaluate',{expression:`(() => {const variant=(${variantChoice}); variant.selectedIndex=1; variant.form.requestSubmit();})()`});
+  await waitUI("Array.from(document.querySelectorAll('article')).some(row=>row.getClientRects().length&&row.textContent.includes('Smoke cabin')&&row.textContent.includes('Total NZ$71.00'))",'member did not see the two-night total before payment');
+  await send('Network.setCookie',{name:'session',value:adminCookie.slice('session='.length),url:origin,secure:true,httpOnly:true,sameSite:'Lax'});
+  await send('Page.navigate',{url:`${origin}/`});
+  await waitUI("document.querySelector('#userDisplay')?.textContent.includes('Smoke Administrator')",'admin session did not reload after pricing checks');
   await send('Runtime.evaluate',{expression:"location.hash='/payments'"});
   const addPayment="Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Add Payment Record'&&b.getClientRects().length>0&&!b.disabled)";
   await waitUI(`!!(${addPayment})`,'payment creation did not load');

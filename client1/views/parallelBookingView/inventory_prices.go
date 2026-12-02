@@ -2,6 +2,7 @@ package parallelBookingView
 
 import (
 	"client1/v2/app/domEvents"
+	"client1/v2/app/httpProcessor"
 	"context"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 )
 
 type inventoryVariant struct {
+	AmountMinor    *int64 `json:"amount_minor,omitempty"`
 	MemberStatusID *int   `json:"member_status_id,omitempty"`
 	AgeGroupID     *int   `json:"age_group_id,omitempty"`
 	SeasonID       *int   `json:"season_id,omitempty"`
@@ -175,6 +177,7 @@ func (v *View) inventorySubmit(ctx context.Context, form js.Value, label, endpoi
 			return nil
 		}
 		submit.Set("disabled", true)
+		status.Set("textContent", "")
 		go func() {
 			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, endpoint, nil, data)
 			if ctx.Err() != nil || !form.Get("isConnected").Bool() {
@@ -182,9 +185,17 @@ func (v *View) inventorySubmit(ctx context.Context, form js.Value, label, endpoi
 			}
 			submit.Set("disabled", false)
 			if err != nil {
-				status.Set("textContent", "Could not save. Check the values and try again.")
+				v.reservationError(status, err, "Could not save. Check the values and try again.")
+				if apiErr := httpProcessor.FindAPIError(err); apiErr != nil && apiErr.Code == "stale_record" {
+					v.button(status, "Reload", func(_ js.Value) {
+						if js.Global().Call("confirm", "Discard your edits and reload this offering?").Bool() {
+							reload()
+						}
+					})
+				}
 				return
 			}
+			form.Call("removeAttribute", "data-admin-dirty")
 			reload()
 		}()
 		return nil

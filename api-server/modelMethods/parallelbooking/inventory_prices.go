@@ -13,6 +13,16 @@ type InventoryVariant struct {
 	Name           string `json:"name"`
 	ChargingUnit   string `json:"charging_unit" db:"charging_unit"`
 	MemberOnly     bool   `json:"member_only" db:"member_only"`
+	AmountMinor    *int64 `json:"amount_minor,omitempty" db:"amount_minor"`
+}
+
+func (s Store) InventoryVariantsAt(ctx context.Context, inventoryID int, start string) ([]InventoryVariant, error) {
+	items := []InventoryVariant{}
+	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT v.id,v.name,v.charging_unit,v.member_only,v.member_status_id,v.age_group_id,v.season_id,
+ (SELECT p.amount_minor FROM booking_v2.at_inventory_variant_prices p WHERE p.variant_id=v.id AND p.effective_on<=$2::date
+  ORDER BY p.effective_on DESC LIMIT 1) AS amount_minor
+ FROM booking_v2.at_inventory_variants v WHERE v.inventory_id=$1 ORDER BY lower(v.name),v.id LIMIT 100`), inventoryID, start)
+	return items, err
 }
 
 type InventoryPrice struct {

@@ -3,31 +3,94 @@ package parallelbooking
 import (
 	"context"
 	"errors"
+
+	"github.com/lib/pq"
 )
 
 type Inventory struct {
-	ID    int    `json:"id"`
-	Kind  string `json:"kind"`
-	Name  string `json:"name"`
-	Units int    `json:"units"`
+	ID         int    `json:"id"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Units      int    `json:"units"`
+	CategoryID int    `json:"category_id,omitempty" db:"category_id"`
+	Location   string `json:"location,omitempty"`
+	Retired    bool   `json:"retired,omitempty"`
+	Version    int    `json:"version"`
+}
+
+type InventoryCategory struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
 }
 
 var ErrInventoryName = errors.New("inventory name already in use")
+var ErrStaleInventory = errors.New("inventory version is stale")
+
+const inventoryColumns = `id,kind,name,units,
+ COALESCE(category_id,CASE kind WHEN 'lodge' THEN 1 ELSE 2 END) AS category_id,location,retired,version`
 
 func (s Store) ListInventory(ctx context.Context) ([]Inventory, error) {
 	items := []Inventory{}
-	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT id,kind,name,units FROM booking_v2.at_inventory
+	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT `+inventoryColumns+` FROM booking_v2.at_inventory
      ORDER BY kind,lower(name),id LIMIT 100`))
 	return items, err
 }
 
+func (s Store) BookableInventory(ctx context.Context, categoryID int) ([]Inventory, error) {
+	items := []Inventory{}
+	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT `+inventoryColumns+` FROM booking_v2.at_inventory
+     WHERE NOT retired AND ($1=0 OR COALESCE(category_id,CASE kind WHEN 'lodge' THEN 1 ELSE 2 END)=$1)
+     ORDER BY lower(name),id LIMIT 100`), categoryID)
+	return items, err
+}
+
 func (s Store) RegisterInventory(ctx context.Context, in Inventory) (Inventory, error) {
-	err := s.DB.GetContext(ctx, &in, s.query(`INSERT INTO booking_v2.at_inventory(kind,name,units)
-     VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id,kind,name,units`), in.Kind, in.Name, in.Units)
+	err := s.DB.GetContext(ctx, &in, s.query(`INSERT INTO booking_v2.at_inventory(kind,name,units,category_id,location)
+     SELECT kind,$2,$3,id,$5 FROM booking_v2.et_inventory_categories
+     WHERE id=CASE WHEN $4<>0 THEN $4 WHEN $1='lodge' THEN 1 ELSE 2 END AND kind=$1
+     ON CONFLICT DO NOTHING RETURNING `+inventoryColumns), in.Kind, in.Name, in.Units, in.CategoryID, in.Location)
 	if errors.Is(err, ErrUnavailable) {
 		return Inventory{}, ErrInventoryName
 	}
 	return in, err
+}
+
+func (s Store) InventoryCategories(ctx context.Context) ([]InventoryCategory, error) {
+	items := []InventoryCategory{}
+	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT id,name,kind FROM booking_v2.et_inventory_categories ORDER BY id`))
+	return items, err
+}
+
+func (s Store) RegisterInventoryCategory(ctx context.Context, in InventoryCategory) (InventoryCategory, error) {
+	err := s.DB.GetContext(ctx, &in.ID, s.query(`INSERT INTO booking_v2.et_inventory_categories(name,kind)
+     VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING id`), in.Name, in.Kind)
+	if errors.Is(err, ErrUnavailable) {
+		return InventoryCategory{}, ErrInventoryName
+	}
+	return in, err
+}
+
+type InventoryEdit struct {
+	Name     string `json:"name"`
+	Location string `json:"location"`
+	Retired  bool   `json:"retired"`
+	Version  int    `json:"version"`
+}
+
+func (s Store) UpdateInventory(ctx context.Context, id int, edit InventoryEdit) error {
+	var saved int
+	err := s.DB.GetContext(ctx, &saved, s.query(`UPDATE booking_v2.at_inventory
+     SET name=$2,location=$3,retired=$4,version=version+1
+     WHERE id=$1 AND version=$5 AND (kind='lodge' OR $3='') RETURNING id`), id, edit.Name, edit.Location, edit.Retired, edit.Version)
+	if errors.Is(err, ErrUnavailable) {
+		return ErrStaleInventory
+	}
+	var pgErr *pq.Error
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return ErrInventoryName
+	}
+	return err
 }
 
 type Allocation struct {

@@ -716,3 +716,15 @@ Focused PostgreSQL checks on 2 December 2026 passed for annual renewal, lifetime
 
 - Verify the new checkout against Stripe test mode before workstation acceptance.
 - Keep both interfaces available for workstation comparison. Retire current flows and consolidate schemas only after the owner requests replacement.
+
+### Shared booking workspace and pricing administration
+
+Bookings (New) brings Trip, Accommodation and Equipment into one workspace. It retains the existing Reservations (New) URL as a link to booking reviews. Trip attendance uses the trip workflow. From a joined trip, members can book accommodation or hire equipment with suggested dates. Allocated beds are offered to confirmed attendees.
+
+Migration 0057 adds inventory categories, an accommodation location, and versioned edits for an offering's name, location and retirement status. It assigns existing records to Accommodation or Equipment and preserves their IDs, capacity, variants and allocations. Administrators can register more categories that use nightly accommodation or daily and weekly hire. A new booking rule requires a workflow implementation. Retired offerings remain available for administering and fulfilling existing orders.
+
+Pricing (New) lists current rates by category and exposes inline publishing and rate history. It uses the existing inventory, organiser, and membership administration permissions. Inventory rates shown during selection apply to the first charge date. The quote applies the effective rate per charge date and displays the total and any voucher discount before confirmation. Trip entry rates can be scheduled from an effective date and apply when quoting in New Zealand time. Existing quotes retain their original amounts and price lines.
+
+The release checks cover the 0057 backfill, stale offering edits, another organiser's rate permissions, and stored quote amounts across rate revisions. The Chromium smoke publishes NZ$35.50 per night through Pricing (New), then checks that a member sees the configured accommodation category, location, six beds, and an NZ$71.00 two-night total before checkout. The test uses disposable PostgreSQL and synthetic accounts.
+
+On 2 December 2026 the API and PostgreSQL suites, Go vet, WASM tests, and final standard Go package passed. Both compilers built successfully. The final TinyGo package passed the booking and pricing browser scenarios and failed the later Appearance restore check. The standard Go package passed the full browser smoke and was selected for the workstation release.

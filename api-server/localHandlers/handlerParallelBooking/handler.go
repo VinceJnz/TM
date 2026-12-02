@@ -30,6 +30,8 @@ func Register(app *appCore.Config, router *mux.Router, schema string) {
 	const organiser = "bookingV2Organiser"
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/allocations/{allocation:[0-9]+}", "bookingV2Inventory", h.releaseAllocation).Methods(http.MethodDelete)
 	helpers.CapabilityRoute(router, base+"/inventory/pricing-options", "bookingV2Inventory", h.pricingOptions).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, base+"/inventory/categories", "bookingV2Inventory", h.inventoryCategories).Methods(http.MethodGet, http.MethodPost)
+	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}", "bookingV2Inventory", h.editInventory).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/finance", "bookingV2Finance", h.inventoryPayments).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/finance/open-checkouts", "bookingV2Finance", h.openCheckouts).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, base+"/finance/open-checkouts/{id:[0-9]+}", "bookingV2Finance", h.reconcileOpenCheckout).Methods(http.MethodPost)
@@ -38,6 +40,7 @@ func Register(app *appCore.Config, router *mux.Router, schema string) {
 	h.registerReservations(router, base+"/reservations")
 	h.registerMembership(router, base+"/membership", base+"/membership-admin")
 	h.registerTripEntry(router, base)
+	h.registerPricing(router, base)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants", "bookingV2Inventory", h.variants).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants/{variant:[0-9]+}/prices", "bookingV2Inventory", h.prices).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/allocations", "bookingV2Inventory", h.lodgeAllocations).Methods(http.MethodGet, http.MethodPost)

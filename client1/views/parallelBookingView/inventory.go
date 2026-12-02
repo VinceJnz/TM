@@ -13,10 +13,49 @@ const InventoryResource = "/bookingV2Inventory"
 const inventoryPath = "/booking-v2/inventory"
 
 type inventory struct {
-	ID    int    `json:"id,omitempty"`
-	Kind  string `json:"kind"`
-	Name  string `json:"name"`
-	Units int    `json:"units"`
+	ID         int    `json:"id,omitempty"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Units      int    `json:"units"`
+	CategoryID int    `json:"category_id,omitempty"`
+	Location   string `json:"location,omitempty"`
+	Retired    bool   `json:"retired,omitempty"`
+	Version    int    `json:"version,omitempty"`
+}
+
+type inventoryCategory struct {
+	ID   int    `json:"id,omitempty"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+func inventoryLabel(item inventory) string {
+	name := item.Name
+	if item.Location != "" {
+		name += " · " + item.Location
+	}
+	if item.Kind == "lodge" {
+		name += " · " + strconv.Itoa(item.Units) + " beds"
+	}
+	return name
+}
+
+func (v *View) loadBookingCategories(ctx context.Context, status js.Value, path string, apply func([]inventoryCategory)) {
+	status.Set("textContent", "Loading booking categories...")
+	go func() {
+		var items []inventoryCategory
+		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, path, &items, nil)
+		if ctx.Err() != nil {
+			return
+		}
+		status.Set("textContent", "")
+		if err != nil {
+			v.element(status, "p", "Could not load booking categories.")
+			v.button(status, "Retry categories", func(_ js.Value) { v.loadBookingCategories(ctx, status, path, apply) })
+			return
+		}
+		apply(items)
+	}()
 }
 
 func NewInventory(doc js.Value, app *appCore.AppCore) *View {
@@ -27,7 +66,29 @@ func NewInventory(doc js.Value, app *appCore.AppCore) *View {
 
 func (v *View) inventoryPage(ctx context.Context) {
 	if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
-		v.inventoryForm(ctx)
+		categoryStatus := v.element(v.root, "div", "")
+		formHost := v.element(v.root, "div", "")
+		refresh := func() {
+			v.loadBookingCategories(ctx, categoryStatus, inventoryPath+"/categories", func(items []inventoryCategory) {
+				formHost.Set("textContent", "")
+				v.inventoryForm(ctx, formHost, items)
+			})
+		}
+		refresh()
+		v.inventoryDisclosure(v.root, "Add booking category", func(panel js.Value) {
+			form := v.element(panel, "form", "")
+			name := v.element(v.element(form, "label", "Category name "), "input", "")
+			name.Set("required", true)
+			name.Set("maxLength", 100)
+			kind := v.element(v.element(form, "label", "Booking rules "), "select", "")
+			kind.Set("required", true)
+			v.element(kind, "option", "Choose booking rules").Set("value", "")
+			v.element(kind, "option", "Nightly accommodation").Set("value", "lodge")
+			v.element(kind, "option", "Daily or weekly equipment hire").Set("value", "equipment")
+			v.inventorySubmit(ctx, form, "Add category", inventoryPath+"/categories", func() any {
+				return inventoryCategory{Name: name.Get("value").String(), Kind: kind.Get("value").String()}
+			}, func() { form.Call("reset"); refresh() })
+		})
 	}
 	v.list = v.element(v.root, "ul", "")
 	v.loadInventory(ctx)
@@ -52,30 +113,77 @@ func (v *View) loadInventory(ctx context.Context) {
 			v.element(v.list, "li", "No inventory registered.")
 		}
 		for _, item := range items {
-			unit := " hire units"
-			if item.Kind == "lodge" {
-				unit = " beds"
+			label := inventoryLabel(item)
+			if item.Kind == "equipment" {
+				label += " · " + strconv.Itoa(item.Units) + " hire units"
 			}
-			row := v.element(v.list, "li", item.Name+" - "+strconv.Itoa(item.Units)+unit)
+			if item.Retired {
+				label += " · Retired"
+			}
+			row := v.element(v.list, "li", label)
 			v.variantDisclosure(ctx, row, item)
 			if item.Kind == "lodge" {
 				v.allocationDisclosure(ctx, row, item)
+			}
+			if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
+				v.inventoryDisclosure(row, "Edit offering", func(panel js.Value) {
+					form := v.element(panel, "form", "")
+					name := v.element(v.element(form, "label", "Name "), "input", "")
+					name.Set("required", true)
+					name.Set("maxLength", 200)
+					name.Set("value", item.Name)
+					locationLabel := v.element(form, "label", "Location ")
+					locationLabel.Set("hidden", item.Kind != "lodge")
+					location := v.element(locationLabel, "input", "")
+					location.Set("maxLength", 300)
+					location.Set("value", item.Location)
+					retired := v.element(v.element(form, "label", "Retire from member booking "), "input", "")
+					retired.Set("type", "checkbox")
+					retired.Set("checked", item.Retired)
+					v.inventorySubmit(ctx, form, "Save offering", inventoryPath+"/"+strconv.Itoa(item.ID), func() any {
+						return struct {
+							Name     string `json:"name"`
+							Location string `json:"location"`
+							Retired  bool   `json:"retired"`
+							Version  int    `json:"version"`
+						}{name.Get("value").String(), location.Get("value").String(), retired.Get("checked").Bool(), item.Version}
+					}, func() { v.loadInventory(ctx) })
+				})
 			}
 		}
 	}()
 }
 
-func (v *View) inventoryForm(ctx context.Context) {
-	form := v.element(v.root, "form", "")
-	kind := v.element(v.element(form, "label", "Inventory type "), "select", "")
-	for _, option := range []struct{ value, label string }{{"", "Choose inventory type"}, {"lodge", "Lodge beds"}, {"equipment", "Equipment"}} {
-		v.element(kind, "option", option.label).Set("value", option.value)
+func (v *View) inventoryForm(ctx context.Context, parent js.Value, categories []inventoryCategory) {
+	form := v.element(parent, "form", "")
+	kind := v.element(v.element(form, "label", "Category "), "select", "")
+	v.element(kind, "option", "Choose a category").Set("value", "")
+	categoriesByID := make(map[string]inventoryCategory, len(categories))
+	for _, item := range categories {
+		key := strconv.Itoa(item.ID)
+		categoriesByID[key] = item
+		v.element(kind, "option", item.Name).Set("value", key)
 	}
 	kind.Set("required", true)
 	name := v.element(v.element(form, "label", "Name "), "input", "")
 	name.Set("required", true)
 	name.Set("maxLength", 200)
-	units := v.element(v.element(form, "label", "Number of units "), "input", "")
+	locationLabel := v.element(form, "label", "Location ")
+	locationLabel.Set("hidden", true)
+	location := v.element(locationLabel, "input", "")
+	location.Set("maxLength", 300)
+	unitLabel := v.element(form, "label", "Number of units ")
+	units := v.element(unitLabel, "input", "")
+	updateLabels := func() {
+		accommodation := categoriesByID[kind.Get("value").String()].Kind == "lodge"
+		locationLabel.Set("hidden", !accommodation)
+		label := "Number of units "
+		if accommodation {
+			label = "Number of beds "
+		}
+		unitLabel.Get("firstChild").Set("nodeValue", label)
+	}
+	domEvents.Listen(kind, "change", func(_ js.Value, _ []js.Value) any { updateLabels(); return nil })
 	units.Set("type", "number")
 	units.Set("min", 1)
 	units.Set("max", 10000)
@@ -89,7 +197,11 @@ func (v *View) inventoryForm(ctx context.Context) {
 			v.status.Set("textContent", "Enter a whole number of units.")
 			return nil
 		}
-		item := inventory{Kind: kind.Get("value").String(), Name: name.Get("value").String(), Units: count}
+		category := categoriesByID[kind.Get("value").String()]
+		item := inventory{Kind: category.Kind, CategoryID: category.ID, Name: name.Get("value").String(), Units: count}
+		if category.Kind == "lodge" {
+			item.Location = location.Get("value").String()
+		}
 		submit.Set("disabled", true)
 		go func() {
 			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, inventoryPath, nil, item)
@@ -102,6 +214,7 @@ func (v *View) inventoryForm(ctx context.Context) {
 				return
 			}
 			form.Call("reset")
+			updateLabels()
 			v.loadInventory(ctx)
 		}()
 		return nil

@@ -39,12 +39,84 @@ func NewReservations(doc js.Value, app *appCore.AppCore) *View {
 }
 
 func (v *View) reservationsPage(ctx context.Context) {
-	if v.reservationAccess(http.MethodPost) {
-		options := v.element(v.root, "div", "Loading inventory...")
-		v.loadReservationOptions(ctx, options)
+	v.bookingContext = ctx
+	v.status.Set("textContent", "")
+	v.element(v.root, "h2", "Make a booking")
+	label := v.element(v.root, "label", "What would you like to book? ")
+	category := v.element(label, "select", "")
+	prompt := v.element(category, "option", "Choose a booking category")
+	prompt.Set("value", "")
+	canBookTrip := v.app.HasAccess("bookingV2", []string{http.MethodGet}, []string{"own", "any"})
+	if canBookTrip {
+		v.element(category, "option", "Trip").Set("value", "trip")
 	}
-	v.list = v.element(v.root, "div", "")
-	v.loadReservations(ctx)
+	categoryStatus := v.element(v.root, "div", "")
+	options := v.element(v.root, "div", "")
+	v.tripList = v.element(v.root, "div", "")
+	v.tripList.Set("hidden", true)
+	categories := make(map[string]inventoryCategory)
+	defaults := make(map[string]string)
+	var cancelOptions context.CancelFunc
+	var tripsLoaded bool
+	prefill := v.takeReservationTrip()
+	show := func() {
+		if cancelOptions != nil {
+			cancelOptions()
+		}
+		options.Set("textContent", "")
+		key := category.Get("value").String()
+		v.tripList.Set("hidden", key != "trip")
+		if key == "trip" && !tripsLoaded {
+			tripsLoaded = true
+			v.load(ctx)
+		}
+		if selected, ok := categories[key]; ok {
+			var categoryCtx context.Context
+			categoryCtx, cancelOptions = context.WithCancel(ctx)
+			v.loadReservationOptions(categoryCtx, options, selected, prefill)
+		}
+	}
+	v.showBookingCategory = func(kind string) {
+		prefill = v.takeReservationTrip()
+		if key := defaults[kind]; key != "" {
+			category.Set("value", key)
+			show()
+			category.Call("focus")
+		}
+	}
+	domEvents.Listen(category, "change", func(_ js.Value, _ []js.Value) any {
+		if next := categories[category.Get("value").String()]; next.Kind != prefill.BookingKind {
+			prefill = trip{}
+		}
+		show()
+		return nil
+	})
+	if canBookTrip && prefill.BookingKind == "" && js.Global().Get("location").Get("hash").String() != "#/bookingv2reservations" {
+		category.Set("value", "trip")
+		show()
+	}
+	if v.reservationAccess(http.MethodPost) && v.reservationAccess(http.MethodGet) {
+		v.loadBookingCategories(ctx, categoryStatus, reservationPath+"/categories", func(items []inventoryCategory) {
+			for _, item := range items {
+				key := strconv.Itoa(item.ID)
+				categories[key] = item
+				v.element(category, "option", item.Name).Set("value", key)
+				if defaults[item.Kind] == "" {
+					defaults[item.Kind] = key
+				}
+			}
+			if key := defaults[prefill.BookingKind]; key != "" {
+				category.Set("value", key)
+				show()
+			}
+		})
+	}
+	if v.reservationAccess(http.MethodGet) {
+		v.element(v.root, "h2", "Your price reviews and bookings")
+		v.list = v.element(v.root, "div", "")
+		v.list.Set("tabIndex", -1)
+		v.loadReservations(ctx)
+	}
 }
 
 func (v *View) reservationAccess(method string) bool {
@@ -82,7 +154,7 @@ func (v *View) loadReservations(ctx context.Context) {
 			if v.membership {
 				v.element(v.list, "p", "No membership orders.")
 			} else {
-				v.element(v.list, "p", "No lodge or equipment reservations.")
+				v.element(v.list, "p", "No price reviews or bookings to show.")
 			}
 		}
 		for _, item := range items {
@@ -102,9 +174,13 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 		}
 		v.element(row, "p", fmt.Sprintf("%s, NZ$%d.%02d", coverage, item.TotalMinor/100, item.TotalMinor%100))
 	} else if item.TripEntry {
-		v.element(row, "p", fmt.Sprintf("%s, %d participant(s), NZ$%d.%02d", item.Arrival, item.Units, item.TotalMinor/100, item.TotalMinor%100))
+		v.element(row, "p", fmt.Sprintf("%s, %d participant(s)", item.Arrival, item.Units))
 	} else {
-		v.element(row, "p", fmt.Sprintf("%s to %s, %d unit(s), NZ$%d.%02d", item.Arrival, item.Departure, item.Units, item.TotalMinor/100, item.TotalMinor%100))
+		v.element(row, "p", fmt.Sprintf("%s to %s, quantity %d", item.Arrival, item.Departure, item.Units))
+	}
+	if !v.membership {
+		total := v.element(row, "p", "")
+		v.element(total, "strong", "Total "+bookingMoney(item.TotalMinor))
 	}
 	if item.DiscountMinor > 0 {
 		v.element(row, "p", fmt.Sprintf("Voucher discount NZ$%d.%02d", item.DiscountMinor/100, item.DiscountMinor%100))
@@ -164,12 +240,13 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 	}
 }
 
-func (v *View) loadReservationOptions(ctx context.Context, options js.Value) {
+func (v *View) loadReservationOptions(ctx context.Context, options js.Value, category inventoryCategory, prefill trip) {
+	options.Set("textContent", "Loading "+category.Name+" offerings...")
 	go func() {
 		var stock []inventory
 		var allocations []allocation
-		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, reservationPath+"/inventory", &stock, nil)
-		if err == nil {
+		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, reservationPath+"/inventory?category="+strconv.Itoa(category.ID), &stock, nil)
+		if err == nil && category.Kind == "lodge" {
 			err = v.app.HttpClient.RequestContext(ctx, http.MethodGet, reservationPath+"/allocations", &allocations, nil)
 		}
 		if ctx.Err() != nil {
@@ -178,39 +255,45 @@ func (v *View) loadReservationOptions(ctx context.Context, options js.Value) {
 		options.Set("textContent", "")
 		if err != nil {
 			v.element(options, "p", "Could not load stock and trip allocations.")
-			v.button(options, "Retry inventory", func(button js.Value) { button.Set("disabled", true); v.loadReservationOptions(ctx, options) })
+			v.button(options, "Retry offerings", func(_ js.Value) { v.loadReservationOptions(ctx, options, category, prefill) })
 			return
 		}
 		if len(stock) == 0 {
-			v.element(options, "p", "No lodge or equipment stock is available.")
+			v.element(options, "p", "There are no offerings in this category.")
 			return
 		}
-		v.reservationForm(ctx, options, stock, allocations)
+		v.reservationForm(ctx, options, stock, allocations, category, prefill)
 	}()
 }
 
-func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inventory, allocations []allocation) {
-	prefill := v.takeReservationTrip()
+func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inventory, allocations []allocation, category inventoryCategory, prefill trip) {
 	form := v.element(parent, "form", "")
-	chooseStock := v.element(v.element(form, "label", "Lodge or equipment "), "select", "")
+	form.Set("className", "tm-member-form")
+	fields := v.element(form, "div", "")
+	fields.Set("className", "tm-booking-fields")
+	chooseStock := v.element(v.element(fields, "label", "Offering "), "select", "")
 	chooseStock.Set("required", true)
-	v.element(chooseStock, "option", "Choose stock").Set("value", "")
+	v.element(chooseStock, "option", "Choose "+category.Name).Set("value", "")
 	byID := make(map[int]inventory, len(stock))
 	for _, item := range stock {
 		byID[item.ID] = item
-		v.element(chooseStock, "option", item.Name).Set("value", strconv.Itoa(item.ID))
+		v.element(chooseStock, "option", inventoryLabel(item)).Set("value", strconv.Itoa(item.ID))
 	}
-	chooseVariant := v.element(v.element(form, "label", "Variant "), "select", "")
+	chooseVariant := v.element(v.element(fields, "label", "Variant "), "select", "")
 	chooseVariant.Set("required", true)
-	allocationLabel := v.element(form, "label", "Lodge allocation ")
+	allocationLabel := v.element(fields, "label", "Space reserved for a trip ")
 	chooseAllocation := v.element(allocationLabel, "select", "")
 	allocationLabel.Set("hidden", true)
 	allocationByID := make(map[int]allocation, len(allocations))
 	for _, a := range allocations {
 		allocationByID[a.ID] = a
 	}
-	arrival := v.element(v.element(form, "label", "Start date "), "input", "")
-	departure := v.element(v.element(form, "label", "End date (departure or return) "), "input", "")
+	startLabel, endLabel := "Collection date ", "Return date "
+	if category.Kind == "lodge" {
+		startLabel, endLabel = "Arrival date ", "Departure date "
+	}
+	arrival := v.element(v.element(fields, "label", startLabel), "input", "")
+	departure := v.element(v.element(fields, "label", endLabel), "input", "")
 	for _, field := range []js.Value{arrival, departure} {
 		field.Set("type", "date")
 		field.Set("required", true)
@@ -219,12 +302,14 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 	if end, err := time.Parse("2006-01-02", prefill.EndDate); err == nil {
 		departure.Set("value", end.AddDate(0, 0, 1).Format("2006-01-02"))
 	}
-	units := v.element(v.element(form, "label", "Number of units "), "input", "")
+	unitLabel := v.element(fields, "label", "Quantity ")
+	unitLabel.Set("hidden", category.Kind == "lodge")
+	units := v.element(unitLabel, "input", "")
 	units.Set("type", "number")
 	units.Set("value", 1)
 	units.Set("min", 1)
 	units.Set("required", true)
-	voucher := v.element(v.element(form, "label", "Voucher code (optional) "), "input", "")
+	voucher := v.element(v.element(fields, "label", "Voucher code (optional) "), "input", "")
 	voucher.Set("maxLength", 40)
 	submit := v.element(form, "button", "Review price")
 	submit.Set("type", "submit")
@@ -232,24 +317,40 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 	status := v.element(form, "p", "")
 	status.Call("setAttribute", "role", "status")
 	var loadID int
-	loadChoices := func() {
+	var priceRequestCancel context.CancelFunc
+	loadChoices := func(resetAllocation bool) {
 		loadID++
 		ticket := loadID
+		if priceRequestCancel != nil {
+			priceRequestCancel()
+		}
+		ratesCtx, cancel := context.WithCancel(ctx)
+		priceRequestCancel = cancel
 		id, _ := strconv.Atoi(chooseStock.Get("value").String())
 		item := byID[id]
+		selectedVariant := chooseVariant.Get("value").String()
 		chooseVariant.Set("textContent", "")
-		chooseAllocation.Set("textContent", "")
-		v.element(chooseAllocation, "option", "General lodge availability").Set("value", "")
-		allocationLabel.Set("hidden", item.Kind != "lodge")
+		if resetAllocation {
+			selectedVariant = ""
+			chooseAllocation.Set("textContent", "")
+			v.element(chooseAllocation, "option", "General availability").Set("value", "")
+			for _, a := range allocations {
+				if a.InventoryID == id {
+					value := strconv.Itoa(a.ID)
+					v.element(chooseAllocation, "option", a.TripTitle+" ("+a.Arrival+" to "+a.Departure+")").Set("value", value)
+					if a.Trip == prefill.ID {
+						chooseAllocation.Set("value", value)
+						arrival.Set("value", a.Arrival)
+						departure.Set("value", a.Departure)
+					}
+				}
+			}
+		}
+		allocationLabel.Set("hidden", item.Kind != "lodge" || chooseAllocation.Get("length").Int() < 2)
 		units.Set("readOnly", item.Kind == "lodge")
 		units.Set("max", item.Units)
 		if item.Kind == "lodge" {
 			units.Set("value", 1)
-		}
-		for _, a := range allocations {
-			if a.InventoryID == id {
-				v.element(chooseAllocation, "option", a.TripTitle+" ("+a.Arrival+" to "+a.Departure+")").Set("value", strconv.Itoa(a.ID))
-			}
 		}
 		submit.Set("disabled", true)
 		if id == 0 {
@@ -257,10 +358,16 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 			return
 		}
 		status.Set("textContent", "Loading variants...")
+		start := arrival.Get("value").String()
+		path := reservationPath + "/inventory/" + strconv.Itoa(id) + "/variants"
+		if start != "" {
+			path += "?starts_on=" + start
+		}
 		go func() {
+			defer cancel()
 			var variants []inventoryVariant
-			err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, reservationPath+"/inventory/"+strconv.Itoa(id)+"/variants", &variants, nil)
-			if ctx.Err() != nil || ticket != loadID {
+			err := v.app.HttpClient.RequestContext(ratesCtx, http.MethodGet, path, &variants, nil)
+			if ratesCtx.Err() != nil || ticket != loadID {
 				return
 			}
 			if err != nil {
@@ -271,25 +378,39 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 				status.Set("textContent", "No variants registered for this stock.")
 				return
 			}
-			status.Set("textContent", "")
+			status.Set("textContent", "Rates shown for the start date. Review the total for all dates before confirming.")
+			if start == "" {
+				status.Set("textContent", "Choose a start date to see rates.")
+			}
 			v.element(chooseVariant, "option", "Choose a variant").Set("value", "")
 			for _, variant := range variants {
-				caption := variant.Name + " - per " + variant.ChargingUnit
+				caption := variant.Name
+				if variant.AmountMinor != nil {
+					caption += " - " + bookingMoney(*variant.AmountMinor) + " per " + variant.ChargingUnit
+				} else if start != "" {
+					caption += " - No price set for this date"
+				}
 				if variant.MemberOnly {
 					caption += " (members only)"
 				}
 				v.element(chooseVariant, "option", caption).Set("value", strconv.Itoa(variant.ID))
 			}
+			chooseVariant.Set("value", selectedVariant)
+			if selectedVariant == "" {
+				chooseVariant.Set("selectedIndex", 0)
+			}
 			submit.Set("disabled", false)
 		}()
 	}
-	domEvents.Listen(chooseStock, "change", func(_ js.Value, _ []js.Value) any { loadChoices(); return nil })
+	domEvents.Listen(chooseStock, "change", func(_ js.Value, _ []js.Value) any { loadChoices(true); return nil })
+	domEvents.Listen(arrival, "change", func(_ js.Value, _ []js.Value) any { loadChoices(false); return nil })
 	domEvents.Listen(chooseAllocation, "change", func(_ js.Value, _ []js.Value) any {
 		id, _ := strconv.Atoi(chooseAllocation.Get("value").String())
 		if a, ok := allocationByID[id]; ok {
 			arrival.Set("value", a.Arrival)
 			departure.Set("value", a.Departure)
 		}
+		loadChoices(false)
 		return nil
 	})
 	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
@@ -314,7 +435,8 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 		}
 		submit.Set("disabled", true)
 		go func() {
-			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, reservationPath, nil, data)
+			var quote reservation
+			err := v.app.HttpClient.RequestContext(ctx, http.MethodPost, reservationPath, &quote, data)
 			if ctx.Err() != nil {
 				return
 			}
@@ -323,8 +445,9 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 				v.reservationError(status, err, "Could not review this reservation.")
 				return
 			}
-			status.Set("textContent", "Price review created below.")
-			v.loadReservations(ctx)
+			status.Set("textContent", "Booking total "+bookingMoney(quote.TotalMinor)+". Review your booking below.")
+			v.loadReservations(v.bookingContext)
+			v.list.Call("focus")
 		}()
 		return nil
 	})
@@ -332,8 +455,8 @@ func (v *View) reservationForm(ctx context.Context, parent js.Value, stock []inv
 
 const tripHirePrefillKey = "tm-trip-equipment-prefill"
 
-func (v *View) appReservationTrip(item trip) {
-	data, err := json.Marshal(trip{ID: item.ID, Date: item.Date, EndDate: item.EndDate})
+func (v *View) appReservationTrip(item trip, kind string) {
+	data, err := json.Marshal(trip{ID: item.ID, Date: item.Date, EndDate: item.EndDate, BookingKind: kind})
 	if err == nil {
 		js.Global().Get("sessionStorage").Call("setItem", tripHirePrefillKey, string(data))
 	}

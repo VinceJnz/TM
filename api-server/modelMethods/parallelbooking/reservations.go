@@ -47,6 +47,7 @@ type reservationVariant struct {
 	ChargingUnit  string `db:"charging_unit"`
 	Kind          string
 	Units         int
+	Retired       bool
 }
 
 type quoteLine struct {
@@ -79,7 +80,7 @@ func (s Store) MemberAllocations(ctx context.Context, owner int) ([]Allocation, 
 
 func (s Store) eligibleVariant(ctx context.Context, tx *sqlx.Tx, request ReservationRequest, owner int) (reservationVariant, error) {
 	var item reservationVariant
-	err := tx.GetContext(ctx, &item, s.query(`SELECT i.name AS inventory_name,v.name AS variant_name,v.charging_unit,i.kind,i.units
+	err := tx.GetContext(ctx, &item, s.query(`SELECT i.name AS inventory_name,v.name AS variant_name,v.charging_unit,i.kind,i.units,i.retired
  FROM booking_v2.at_inventory_variants v JOIN booking_v2.at_inventory i ON i.id=v.inventory_id
  WHERE i.id=$1 AND v.id=$2 AND $4::date>=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
  AND EXISTS(SELECT 1 FROM st_users u LEFT JOIN et_member_status m ON m.id=u.member_status_id
@@ -140,6 +141,9 @@ func (s Store) QuoteInventory(ctx context.Context, owner int, request Reservatio
 	variant, err := s.eligibleVariant(ctx, tx, request, owner)
 	if err != nil {
 		return Reservation{}, err
+	}
+	if variant.Retired {
+		return Reservation{}, ErrUnavailable
 	}
 	if (variant.Kind == "equipment" && request.AllocationID != nil) ||
 		(variant.Kind == "lodge" && (request.Units != 1 || (request.AllocationID == nil) != (request.TripID == nil))) {

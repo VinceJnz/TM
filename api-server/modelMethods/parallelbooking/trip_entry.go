@@ -23,8 +23,10 @@ type TripEntryRequest struct {
 
 func (s Store) TripEntryVariants(ctx context.Context, trip int) ([]TripEntryVariant, error) {
 	items := []TripEntryVariant{}
-	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT id,name,amount_minor FROM booking_v2.at_trip_entry_variants
- WHERE trip_id=$1 ORDER BY lower(name),id LIMIT 100`), trip)
+	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT v.id,v.name,COALESCE((SELECT p.amount_minor FROM booking_v2.at_trip_entry_prices p
+ WHERE p.variant_id=v.id AND p.effective_on<=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
+ ORDER BY p.effective_on DESC LIMIT 1),v.amount_minor) AS amount_minor
+ FROM booking_v2.at_trip_entry_variants v WHERE trip_id=$1 ORDER BY lower(name),id LIMIT 100`), trip)
 	return items, err
 }
 
@@ -51,7 +53,9 @@ func (s Store) QuoteTripEntry(ctx context.Context, trip, booker int, request Tri
 		Acknowledgement bool `db:"require_acknowledgement"`
 	}
 	err = tx.GetContext(ctx, &admission, s.query(`SELECT v.name,t.title,t.start_date::text AS arrival,(t.end_date+1)::text AS departure,
- v.amount_minor AS price,t.require_acknowledgement,t.leader_approval FROM booking_v2.at_trips t
+ COALESCE((SELECT p.amount_minor FROM booking_v2.at_trip_entry_prices p
+ WHERE p.variant_id=v.id AND p.effective_on<=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
+ ORDER BY p.effective_on DESC LIMIT 1),v.amount_minor) AS price,t.require_acknowledgement,t.leader_approval FROM booking_v2.at_trips t
  JOIN booking_v2.at_trip_entry_variants v ON v.trip_id=t.id
  WHERE t.id=$1 AND v.id=$2 AND t.paid_entry AND t.end_date-t.start_date<366
  AND t.start_date>=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date`), trip, request.VariantID)

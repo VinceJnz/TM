@@ -19,33 +19,38 @@ func (v *View) tripEntryAdmin(ctx context.Context, row js.Value, id string) {
 		return
 	}
 	v.inventoryDisclosure(row, "Publish entry variant", func(panel js.Value) {
-		form := v.element(panel, "form", "")
-		name := v.element(v.element(form, "label", "Entry variant name "), "input", "")
-		name.Set("required", true)
-		name.Set("maxLength", 200)
-		amount := v.element(v.element(form, "label", "Price per person (NZ cents) "), "input", "")
-		amount.Set("type", "number")
-		amount.Set("min", 0)
-		amount.Set("max", 99999999)
-		amount.Set("required", true)
-		v.inventorySubmit(ctx, form, "Publish entry variant", "/booking-v2/organiser/"+id+"/variants", func() any {
-			price, err := strconv.ParseInt(amount.Get("value").String(), 10, 64)
-			if err != nil {
-				return nil
-			}
-			return struct {
-				Name  string `json:"name"`
-				Price int64  `json:"amount_minor"`
-			}{name.Get("value").String(), price}
-		}, func() { form.Call("reset"); v.status.Set("textContent", "Entry variant published.") })
+		v.tripEntryEditor(ctx, panel, id, func() { v.status.Set("textContent", "Entry variant published.") })
 	})
+}
+
+func (v *View) tripEntryEditor(ctx context.Context, panel js.Value, id string, saved func()) {
+	form := v.element(panel, "form", "")
+	name := v.element(v.element(form, "label", "Entry variant name "), "input", "")
+	name.Set("required", true)
+	name.Set("maxLength", 200)
+	amount := v.element(v.element(form, "label", "Price per person in NZ dollars "), "input", "")
+	amount.Set("inputMode", "decimal")
+	amount.Set("pattern", "[0-9]{1,6}(\\.[0-9]{1,2})?")
+	amount.Set("required", true)
+	v.inventorySubmit(ctx, form, "Publish entry variant", "/booking-v2/organiser/"+id+"/variants", func() any {
+		price, ok := dollarAmount(amount.Get("value").String(), 99999999)
+		if !ok {
+			return nil
+		}
+		return struct {
+			Name  string `json:"name"`
+			Price int64  `json:"amount_minor"`
+		}{name.Get("value").String(), price}
+	}, func() { form.Call("reset"); saved() })
 }
 
 func (v *View) tripEntryMember(ctx context.Context, row js.Value, item trip, id string) {
 	if item.Joined {
 		v.element(row, "p", "Confirmed")
 	}
-	v.button(row, "View reservations", func(_ js.Value) { js.Global().Get("location").Set("hash", "/bookingv2reservations") })
+	if v.list.Truthy() && v.bookingContext != nil {
+		v.button(row, "View price reviews and bookings", func(_ js.Value) { v.list.Call("focus") })
+	}
 	if !v.app.HasAccess("bookingV2", []string{http.MethodPost}, []string{"own", "any"}) {
 		return
 	}
@@ -82,7 +87,10 @@ func (v *View) tripEntryForm(ctx context.Context, panel js.Value, item trip, bas
 	selectVariant.Set("required", true)
 	v.element(selectVariant, "option", "Choose an entry variant").Set("value", "")
 	for _, variant := range variants {
-		label := fmt.Sprintf("%s - NZ$%d.%02d per person", variant.Name, variant.AmountMinor/100, variant.AmountMinor%100)
+		label := fmt.Sprintf("%s · %s", variant.Name, bookingMoney(variant.AmountMinor))
+		if variant.AmountMinor != 0 {
+			label += " per person"
+		}
 		v.element(selectVariant, "option", label).Set("value", strconv.Itoa(variant.ID))
 	}
 	people, _ := v.pickPeople(ctx, form, base+"/people", 25, "Leave the selection empty to book for yourself. Choose people with the same entry variant together.")
@@ -110,7 +118,12 @@ func (v *View) tripEntryForm(ctx context.Context, panel js.Value, item trip, bas
 			Acknowledged bool   `json:"requirements_acknowledged"`
 			VoucherCode  string `json:"voucher_code,omitempty"`
 		}{variantID, people(), acknowledged(), voucher.Get("value").String()}
-	}, func() { js.Global().Get("location").Set("hash", "/bookingv2reservations") })
+	}, func() {
+		if v.bookingContext != nil && v.reservationAccess(http.MethodGet) {
+			v.loadReservations(ctx)
+			v.list.Call("focus")
+		}
+	})
 }
 
 func (v *View) tripApprovalQueue(ctx context.Context, row js.Value, id string) {

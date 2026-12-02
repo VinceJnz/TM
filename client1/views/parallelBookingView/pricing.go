@@ -1,0 +1,298 @@
+package parallelBookingView
+
+import (
+	"client1/v2/app/appCore"
+	"client1/v2/app/domEvents"
+	"client1/v2/views/utils/viewHelpers"
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"syscall/js"
+)
+
+type priceRow struct {
+	OfferingID  int    `json:"offering_id"`
+	VariantID   int    `json:"variant_id"`
+	Offering    string `json:"offering"`
+	Variant     string `json:"variant"`
+	Unit        string `json:"unit"`
+	EffectiveOn string `json:"effective_on"`
+	AmountMinor *int64 `json:"amount_minor"`
+}
+
+type priceCategory struct {
+	label, listPath, resource string
+	scopes                    []string
+}
+
+func NewPricing(doc js.Value, app *appCore.AppCore) *View {
+	v := New(doc, app, false)
+	v.pricing = true
+	return v
+}
+
+func bookingMoney(minor int64) string {
+	if minor == 0 {
+		return "Free"
+	}
+	return fmt.Sprintf("NZ$%d.%02d", minor/100, minor%100)
+}
+
+func (v *View) pricingPage(ctx context.Context) {
+	v.status.Set("textContent", "")
+	v.element(v.root, "h2", "Pricing (New)")
+	filter := v.element(v.element(v.root, "label", "Category "), "select", "")
+	v.element(filter, "option", "Choose a category").Set("value", "")
+	rows := v.element(v.root, "div", "")
+	nav := v.element(v.root, "div", "")
+	categories := map[string]priceCategory{}
+	add := func(key string, item priceCategory) {
+		categories[key] = item
+		v.element(filter, "option", item.label).Set("value", key)
+	}
+	anyScope := []string{"any"}
+	tripScopes := []string{"own", "any"}
+	if v.app.HasAccess("bookingV2Organiser", []string{http.MethodGet}, tripScopes) {
+		add("trip", priceCategory{"Trip", "/booking-v2/organiser/pricing?", "bookingV2Organiser", tripScopes})
+	}
+	if v.app.HasAccess("bookingV2MembershipAdmin", []string{http.MethodGet}, anyScope) {
+		add("membership", priceCategory{"Membership", membershipAdminPath + "/pricing?", "bookingV2MembershipAdmin", anyScope})
+	}
+	var cancelLoad context.CancelFunc
+	var activeEditor js.Value
+	var selected string
+	canCloseEditor := func() bool {
+		return !activeEditor.Truthy() || !activeEditor.Call("querySelector", "[data-admin-dirty]").Truthy() ||
+			js.Global().Call("confirm", "Discard the unsaved price?").Bool()
+	}
+	var load func(int)
+	load = func(offset int) {
+		if cancelLoad != nil {
+			cancelLoad()
+		}
+		loadCtx, cancel := context.WithCancel(ctx)
+		cancelLoad = cancel
+		activeEditor = js.Undefined()
+		rows.Set("textContent", "")
+		nav.Set("textContent", "")
+		category, ok := categories[selected]
+		if !ok {
+			v.status.Set("textContent", "")
+			return
+		}
+		v.status.Set("textContent", "Loading prices...")
+		go func() {
+			var items []priceRow
+			err := v.app.HttpClient.RequestContext(loadCtx, http.MethodGet, category.listPath+"offset="+strconv.Itoa(offset), &items, nil)
+			if loadCtx.Err() != nil {
+				return
+			}
+			v.status.Set("textContent", "")
+			if err != nil {
+				v.reservationError(v.status, err, "Could not load prices.")
+				v.button(nav, "Retry prices", func(_ js.Value) { load(offset) })
+				return
+			}
+			if len(items) == 0 {
+				v.element(rows, "p", "There are no offerings in this category.")
+			}
+			hasNext := len(items) > 50
+			if hasNext {
+				items = items[:50]
+			}
+			for _, item := range items {
+				v.renderPriceRow(loadCtx, rows, category, item, &activeEditor, canCloseEditor, func() { load(offset) })
+			}
+			if offset > 0 {
+				v.button(nav, "Previous page", func(_ js.Value) {
+					if canCloseEditor() {
+						load(offset - 50)
+					}
+				})
+			}
+			if hasNext {
+				v.button(nav, "Next page", func(_ js.Value) {
+					if canCloseEditor() {
+						load(offset + 50)
+					}
+				})
+			}
+		}()
+	}
+	domEvents.Listen(filter, "change", func(_ js.Value, _ []js.Value) any {
+		if !canCloseEditor() {
+			filter.Set("value", selected)
+			return nil
+		}
+		selected = filter.Get("value").String()
+		load(0)
+		return nil
+	})
+	if v.app.HasAccess("bookingV2Inventory", []string{http.MethodGet}, anyScope) {
+		categoryStatus := v.element(v.root, "div", "")
+		v.loadBookingCategories(ctx, categoryStatus, inventoryPath+"/categories", func(items []inventoryCategory) {
+			for _, item := range items {
+				key := strconv.Itoa(item.ID)
+				add(key, priceCategory{item.Name, inventoryPath + "/pricing?category=" + key + "&", "bookingV2Inventory", anyScope})
+			}
+		})
+	}
+}
+
+func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category priceCategory, item priceRow, activeEditor *js.Value, canClose func() bool, reload func()) {
+	row := v.element(parent, "article", "")
+	rate := "No price set"
+	if item.AmountMinor != nil {
+		rate = bookingMoney(*item.AmountMinor)
+		if *item.AmountMinor != 0 && item.Unit != "" {
+			rate += " per " + item.Unit
+		}
+	}
+	name := item.Offering
+	if item.Variant != "" {
+		name += " · " + item.Variant
+	}
+	viewHelpers.AdminRecordFields(row, viewHelpers.RecordField{Label: "Offering", Value: name},
+		viewHelpers.RecordField{Label: "Current rate", Value: rate},
+		viewHelpers.RecordField{Label: "Effective from", Value: item.EffectiveOn})
+	offering, variant := strconv.Itoa(item.OfferingID), strconv.Itoa(item.VariantID)
+	endpoint := ""
+	switch category.resource {
+	case "bookingV2Inventory":
+		if item.VariantID != 0 {
+			endpoint = inventoryPath + "/" + offering + "/variants/" + variant + "/prices"
+		}
+	case "bookingV2MembershipAdmin":
+		endpoint = membershipAdminPath + "/" + offering + "/prices"
+	case "bookingV2Organiser":
+		if item.VariantID != 0 {
+			endpoint = "/booking-v2/organiser/" + offering + "/variants/" + variant + "/prices"
+		}
+	}
+	canPublish := v.app.HasAccess(category.resource, []string{http.MethodPost}, category.scopes)
+	if endpoint != "" && canPublish {
+		label := "Publish new rate"
+		if item.AmountMinor == nil {
+			label = "Set price"
+		}
+		v.button(row, label, func(button js.Value) {
+			if !canClose() {
+				return
+			}
+			if activeEditor.Truthy() {
+				activeEditor.Call("remove")
+			}
+			editor := v.element(row, "div", "")
+			editor.Set("className", "tm-admin-inline-edit")
+			*activeEditor = editor
+			form := v.dollarPriceForm(ctx, editor, endpoint, category.resource, reload)
+			v.button(form, "Cancel", func(_ js.Value) {
+				if canClose() {
+					editor.Call("remove")
+					*activeEditor = js.Undefined()
+					button.Call("focus")
+				}
+			})
+			form.Call("querySelector", "input").Call("focus")
+		})
+	} else if item.AmountMinor == nil && canPublish && category.resource == "bookingV2Organiser" {
+		v.button(row, "Add entry variant", func(button js.Value) {
+			if !canClose() {
+				return
+			}
+			if activeEditor.Truthy() {
+				activeEditor.Call("remove")
+			}
+			editor := v.element(row, "div", "")
+			editor.Set("className", "tm-admin-inline-edit")
+			*activeEditor = editor
+			v.tripEntryEditor(ctx, editor, offering, reload)
+			v.button(editor, "Cancel", func(_ js.Value) {
+				if canClose() {
+					editor.Call("remove")
+					*activeEditor = js.Undefined()
+					button.Call("focus")
+				}
+			})
+		})
+	} else if item.AmountMinor == nil && canPublish && category.resource == "bookingV2Inventory" {
+		v.button(row, "Manage variants", func(_ js.Value) {
+			js.Global().Get("location").Set("hash", "/bookingv2inventory")
+		})
+	}
+	viewHelpers.LayoutAdminRecord(row)
+	if endpoint != "" {
+		v.inventoryDisclosure(row, "Rate history", func(panel js.Value) {
+			var loadHistory func()
+			loadHistory = func() {
+				panel.Set("textContent", "Loading rate history...")
+				go func() {
+					var prices []inventoryPrice
+					err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, endpoint, &prices, nil)
+					if ctx.Err() != nil {
+						return
+					}
+					panel.Set("textContent", "")
+					if err != nil {
+						v.button(panel, "Retry rate history", func(_ js.Value) { loadHistory() })
+						return
+					}
+					if len(prices) == 0 {
+						v.element(panel, "p", "No rates published.")
+					}
+					list := v.element(panel, "ul", "")
+					for _, price := range prices {
+						date := price.EffectiveOn
+						if date == "" {
+							date = "Initial rate"
+						}
+						v.element(list, "li", date+" · "+bookingMoney(price.AmountMinor))
+					}
+				}()
+			}
+			loadHistory()
+		})
+	}
+}
+
+func (v *View) dollarPriceForm(ctx context.Context, parent js.Value, endpoint, resource string, reload func()) js.Value {
+	form := v.element(parent, "form", "")
+	fields := v.element(form, "div", "")
+	fields.Set("className", "tm-booking-fields")
+	effective := v.element(v.element(fields, "label", "Effective from "), "input", "")
+	effective.Set("type", "date")
+	effective.Set("required", true)
+	amount := v.element(v.element(fields, "label", "Price in NZ dollars "), "input", "")
+	amount.Set("inputMode", "decimal")
+	amount.Set("pattern", "[0-9]{1,6}(\\.[0-9]{1,2})?")
+	amount.Set("required", true)
+	amount.Set("maxLength", 9)
+	maximum := int64(99999999)
+	if resource == "bookingV2Inventory" {
+		maximum = 10000000
+	}
+	v.inventorySubmit(ctx, form, "Publish price", endpoint, func() any {
+		minor, ok := dollarAmount(amount.Get("value").String(), maximum)
+		if !ok {
+			return nil
+		}
+		return inventoryPrice{EffectiveOn: effective.Get("value").String(), AmountMinor: minor}
+	}, reload)
+	return form
+}
+
+func dollarAmount(value string, maximum int64) (int64, bool) {
+	dollars, cents, _ := strings.Cut(value, ".")
+	whole, err := strconv.ParseUint(dollars, 10, 32)
+	if err != nil || len(cents) > 2 {
+		return 0, false
+	}
+	fraction, err := strconv.ParseUint((cents + "00")[:2], 10, 8)
+	if err != nil {
+		return 0, false
+	}
+	minor := int64(whole*100 + fraction)
+	return minor, minor <= maximum
+}

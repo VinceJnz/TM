@@ -15,6 +15,7 @@ const MemberResource = "/bookingV2"
 const OrganiserResource = "/bookingV2Organiser"
 
 type trip struct {
+	BookingKind            string `json:"booking_kind,omitempty"`
 	PaidEntry              bool   `json:"paid_entry"`
 	LeaderApproval         bool   `json:"leader_approval"`
 	ID                     int    `json:"id"`
@@ -30,6 +31,7 @@ type trip struct {
 
 type View struct {
 	doc, root, list, status js.Value
+	tripList                js.Value
 	app                     *appCore.AppCore
 	organiser               bool
 	inventory               bool
@@ -38,6 +40,9 @@ type View struct {
 	finance                 bool
 	membership              bool
 	membershipAdmin         bool
+	pricing                 bool
+	showBookingCategory     func(string)
+	bookingContext          context.Context
 	setMembershipPeople     func([]memberChoice)
 	cancel                  context.CancelFunc
 }
@@ -57,6 +62,9 @@ func (v *View) ResetView() {
 	}
 	v.root.Set("textContent", "")
 	v.setMembershipPeople = nil
+	v.showBookingCategory = nil
+	v.bookingContext = nil
+	v.tripList = js.Undefined()
 }
 
 func (v *View) element(parent js.Value, tag, text string) js.Value {
@@ -81,6 +89,10 @@ func (v *View) FetchItems() {
 	v.cancel = cancel
 	v.status = v.element(v.root, "p", "Loading trips...")
 	v.status.Call("setAttribute", "role", "status")
+	if v.pricing {
+		v.pricingPage(ctx)
+		return
+	}
 	if v.membershipAdmin {
 		v.membershipAdminPage(ctx)
 		return
@@ -117,6 +129,10 @@ func (v *View) load(ctx context.Context) {
 	if v.organiser {
 		path = "/booking-v2/organiser"
 	}
+	list := v.list
+	if v.tripList.Truthy() {
+		list = v.tripList
+	}
 	go func() {
 		var trips []trip
 		err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, path, &trips, nil)
@@ -124,23 +140,23 @@ func (v *View) load(ctx context.Context) {
 			return
 		}
 		v.status.Set("textContent", "")
-		v.list.Set("textContent", "")
+		list.Set("textContent", "")
 		if err != nil {
 			v.status.Set("textContent", "Could not load trips.")
-			v.button(v.list, "Retry", func(button js.Value) { button.Set("disabled", true); v.load(ctx) })
+			v.button(list, "Retry", func(button js.Value) { button.Set("disabled", true); v.load(ctx) })
 			return
 		}
 		if len(trips) == 0 {
-			v.list.Set("textContent", "No trips to show.")
+			list.Set("textContent", "No trips to show.")
 		}
 		for _, item := range trips {
-			v.renderTrip(ctx, item)
+			v.renderTrip(ctx, list, item)
 		}
 	}()
 }
 
-func (v *View) renderTrip(ctx context.Context, item trip) {
-	row := v.element(v.list, "article", "")
+func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
+	row := v.element(list, "article", "")
 	row.Set("className", "tm-booking-card")
 	v.element(row, "h3", item.Title)
 	dates := item.Date
@@ -187,10 +203,17 @@ func (v *View) renderTrip(ctx context.Context, item trip) {
 		return
 	}
 	if item.Attending && v.reservationAccess(http.MethodGet) {
-		v.button(row, "Hire equipment for this trip", func(_ js.Value) {
-			v.appReservationTrip(item)
-			js.Global().Get("location").Set("hash", "/bookingv2reservations")
-		})
+		for _, choice := range []struct{ label, kind string }{
+			{"Book accommodation for this trip", "lodge"},
+			{"Hire equipment for this trip", "equipment"},
+		} {
+			v.button(row, choice.label, func(_ js.Value) {
+				v.appReservationTrip(item, choice.kind)
+				if v.showBookingCategory != nil {
+					v.showBookingCategory(choice.kind)
+				}
+			})
+		}
 	}
 	if item.Attending && !item.Joined {
 		v.element(row, "p", "Your place was booked by another member.")
@@ -199,6 +222,7 @@ func (v *View) renderTrip(ctx context.Context, item trip) {
 		v.tripEntryMember(ctx, row, item, id)
 		return
 	}
+	v.element(row, "p", "Free")
 	method, label := http.MethodPost, "Confirm booking"
 	if item.Joined {
 		v.element(row, "p", "Confirmed")

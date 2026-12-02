@@ -188,3 +188,6 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - In the parallel schema, use `at_` for application tables, `et_` for lookup tables, and `st_` for security tables. Follow existing workflows for ordinary behavior and carry forward the agreed requirements in the architecture guide.
 - In the parallel booking workflow, let the member select the variant and record the quoted prices in integer NZ cents. Keep the legacy Cost Group design until the owner requests a cutover. Store trip attendance, inventory stock, and membership coverage under their respective rules.
 - Route verified inventory, membership, and trip-entry payment events to the parallel ledger. Release stock and trip places on authoritative expiry or full verified refund while preserving the payment, refund, and quote records.
+
+- Present Trip, Accommodation and Equipment in one member booking workspace. Load inventory categories from the booking catalogue, retain trip links, and show the effective rates and server quote before confirmation. Keep Accommodation location and bed capacity on each offering.
+- Provide a Pricing (New) list using shared administration rows and existing resource grants. Show current and scheduled rates and expose authorised publishing actions beside each offering. Preserve effective dates and quoted amounts.
