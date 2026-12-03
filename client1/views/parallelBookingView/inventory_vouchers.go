@@ -36,7 +36,7 @@ func (v *View) vouchersPage(ctx context.Context) {
 		v.editHost = v.doc.Call("createElement", "div")
 		v.rowEditor.Mount(v.root, v.editHost)
 		add := v.button(tools, "Add voucher", func(button js.Value) {
-			if v.rowEditor.Open(js.Undefined(), button) {
+			if v.rowEditor.Toggle(js.Undefined(), button) {
 				v.voucherForm(ctx)
 				v.rowEditor.Focus()
 			}

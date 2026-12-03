@@ -10,9 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"syscall/js"
+	"time"
 )
 
 type priceRow struct {
+	Seasonal    bool   `json:"seasonal,omitempty"`
 	OfferingID  int    `json:"offering_id"`
 	VariantID   int    `json:"variant_id"`
 	Offering    string `json:"offering"`
@@ -65,6 +67,9 @@ func (v *View) pricingPage(ctx context.Context) {
 	var activeEditor js.Value
 	var selected string
 	canCloseEditor := func() bool {
+		if activeEditor.Truthy() && activeEditor.Call("querySelector", "form[aria-busy=true]").Truthy() {
+			return false
+		}
 		return !activeEditor.Truthy() || !activeEditor.Call("querySelector", "[data-admin-dirty]").Truthy() ||
 			js.Global().Call("confirm", "Discard the unsaved price?").Bool()
 	}
@@ -192,12 +197,18 @@ func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category pri
 				return
 			}
 			if activeEditor.Truthy() {
+				sameRow := activeEditor.Get("parentElement").Equal(row)
 				activeEditor.Call("remove")
+				*activeEditor = js.Undefined()
+				if sameRow {
+					button.Call("focus")
+					return
+				}
 			}
 			editor := v.element(row, "div", "")
 			editor.Set("className", "tm-admin-inline-edit")
 			*activeEditor = editor
-			form := v.dollarPriceForm(ctx, editor, endpoint, category.resource, reload)
+			form := v.dollarPriceForm(ctx, editor, endpoint, category.resource, item.Seasonal, reload)
 			v.button(form.Call("querySelector", ".form-button-row"), "Cancel", func(_ js.Value) {
 				if canClose() {
 					editor.Call("remove")
@@ -213,7 +224,13 @@ func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category pri
 				return
 			}
 			if activeEditor.Truthy() {
+				sameRow := activeEditor.Get("parentElement").Equal(row)
 				activeEditor.Call("remove")
+				*activeEditor = js.Undefined()
+				if sameRow {
+					button.Call("focus")
+					return
+				}
 			}
 			editor := v.element(row, "div", "")
 			editor.Set("className", "tm-admin-inline-edit")
@@ -252,14 +269,7 @@ func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category pri
 					if len(prices) == 0 {
 						v.element(panel, "p", "No rates published.")
 					}
-					list := v.element(panel, "ul", "")
-					for _, price := range prices {
-						date := price.EffectiveOn
-						if date == "" {
-							date = "Initial rate"
-						}
-						v.element(list, "li", date+" · "+bookingMoney(price.AmountMinor))
-					}
+					v.renderRateHistory(ctx, panel, endpoint, category.resource, prices, loadHistory)
 				}()
 			}
 			loadHistory()
@@ -267,7 +277,7 @@ func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category pri
 	}
 }
 
-func (v *View) dollarPriceForm(ctx context.Context, parent js.Value, endpoint, resource string, reload func()) js.Value {
+func (v *View) dollarPriceForm(ctx context.Context, parent js.Value, endpoint, resource string, seasonal bool, reload func()) js.Value {
 	form := v.element(parent, "form", "")
 	fields := v.element(form, "div", "")
 	fields.Set("className", "tm-booking-fields")
@@ -283,14 +293,73 @@ func (v *View) dollarPriceForm(ctx context.Context, parent js.Value, endpoint, r
 	if resource == "bookingV2Inventory" {
 		maximum = 10000000
 	}
-	v.inventorySubmit(ctx, form, "Publish price", endpoint, func() any {
+	var rangeFields *seasonalRateFields
+	if resource == "bookingV2Inventory" {
+		rangeFields = v.seasonalRateInputs(form, seasonal)
+	}
+	var draft js.Value
+	v.inventoryFormSubmit(ctx, form, "Publish price", endpoint, func(submitter js.Value) any {
 		minor, ok := dollarAmount(amount.Get("value").String(), maximum)
 		if !ok {
 			return nil
 		}
-		return inventoryPrice{EffectiveOn: effective.Get("value").String(), AmountMinor: minor}
+		price := inventoryPrice{EffectiveOn: effective.Get("value").String(), AmountMinor: minor, Draft: draft.Truthy() && draft.Equal(submitter)}
+		start, length, valid := rangeFields.values()
+		if !valid {
+			return nil
+		}
+		price.SeasonStartDay, price.SeasonLength = start, length
+		return price
 	}, reload)
+	if resource == "bookingV2Inventory" {
+		draft = v.element(form.Call("querySelector", ".form-button-row"), "button", "Save draft")
+		draft.Set("type", "submit")
+	}
 	return form
+}
+
+type seasonalRateFields struct {
+	start, end js.Value
+	required   bool
+}
+
+func (v *View) seasonalRateInputs(parent js.Value, required bool) *seasonalRateFields {
+	inputs := &seasonalRateFields{required: required}
+	render := func(panel js.Value) {
+		fields := v.element(panel, "div", "")
+		fields.Set("className", "tm-booking-fields")
+		inputs.start = v.element(v.element(fields, "label", "Season starts (DD/MM) "), "input", "")
+		inputs.end = v.element(v.element(fields, "label", "Season ends, inclusive (DD/MM) "), "input", "")
+		for _, field := range []js.Value{inputs.start, inputs.end} {
+			field.Set("required", required)
+			field.Set("maxLength", 5)
+			field.Set("pattern", "[0-9]{2}/[0-9]{2}")
+		}
+		v.element(panel, "p", "The seasonal dates repeat each year.")
+	}
+	if required {
+		render(parent)
+	} else {
+		v.inventoryDisclosure(parent, "Seasonal dates", render)
+	}
+	return inputs
+}
+
+func (fields *seasonalRateFields) values() (*int, *int, bool) {
+	if fields == nil || !fields.start.Truthy() {
+		return nil, nil, true
+	}
+	from, to := fields.start.Get("value").String(), fields.end.Get("value").String()
+	if from == "" && to == "" && !fields.required {
+		return nil, nil, true
+	}
+	start, startErr := time.Parse("02/01/2006", from+"/2001")
+	end, endErr := time.Parse("02/01/2006", to+"/2001")
+	if startErr != nil || endErr != nil {
+		return nil, nil, false
+	}
+	day, length := start.YearDay(), (end.YearDay()-start.YearDay()+365)%365+1
+	return &day, &length, true
 }
 
 func dollarAmount(value string, maximum int64) (int64, bool) {

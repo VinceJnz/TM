@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"syscall/js"
 )
 
@@ -32,14 +33,14 @@ func (v *View) renderOrganiserTrip(ctx context.Context, list js.Value, item trip
 		(item.LeaderID == v.app.GetUser().UserID && v.app.HasAccess("bookingV2Organiser", []string{http.MethodPost}, []string{"own"}))
 	if canWrite {
 		v.button(row, "Edit trip", func(button js.Value) {
-			if v.rowEditor.Open(row, button) {
+			if v.rowEditor.Toggle(row, button) {
 				v.tripDetailsForm(ctx, item)
 			}
 		})
 	}
 	if item.PaidEntry {
 		v.button(row, "Manage pricing", func(button js.Value) {
-			if v.rowEditor.Open(row, button) {
+			if v.rowEditor.Toggle(row, button) {
 				panel := v.element(v.editHost, "div", "")
 				v.button(v.editHost, "Close pricing", func(_ js.Value) { v.closeEditor() })
 				v.loadTripRates(ctx, panel, id, canWrite, func(hasRates bool) { item.HasVariants = hasRates })
@@ -188,22 +189,22 @@ func (v *View) tripDetailsForm(ctx context.Context, item trip) {
 	approval := v.element(v.element(fields, "label", "Require leader approval "), "input", "")
 	approval.Set("type", "checkbox")
 	approval.Set("checked", item.LeaderApproval)
-	booking := v.element(v.element(fields, "label", "Entry "), "select", "")
-	v.element(booking, "option", "Free booking").Set("value", "free")
-	v.element(booking, "option", "Use entry options and prices").Set("value", "priced")
-	if item.PaidEntry {
-		booking.Set("value", "priced")
+	var booking, price js.Value
+	if item.HasVariants {
+		booking = v.element(v.element(fields, "label", "Entry "), "select", "")
+		v.element(booking, "option", "Free booking").Set("value", "free")
+		v.element(booking, "option", "Use entry options and prices").Set("value", "priced")
+		if item.PaidEntry {
+			booking.Set("value", "priced")
+		}
+	} else {
+		label := v.element(fields, "label", "Price per person in NZ dollars ")
+		price = v.element(label, "input", "")
+		price.Set("inputMode", "decimal")
+		price.Set("pattern", "[0-9]{1,6}(\\.[0-9]{1,2})?")
+		price.Set("placeholder", "0.00")
+		v.element(label, "small", "Enter 0 for free entry.")
 	}
-	priceLabel := v.element(fields, "label", "Initial price per person in NZ dollars ")
-	price := v.element(priceLabel, "input", "")
-	price.Set("inputMode", "decimal")
-	price.Set("pattern", "[0-9]{1,6}(\\.[0-9]{1,2})?")
-	showPrice := func() {
-		priceLabel.Set("hidden", item.HasVariants || booking.Get("value").String() == "free")
-		price.Set("disabled", priceLabel.Get("hidden").Bool())
-	}
-	showPrice()
-	domEvents.Listen(booking, "change", func(js.Value, []js.Value) any { showPrice(); return nil })
 	if item.ID == 0 {
 		v.element(form, "p", "You will be listed as trip leader.")
 	}
@@ -230,7 +231,7 @@ func (v *View) tripDetailsForm(ctx context.Context, item trip) {
 		data := tripFormData{
 			Title: title.Get("value").String(), Date: start.Get("value").String(), EndDate: end.Get("value").String(),
 			Requirements: requirements.Get("value").String(), RequireAcknowledgement: ack.Get("checked").Bool(),
-			LeaderApproval: approval.Get("checked").Bool(), PaidEntry: booking.Get("value").String() == "priced", Version: item.Version,
+			LeaderApproval: approval.Get("checked").Bool(), PaidEntry: item.PaidEntry, Version: item.Version,
 		}
 		if value := capacity.Get("value").String(); value != "" {
 			limit, err := strconv.Atoi(value)
@@ -247,16 +248,21 @@ func (v *View) tripDetailsForm(ctx context.Context, item trip) {
 			willBePublished = !event.Get("submitter").Equal(draft)
 			data.Published = &willBePublished
 		}
-		if data.PaidEntry && !item.HasVariants {
-			value := price.Get("value").String()
-			if value != "" || willBePublished {
+		if item.HasVariants {
+			data.PaidEntry = booking.Get("value").String() == "priced"
+		} else {
+			value := strings.TrimSpace(price.Get("value").String())
+			if value != "" || (willBePublished && item.PaidEntry) {
 				minor, valid := dollarAmount(value, 99999999)
 				if !valid {
 					status.Set("textContent", "Enter an initial price in NZ dollars. Use 0 for free entry.")
 					price.Call("focus")
 					return nil
 				}
-				data.InitialPrice = &minor
+				data.PaidEntry = minor > 0
+				if data.PaidEntry {
+					data.InitialPrice = &minor
+				}
 			}
 		}
 		form.Call("setAttribute", "aria-busy", "true")
@@ -337,7 +343,7 @@ func (v *View) loadTripRates(ctx context.Context, panel js.Value, id string, can
 				v.button(line, "Change rate", func(_ js.Value) {
 					open(func() {
 						line.Call("appendChild", edit)
-						v.dollarPriceForm(ctx, edit, path+"/"+strconv.Itoa(rate.ID)+"/prices", "bookingV2Organiser", reload)
+						v.dollarPriceForm(ctx, edit, path+"/"+strconv.Itoa(rate.ID)+"/prices", "bookingV2Organiser", false, reload)
 					})
 				})
 			}

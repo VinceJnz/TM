@@ -42,6 +42,7 @@ type Reservation struct {
 }
 
 type reservationVariant struct {
+	Seasonal      bool
 	InventoryName string `db:"inventory_name"`
 	VariantName   string `db:"variant_name"`
 	ChargingUnit  string `db:"charging_unit"`
@@ -80,7 +81,8 @@ func (s Store) MemberAllocations(ctx context.Context, owner int) ([]Allocation, 
 
 func (s Store) eligibleVariant(ctx context.Context, tx *sqlx.Tx, request ReservationRequest, owner int) (reservationVariant, error) {
 	var item reservationVariant
-	err := tx.GetContext(ctx, &item, s.query(`SELECT i.name AS inventory_name,v.name AS variant_name,v.charging_unit,i.kind,i.units,i.retired
+	err := tx.GetContext(ctx, &item, s.query(`SELECT i.name AS inventory_name,v.name AS variant_name,v.charging_unit,i.kind,i.units,(i.retired OR v.retired) AS retired,
+ v.season_id IS NOT NULL AS seasonal
  FROM booking_v2.at_inventory_variants v JOIN booking_v2.at_inventory i ON i.id=v.inventory_id
  WHERE i.id=$1 AND v.id=$2 AND $4::date>=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
  AND EXISTS(SELECT 1 FROM st_users u LEFT JOIN et_member_status m ON m.id=u.member_status_id
@@ -89,15 +91,7 @@ func (s Store) eligibleVariant(ctx context.Context, tx *sqlx.Tx, request Reserva
     WHERE mp.person_id=u.id AND mo.status='confirmed' AND mo.arrival<=$4::date
     AND (mo.departure IS NULL OR mo.departure>=$5::date)))
     AND (v.member_status_id IS NULL OR u.member_status_id=v.member_status_id)
-    AND (v.age_group_id IS NULL OR u.user_age_group_id=v.age_group_id))
- AND (v.season_id IS NULL OR EXISTS(
-  SELECT 1 FROM et_seasons e WHERE e.id=v.season_id AND e.start_day BETWEEN 1 AND 365 AND e.length BETWEEN 1 AND 365
-  AND NOT EXISTS(
-   SELECT 1 FROM generate_series($4::date::timestamp,($5::date-1)::timestamp,interval '1 day') AS d(day)
-   WHERE (EXTRACT(DOY FROM make_date(2001,EXTRACT(MONTH FROM d.day)::integer,
-     CASE WHEN EXTRACT(MONTH FROM d.day)=2 THEN LEAST(28,EXTRACT(DAY FROM d.day)::integer)
-          ELSE EXTRACT(DAY FROM d.day)::integer END))::integer-e.start_day+365)%365>=e.length
-  )))`), request.InventoryID, request.VariantID, owner, request.Arrival, request.Departure)
+    AND (v.age_group_id IS NULL OR u.user_age_group_id=v.age_group_id))`), request.InventoryID, request.VariantID, owner, request.Arrival, request.Departure)
 	return item, err
 }
 
@@ -138,6 +132,9 @@ func (s Store) QuoteInventory(ctx context.Context, owner int, request Reservatio
 		return Reservation{}, err
 	}
 	defer tx.Rollback()
+	if err := s.lockInventory(ctx, tx, request.InventoryID); err != nil {
+		return Reservation{}, err
+	}
 	variant, err := s.eligibleVariant(ctx, tx, request, owner)
 	if err != nil {
 		return Reservation{}, err
@@ -170,8 +167,13 @@ func (s Store) QuoteInventory(ctx context.Context, owner int, request Reservatio
 	var lines []quoteLine
 	err = tx.SelectContext(ctx, &lines, s.query(`SELECT ($2::date+d.day)::text AS charge_on,
  (SELECT p.amount_minor FROM booking_v2.at_inventory_variant_prices p
- WHERE p.variant_id=$1 AND p.effective_on<=$2::date+d.day ORDER BY p.effective_on DESC LIMIT 1) AS price
- FROM generate_series(0,$3::date-$2::date-1,$4) d(day) ORDER BY d.day`), item.VariantID, item.Arrival, item.Departure, step)
+ WHERE p.variant_id=$1 AND p.published AND p.effective_on<=$2::date+d.day
+ AND (NOT $5 OR p.season_start_day IS NOT NULL)
+ AND NOT EXISTS (
+  SELECT 1 FROM generate_series(d.day,LEAST(d.day+$4-1,$3::date-$2::date-1)) covered(day)
+  WHERE NOT booking_v2.inventory_rate_covers($2::date+covered.day,p.season_start_day,p.season_length)
+ ) ORDER BY p.effective_on DESC LIMIT 1) AS price
+ FROM generate_series(0,$3::date-$2::date-1,$4) d(day) ORDER BY d.day`), item.VariantID, item.Arrival, item.Departure, step, variant.Seasonal)
 	if err != nil {
 		return Reservation{}, err
 	}

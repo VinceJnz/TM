@@ -11,6 +11,8 @@ import (
 )
 
 type Trip struct {
+	MinimumPrice           *int64 `json:"minimum_price_minor,omitempty" db:"minimum_price_minor"`
+	MaximumPrice           *int64 `json:"maximum_price_minor,omitempty" db:"maximum_price_minor"`
 	Published              bool   `json:"published"`
 	LeaderApproval         bool   `json:"leader_approval" db:"leader_approval"`
 	PaidEntry              bool   `json:"paid_entry" db:"paid_entry"`
@@ -37,9 +39,14 @@ func (s Store) query(statement string) string {
 func (s Store) List(ctx context.Context, user int) ([]Trip, error) {
 	trips := []Trip{}
 	err := s.DB.SelectContext(ctx, &trips, s.query(`SELECT t.id,t.title,t.published,t.start_date::text AS start_date,t.end_date::text AS end_date,
+ rates.minimum_price_minor,rates.maximum_price_minor,
  u.name AS leader,t.requirements,t.paid_entry,t.leader_approval,t.require_acknowledgement, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a
  WHERE a.trip_id=t.id AND a.booker_id=$1 AND (a.order_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_booking_orders paid WHERE paid.id=a.order_id AND paid.status='confirmed'))) AS joined, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a WHERE a.trip_id=t.id AND a.user_id=$1 AND (a.order_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_booking_orders paid WHERE paid.id=a.order_id AND paid.status='confirmed'))) AS attending
  FROM booking_v2.at_trips t JOIN st_users u ON u.id=t.leader_id
+ LEFT JOIN LATERAL (
+ SELECT min(price) AS minimum_price_minor,max(price) AS maximum_price_minor
+ FROM (SELECT `+currentTripEntryRate+` AS price FROM booking_v2.at_trip_entry_variants v WHERE v.trip_id=t.id AND t.paid_entry) entries
+ ) rates ON true
  WHERE (t.published AND t.start_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date)
  OR EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a WHERE a.trip_id=t.id AND (a.booker_id=$1 OR a.user_id=$1))
  ORDER BY t.start_date,t.id LIMIT 100`), user)

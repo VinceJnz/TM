@@ -16,6 +16,8 @@ const MemberResource = "/bookingV2"
 const OrganiserResource = "/bookingV2Organiser"
 
 type trip struct {
+	MinimumPrice           *int64 `json:"minimum_price_minor,omitempty"`
+	MaximumPrice           *int64 `json:"maximum_price_minor,omitempty"`
 	Published              bool   `json:"published"`
 	Version                int    `json:"version"`
 	LeaderID               int    `json:"leader_id"`
@@ -140,7 +142,7 @@ func (v *View) FetchItems() {
 		tools.Set("className", "tm-booking-actions")
 		if v.app.HasAccess("bookingV2Organiser", []string{http.MethodPost}, []string{"any"}) {
 			add := v.button(tools, "Add trip", func(button js.Value) {
-				if v.rowEditor.Open(js.Undefined(), button) {
+				if v.rowEditor.Toggle(js.Undefined(), button) {
 					v.tripDetailsForm(ctx, trip{})
 				}
 			})
@@ -194,9 +196,7 @@ func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
 	summary := v.element(row, "div", "")
 	summary.Set("className", "tm-booking-summary")
 	v.element(summary, "h3", item.Title).Set("className", "tm-booking-title")
-	if !item.PaidEntry {
-		v.element(summary, "span", "Free").Set("className", "tm-booking-cost")
-	}
+	v.element(summary, "span", tripCardPrice(item)).Set("className", "tm-booking-cost")
 	dates := item.Date
 	if item.EndDate != "" && item.EndDate != item.Date {
 		dates += " to " + item.EndDate
@@ -283,6 +283,22 @@ func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
 	if method == http.MethodPost {
 		viewHelpers.StyleButtonPrimary(button)
 	}
+}
+
+func tripCardPrice(item trip) string {
+	if !item.PaidEntry {
+		return "Free"
+	}
+	if item.MinimumPrice == nil || item.MaximumPrice == nil {
+		return "Price pending"
+	}
+	if *item.MinimumPrice != *item.MaximumPrice {
+		if *item.MinimumPrice == 0 {
+			return "Free to " + bookingMoney(*item.MaximumPrice) + " per person"
+		}
+		return "From " + bookingMoney(*item.MinimumPrice) + " per person"
+	}
+	return tripRateLabel(*item.MinimumPrice)
 }
 
 func (v *View) groupBooking(ctx context.Context, row js.Value, id string, acknowledged func() bool) {

@@ -51,7 +51,7 @@ func (v *View) membershipAdminPage(ctx context.Context) {
 	panel := v.element(v.root, "div", "")
 	if v.app.HasAccess("bookingV2MembershipAdmin", []string{http.MethodPost}, []string{"any"}) {
 		button := v.button(tools, "Add membership plan", func(trigger js.Value) {
-			if v.rowEditor.Open(js.Undefined(), trigger) {
+			if v.rowEditor.Toggle(js.Undefined(), trigger) {
 				v.membershipPlanForm(ctx, v.editHost, func() { v.rowEditor.Close(true); v.loadMembershipPlans(ctx, panel, true) })
 				v.inlineCancel(v.editHost.Call("querySelector", "form"))
 				v.rowEditor.Focus()
@@ -86,7 +86,7 @@ func (v *View) loadMembershipPlans(ctx context.Context, panel js.Value, admin bo
 			canWrite := v.app.HasAccess("bookingV2MembershipAdmin", []string{http.MethodPost}, []string{"any"})
 			for _, plan := range plans {
 				line := v.element(panel, "article", plan.Name+" · "+plan.Kind)
-				v.managePrices(ctx, line, membershipAdminPath+"/"+strconv.Itoa(plan.ID)+"/prices", "bookingV2MembershipAdmin", canWrite)
+				v.managePrices(ctx, line, membershipAdminPath+"/"+strconv.Itoa(plan.ID)+"/prices", "bookingV2MembershipAdmin", canWrite, false)
 				viewHelpers.LayoutAdminRecord(line)
 			}
 		} else if len(plans) > 0 {

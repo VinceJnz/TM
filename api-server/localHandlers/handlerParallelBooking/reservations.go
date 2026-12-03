@@ -89,7 +89,7 @@ func (h Handler) reservationVariants(w http.ResponseWriter, r *http.Request) {
 	}
 	start := r.URL.Query().Get("starts_on")
 	if start == "" {
-		items, err := h.store.InventoryVariants(r.Context(), id)
+		items, err := h.store.MemberInventoryVariants(r.Context(), id)
 		respond(w, 200, items, err)
 		return
 	}

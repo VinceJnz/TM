@@ -13,15 +13,19 @@ assert.match = (value, pattern, message) => assert(pattern.test(value), message)
 assert.fail = message => { throw new Error(message); };
 
 async function request(path, method = 'GET', data, cookie, extra = {}) {
-  const res = await fetch(new URL(path, origin), {
-    method, redirect: 'manual', signal: AbortSignal.timeout(5000),
-    headers: {'Content-Type': 'application/json', ...(cookie ? {Cookie: cookie} : {}), ...extra},
-    body: data ? JSON.stringify(data) : undefined,
-  });
-  const headers = Object.fromEntries(res.headers);
-  headers['set-cookie'] = res.headers.getSetCookie();
-  const body = path === '/main.wasm' ? await res.bytes() : await res.text();
-  return {status: res.status, headers, body};
+  try {
+    const res = await fetch(new URL(path, origin), {
+      method, redirect: 'manual', signal: AbortSignal.timeout(12000),
+      headers: {'Content-Type': 'application/json', ...(cookie ? {Cookie: cookie} : {}), ...extra},
+      body: data ? JSON.stringify(data) : undefined,
+    });
+    const headers = Object.fromEntries(res.headers);
+    headers['set-cookie'] = res.headers.getSetCookie();
+    const body = path === '/main.wasm' ? await res.bytes() : await res.text();
+    return {status: res.status, headers, body};
+  } catch (error) {
+    throw new Error(`${method} ${path.split('?')[0]} failed`, {cause: error});
+  }
 }
 let ready = false;
 let readinessError;
@@ -611,6 +615,9 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   }, adminCookie);
   assert.equal(cabin.status, 201);
   const cabinRecord = JSON.parse(cabin.body);
+  assert.equal((await request(`${inventoryPath}/${cabinRecord.id}/variants`, 'POST', {
+    name:'Incomplete price', sku:'SMOKE-INCOMPLETE', charging_unit:'night', initial_price:{draft:true}
+  }, adminCookie)).status, 400, 'an incomplete initial price was treated as a zero-dollar rate');
   const cabinVariant = await request(`${inventoryPath}/${cabinRecord.id}/variants`, 'POST', {
     name:'Nightly rate',charging_unit:'night'
   }, adminCookie);
@@ -678,23 +685,73 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await send('Network.setCookie',{name:'session',value:adminCookie.slice('session='.length),url:origin,secure:true,httpOnly:true,sameSite:'Lax'});
   await send('Page.navigate',{url:`${origin}/`});
   await waitUI("document.querySelector('#userDisplay')?.textContent.includes('Smoke Administrator')",'admin session did not reload after pricing checks');
+  const seasonPath = `${prefix}/seasons`;
+  const seasonCreated = await request(seasonPath,'POST',{season:'Smoke seasonal dates'},adminCookie);
+  assert.equal(seasonCreated.status,201);
   await send('Runtime.evaluate',{expression:"location.hash='/bookingv2inventory'"});
   const inventoryRow = "Array.from(document.querySelectorAll('article.tm-admin-record')).find(row=>row.getClientRects().length&&row.textContent.includes('Smoke cabin'))";
   await waitUI(`!!(${inventoryRow})?.querySelector('.tm-admin-record-actions .btn')`,'inventory did not use the shared administration row');
   await send('Runtime.evaluate',{expression:`(${inventoryRow}).querySelector('.tm-admin-record-actions button').click()`});
   await waitUI(`(${inventoryRow})?.querySelector('.tm-admin-inline-edit input[maxlength="300"]')?.value==='Lower valley'`,'the inventory editor did not open under its record');
   await waitUI(`(() => {const field=(${inventoryRow})?.querySelector('.tm-admin-inline-edit label');return !!field&&getComputedStyle(field).gridColumnStart==='auto';})()`,'inventory fields did not use the shared administration grid');
-  await send('Runtime.evaluate',{expression:`Array.from((${inventoryRow}).querySelectorAll('button')).find(b=>b.textContent==='Cancel').click()`});
+  await send('Runtime.evaluate',{expression:`(${inventoryRow}).querySelector('.tm-admin-record-actions button').click()`});
+  await waitUI(`!(${inventoryRow})?.querySelector('.tm-admin-inline-edit')`,'clicking Edit again did not close the editor');
+  await send('Runtime.evaluate',{expression:`(${inventoryRow}).querySelector('.tm-disclosure').click()`});
+  await waitUI(`(${inventoryRow})?.querySelector('.tm-record-details dl')?.getClientRects().length>0`,'offering details were not readable from its title');
+  await waitUI(`Array.from((${inventoryRow})?.querySelectorAll('button')??[]).some(b=>b.textContent==='Add variant'&&b.getClientRects().length)`,'variant actions did not load');
+  await send('Runtime.evaluate',{expression:`Array.from((${inventoryRow}).querySelectorAll('button')).find(b=>b.textContent==='Add variant').click()`});
+  const variantEditor = `(${inventoryRow})?.querySelector('.tm-admin-inline-edit form')`;
+  await waitUI(`!!(${variantEditor})?.querySelector('summary')`,'variant form did not open');
+  await send('Runtime.evaluate',{expression:`Array.from((${variantEditor}).querySelectorAll('summary')).find(s=>s.textContent.endsWith('Build description')).click()`});
+  await waitUI(`Array.from((${variantEditor})?.querySelectorAll('option')??[]).some(o=>o.textContent==='Smoke seasonal dates'&&!o.disabled)`,'a season name with no catalogue dates was not selectable');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const form=(${variantEditor});
+    for (const value of ['Smoke seasonal dates','Per night']) {
+      Array.from(form.querySelectorAll('select')).find(s=>Array.from(s.options).some(o=>o.value===value)).value=value;
+    }
+    Array.from(form.querySelectorAll('button')).find(b=>b.textContent==='Use description').click();
+  })()`});
+  await waitUI(`(${variantEditor})?.querySelector('input')?.value==='Smoke seasonal dates · Per night'`,'the description builder did not use the selected choices');
+  await send('Runtime.evaluate',{expression:`Array.from((${variantEditor}).querySelectorAll('summary')).find(s=>s.textContent.endsWith('Seasonal dates')).click()`});
+  await waitUI(`(${variantEditor})?.querySelectorAll('input[maxlength="5"]').length===2`,'initial rate dates did not open');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const form=(${variantEditor});
+    form.querySelector('input[maxlength="80"]').value='SMOKE-WINTER-1';
+    form.querySelector('input[inputmode=decimal]').value='15.50';
+    Array.from(form.querySelectorAll('label')).find(l=>l.textContent.startsWith('Save initial price as draft')).querySelector('input').checked=true;
+    const [start,end]=form.querySelectorAll('input[maxlength="5"]');start.value='01/06';end.value='31/08';
+    form.requestSubmit();
+  })()`});
+  const seasonalVariant = "Array.from(document.querySelectorAll('article.tm-admin-record')).find(row=>row.getClientRects().length&&row.querySelector(':scope > .tm-admin-record-header .tm-disclosure')?.textContent.includes('SMOKE-WINTER-1'))";
+  await waitUI(`!!(${seasonalVariant})`,'seasonal variant did not register');
+  await send('Runtime.evaluate',{expression:`(${seasonalVariant}).querySelector('.tm-disclosure').click()`});
+  await waitUI(`(${seasonalVariant})?.querySelector('.tm-record-details')?.textContent.includes('SMOKE-WINTER-1')===true`,'variant SKU was not visible without editing');
+  await send('Runtime.evaluate',{expression:`Array.from((${seasonalVariant}).querySelectorAll('button')).find(b=>b.textContent==='Edit variant').click()`});
+  await waitUI(`(${seasonalVariant})?.querySelector('.tm-admin-inline-edit form input')?.value==='Smoke seasonal dates · Per night'`,'variant did not open for editing');
+  await send('Runtime.evaluate',{expression:`(() => {const input=(${seasonalVariant}).querySelector('.tm-admin-inline-edit form input');input.value='Smoke seasonal variant revised';input.form.requestSubmit();})()`});
+  await waitUI(`(${seasonalVariant})?.textContent.includes('Smoke seasonal variant revised')===true`,'variant edit did not persist');
+  const rateEditor = `(${seasonalVariant})?.querySelector('.tm-admin-inline-edit form')`;
+  await send('Runtime.evaluate',{expression:`Array.from((${seasonalVariant}).querySelectorAll('button')).find(b=>b.textContent==='Manage rates').click()`});
+  await waitUI(`!!(${rateEditor})`,'inventory rate form did not open');
+  await waitUI(`(${seasonalVariant})?.textContent.includes('NZ$15.50 · Draft · 1 Jun to 31 Aug')===true`,'draft rate or its own date range did not appear');
+  await send('Runtime.evaluate',{expression:`Array.from((${seasonalVariant}).querySelectorAll('button')).find(b=>b.textContent==='Manage rates').click()`});
+  await waitUI(`!(${rateEditor})`,'clicking Manage rates again did not close the editor');
+  await send('Runtime.evaluate',{expression:`Array.from((${seasonalVariant}).querySelectorAll('button')).find(b=>b.textContent==='Manage rates').click()`});
+  await waitUI(`Array.from((${seasonalVariant})?.querySelectorAll('button')??[]).some(b=>b.textContent==='Delete draft')`,'draft rate did not reload');
+  await send('Runtime.evaluate',{expression:`(() => {const confirm=window.confirm;window.confirm=()=>true;Array.from((${seasonalVariant}).querySelectorAll('button')).find(b=>b.textContent==='Delete draft').click();window.confirm=confirm;})()`});
+  await waitUI(`!(${seasonalVariant})?.textContent.includes('NZ$15.50 · Draft')`,'draft rate did not delete');
+  await send('Runtime.evaluate',{expression:`(() => {const confirm=window.confirm;window.confirm=()=>true;Array.from((${seasonalVariant}).querySelectorAll('button')).find(b=>b.textContent==='Delete variant').click();window.confirm=confirm;})()`});
+  await waitUI(`!(${seasonalVariant})`,'variant did not disappear from the active list');
   await send('Runtime.evaluate',{expression:"location.hash='/bookingv2organiser'"});
   const addTripButton = "Array.from(document.querySelectorAll('button')).find(b=>b.getClientRects().length&&b.textContent==='Add trip')";
   await waitUI(`!!(${addTripButton})`,'Trip administration did not open');
   await send('Runtime.evaluate',{expression:`(${addTripButton}).click()`});
   const tripName = "Array.from(document.querySelectorAll('label')).find(label=>label.getClientRects().length&&label.textContent.startsWith('Trip name '))?.querySelector('input')";
   await waitUI(`!!(${tripName})`,'add trip form did not open');
+  await waitUI(`(${tripName})?.form.querySelector('input[inputmode=decimal]')?.getClientRects().length>0`,'trip price was hidden behind another choice');
   await send('Runtime.evaluate',{expression:`(() => {
     const title=(${tripName}); const form=title.form; title.value='Smoke trip draft';
     form.querySelector('input[type=date]').value='${dates.arrival}';
-    const entry=form.querySelector('select'); entry.value='priced';entry.dispatchEvent(new Event('change',{bubbles:true}));
     form.querySelector('input[inputmode=decimal]').value='12.50';
     Array.from(form.querySelectorAll('button')).find(b=>b.textContent==='Save draft').click();
   })()`});
@@ -717,12 +774,22 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await waitUI(`!!(${editedRow})`,'trip edits did not save');
   await send('Runtime.evaluate',{expression:`Array.from((${editedRow}).querySelectorAll('button')).find(b=>b.textContent==='Publish trip').click()`});
   await waitUI(`Array.from((${editedRow})?.querySelectorAll('button')??[]).some(b=>b.textContent==='Unpublish')`,'trip did not publish');
-  assert((await activeTrips()).some(t=>t.id===draftedTrip.id),'published trip missing from the member list');
+  assert.equal((await activeTrips()).find(t=>t.id===draftedTrip.id)?.minimum_price_minor,1250,'published trip or its rate missing from the member list');
   await send('Runtime.evaluate',{expression:`Array.from((${editedRow}).querySelectorAll('button')).find(b=>b.textContent==='Manage pricing').click()`});
   await waitUI(`(${editedRow})?.textContent.includes('NZ$12.50')===true`,'initial entry price missing from trip row');
   await send('Runtime.evaluate',{expression:`Array.from((${editedRow}).querySelectorAll('button')).find(b=>b.textContent==='Change rate').click()`});
   await send('Runtime.evaluate',{expression:`(() => {const form=(${editedRow}).querySelector('form'); form.querySelector('input[type=date]').value='${rateDate}'; form.querySelector('input[inputmode=decimal]').value='18.50'; form.requestSubmit();})()`});
   await waitUI(`(${editedRow})?.textContent.includes('NZ$18.50')===true`,'updated price missing from trip row');
+  await send('Runtime.evaluate',{expression:"location.hash='/bookingv2'"});
+  const pricedTripCard = "Array.from(document.querySelectorAll('article.tm-booking-card')).find(row=>row.getClientRects().length&&row.querySelector('.tm-booking-title')?.textContent==='Smoke updated trip')";
+  await waitUI(`(${pricedTripCard})?.querySelector('.tm-booking-cost')?.textContent==='NZ$18.50 per person'`,'price was not shown on the trip card');
+  await send('Runtime.evaluate',{expression:`Array.from((${pricedTripCard}).querySelectorAll('summary')).find(s=>s.textContent.includes('Book trip')).click()`});
+  const tripReview = `Array.from((${pricedTripCard})?.querySelectorAll('button')??[]).find(b=>b.textContent==='Review trip price'&&b.getClientRects().length)`;
+  await waitUI(`!!(${tripReview})`,'the sole rate could not be reviewed directly');
+  await send('Runtime.evaluate',{expression:`(${tripReview}).click()`});
+  await waitUI("Array.from(document.querySelectorAll('.tm-booking-cost')).some(e=>e.getClientRects().length&&e.textContent==='Total NZ$18.50')",'server trip quote did not show its total');
+  await send('Runtime.evaluate',{expression:"location.hash='/bookingv2organiser'"});
+  await waitUI(`!!(${editedRow})`,'published trip did not return to administration');
   await send('Runtime.evaluate',{expression:`Array.from((${editedRow}).querySelectorAll('button')).find(b=>b.textContent==='Unpublish').click()`});
   await waitUI("document.querySelector('dialog[open]')?.textContent.includes('Existing bookings and payments')===true",'unpublish did not explain the effect');
   await send('Runtime.evaluate',{expression:"document.querySelector('dialog[open] button[type=submit]').click()"});

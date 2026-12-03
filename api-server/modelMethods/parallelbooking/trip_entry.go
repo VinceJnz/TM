@@ -21,6 +21,9 @@ type TripEntryRequest struct {
 	VoucherCode  string `json:"voucher_code,omitempty"`
 }
 
+const currentTripEntryRate = `COALESCE((SELECT p.amount_minor FROM booking_v2.at_trip_entry_prices p
+ WHERE p.variant_id=v.id AND p.effective_on<=` + nzToday + ` ORDER BY p.effective_on DESC LIMIT 1),v.amount_minor)`
+
 func (s Store) TripEntryVariants(ctx context.Context, trip int) ([]TripEntryVariant, error) {
 	return s.tripEntryVariants(ctx, trip, false)
 }
@@ -31,9 +34,7 @@ func (s Store) MemberTripEntryVariants(ctx context.Context, trip int) ([]TripEnt
 
 func (s Store) tripEntryVariants(ctx context.Context, trip int, member bool) ([]TripEntryVariant, error) {
 	items := []TripEntryVariant{}
-	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT v.id,v.name,COALESCE((SELECT p.amount_minor FROM booking_v2.at_trip_entry_prices p
- WHERE p.variant_id=v.id AND p.effective_on<=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
- ORDER BY p.effective_on DESC LIMIT 1),v.amount_minor) AS amount_minor
+	err := s.DB.SelectContext(ctx, &items, s.query(`SELECT v.id,v.name,`+currentTripEntryRate+` AS amount_minor
  FROM booking_v2.at_trip_entry_variants v JOIN booking_v2.at_trips t ON t.id=v.trip_id
  WHERE v.trip_id=$1 AND (NOT $2 OR (t.published AND t.paid_entry AND t.start_date>=`+nzToday+`))
  ORDER BY lower(v.name),v.id LIMIT 100`), trip, member)
@@ -77,9 +78,7 @@ func (s Store) QuoteTripEntry(ctx context.Context, trip, booker int, request Tri
 		Acknowledgement bool `db:"require_acknowledgement"`
 	}
 	err = tx.GetContext(ctx, &admission, s.query(`SELECT v.name,t.title,t.start_date::text AS arrival,(t.end_date+1)::text AS departure,
- COALESCE((SELECT p.amount_minor FROM booking_v2.at_trip_entry_prices p
- WHERE p.variant_id=v.id AND p.effective_on<=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date
- ORDER BY p.effective_on DESC LIMIT 1),v.amount_minor) AS price,t.require_acknowledgement,t.leader_approval FROM booking_v2.at_trips t
+ `+currentTripEntryRate+` AS price,t.require_acknowledgement,t.leader_approval FROM booking_v2.at_trips t
  JOIN booking_v2.at_trip_entry_variants v ON v.trip_id=t.id
  WHERE t.id=$1 AND v.id=$2 AND t.published AND t.paid_entry AND t.end_date-t.start_date<366
  AND t.start_date>=(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date`), trip, request.VariantID)

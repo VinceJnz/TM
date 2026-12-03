@@ -72,7 +72,7 @@ func (v *View) inventoryPage(ctx context.Context) {
 	v.rowEditor.Mount(v.root, v.editHost)
 	if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
 		add := v.button(tools, "Add offering", func(button js.Value) {
-			if !v.rowEditor.Open(js.Undefined(), button) {
+			if !v.rowEditor.Toggle(js.Undefined(), button) {
 				return
 			}
 			wait := v.element(v.editHost, "div", "")
@@ -88,7 +88,7 @@ func (v *View) inventoryPage(ctx context.Context) {
 		})
 		viewHelpers.StyleButtonPrimary(add)
 		v.button(tools, "Add booking category", func(button js.Value) {
-			if !v.rowEditor.Open(js.Undefined(), button) {
+			if !v.rowEditor.Toggle(js.Undefined(), button) {
 				return
 			}
 			form := v.element(v.editHost, "form", "")
@@ -141,7 +141,7 @@ func (v *View) loadInventory(ctx context.Context) {
 			id := strconv.Itoa(item.ID)
 			if v.app.HasAccess("bookingV2Inventory", []string{http.MethodPost}, []string{"any"}) {
 				v.button(row, "Edit offering", func(button js.Value) {
-					if !v.rowEditor.Open(row, button) {
+					if !v.rowEditor.Toggle(row, button) {
 						return
 					}
 					form := v.element(v.editHost, "form", "")
@@ -176,6 +176,15 @@ func (v *View) loadInventory(ctx context.Context) {
 					return
 				}
 				loaded = true
+				if item.Kind == "lodge" {
+					location := item.Location
+					if location == "" {
+						location = "Not set"
+					}
+					viewHelpers.AdminRecordFields(panel, viewHelpers.RecordField{Label: "Location", Value: location}, viewHelpers.RecordField{Label: "Beds", Value: strconv.Itoa(item.Units)})
+				} else {
+					viewHelpers.AdminRecordFields(panel, viewHelpers.RecordField{Label: "Units", Value: strconv.Itoa(item.Units)})
+				}
 				v.variantList(ctx, panel, item)
 				if item.Kind == "lodge" {
 					v.allocationDisclosure(ctx, panel, item)

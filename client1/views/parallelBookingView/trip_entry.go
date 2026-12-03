@@ -2,7 +2,6 @@ package parallelBookingView
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 	"syscall/js"
@@ -12,6 +11,13 @@ type tripEntryVariant struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
 	AmountMinor int64  `json:"amount_minor"`
+}
+
+func tripRateLabel(amount int64) string {
+	if amount == 0 {
+		return "Free"
+	}
+	return bookingMoney(amount) + " per person"
 }
 
 func (v *View) tripEntryEditor(ctx context.Context, panel js.Value, id string, saved func()) {
@@ -46,7 +52,7 @@ func (v *View) tripEntryMember(ctx context.Context, row js.Value, item trip, id 
 		return
 	}
 	base := "/booking-v2/trips/" + id
-	v.inventoryDisclosure(row, "Choose trip entry", func(panel js.Value) {
+	v.inventoryDisclosure(row, "Book trip", func(panel js.Value) {
 		var load func()
 		load = func() {
 			panel.Set("textContent", "Loading entry variants...")
@@ -75,15 +81,17 @@ func (v *View) tripEntryMember(ctx context.Context, row js.Value, item trip, id 
 func (v *View) tripEntryForm(ctx context.Context, panel js.Value, item trip, base string, variants []tripEntryVariant) {
 	form := v.element(panel, "form", "")
 	form.Set("className", "tm-member-form")
-	selectVariant := v.element(v.element(form, "label", "Entry variant "), "select", "")
-	selectVariant.Set("required", true)
-	v.element(selectVariant, "option", "Choose an entry variant").Set("value", "")
-	for _, variant := range variants {
-		label := fmt.Sprintf("%s · %s", variant.Name, bookingMoney(variant.AmountMinor))
-		if variant.AmountMinor != 0 {
-			label += " per person"
+	var selectVariant js.Value
+	if len(variants) == 1 {
+		v.element(form, "p", variants[0].Name+" · "+tripRateLabel(variants[0].AmountMinor)).Set("className", "tm-booking-context")
+	} else {
+		selectVariant = v.element(v.element(form, "label", "Entry option "), "select", "")
+		selectVariant.Set("required", true)
+		v.element(selectVariant, "option", "Choose an entry option").Set("value", "")
+		for _, variant := range variants {
+			label := variant.Name + " · " + tripRateLabel(variant.AmountMinor)
+			v.element(selectVariant, "option", label).Set("value", strconv.Itoa(variant.ID))
 		}
-		v.element(selectVariant, "option", label).Set("value", strconv.Itoa(variant.ID))
 	}
 	people, _ := v.pickPeople(ctx, form, base+"/people", 25, "Leave the selection empty to book for yourself. Choose people with the same entry variant together.")
 	voucher := v.element(v.element(form, "label", "Voucher code (optional) "), "input", "")
@@ -100,9 +108,13 @@ func (v *View) tripEntryForm(ctx context.Context, panel js.Value, item trip, bas
 		action = "Request leader approval"
 	}
 	v.inventorySubmit(ctx, form, action, base+"/quote", func() any {
-		variantID, err := strconv.Atoi(selectVariant.Get("value").String())
-		if err != nil {
-			return nil
+		variantID := variants[0].ID
+		if selectVariant.Truthy() {
+			var err error
+			variantID, err = strconv.Atoi(selectVariant.Get("value").String())
+			if err != nil {
+				return nil
+			}
 		}
 		return struct {
 			VariantID    int    `json:"variant_id"`

@@ -69,7 +69,7 @@ func (v *View) renderFinance(ctx context.Context, item inventoryPayment) {
 		viewHelpers.RecordField{Label: "Refunded", Value: fmt.Sprintf("NZ$%d.%02d", item.RefundedMinor/100, item.RefundedMinor%100)})
 	if v.app.HasAccess("bookingV2Finance", []string{http.MethodPost}, []string{"any"}) && item.AmountMinor != item.RefundedMinor {
 		v.button(row, "Record refund", func(button js.Value) {
-			if v.rowEditor.Open(row, button) {
+			if v.rowEditor.Toggle(row, button) {
 				v.refundForm(ctx, item.ReservationID)
 				v.rowEditor.Focus()
 			}

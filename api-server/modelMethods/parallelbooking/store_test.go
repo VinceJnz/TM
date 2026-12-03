@@ -279,11 +279,13 @@ func TestFreeTripAttendance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var seasonID int
-	if err := db.Get(&seasonID, `INSERT INTO et_seasons(season,start_day,length)
-      VALUES('One day',EXTRACT(DOY FROM make_date(2001,EXTRACT(MONTH FROM $1::date)::integer,
+	var seasonID, startDay int
+	if err := db.Get(&seasonID, `INSERT INTO et_seasons(season) VALUES('One day') RETURNING id`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Get(&startDay, `SELECT EXTRACT(DOY FROM make_date(2001,EXTRACT(MONTH FROM $1::date)::integer,
       CASE WHEN EXTRACT(MONTH FROM $1::date)=2 THEN LEAST(28,EXTRACT(DAY FROM $1::date)::integer)
-      ELSE EXTRACT(DAY FROM $1::date)::integer END))::integer,1) RETURNING id`, date); err != nil {
+      ELSE EXTRACT(DAY FROM $1::date)::integer END))::integer`, date); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("UPDATE st_users SET user_age_group_id=1 WHERE id=101"); err != nil {
@@ -294,7 +296,8 @@ func TestFreeTripAttendance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PublishInventoryPrice(ctx, seasonalStock.ID, restricted.ID, InventoryPrice{EffectiveOn: date, AmountMinor: 2500}); err != nil {
+	length := 1
+	if err := s.PublishInventoryPrice(ctx, seasonalStock.ID, restricted.ID, InventoryPrice{EffectiveOn: date, AmountMinor: 2500, SeasonStartDay: &startDay, SeasonLength: &length}); err != nil {
 		t.Fatal(err)
 	}
 	var nextDate string
@@ -309,7 +312,7 @@ func TestFreeTripAttendance(t *testing.T) {
 		t.Fatalf("ineligible age group: %v", err)
 	}
 	seasonalRequest.Departure = endDate
-	if _, err := s.QuoteInventory(ctx, 101, seasonalRequest); !errors.Is(err, ErrUnavailable) {
+	if _, err := s.QuoteInventory(ctx, 101, seasonalRequest); !errors.Is(err, ErrPriceMissing) {
 		t.Fatalf("out-of-season variant was accepted: %v", err)
 	}
 	if err := s.ReleaseLodgeAllocation(ctx, lodge.ID, allocations[0].ID); err != nil {

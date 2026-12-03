@@ -3,6 +3,7 @@ package parallelbooking
 import "context"
 
 type PriceRow struct {
+	Seasonal    bool   `json:"seasonal,omitempty"`
 	OfferingID  int    `json:"offering_id" db:"offering_id"`
 	VariantID   int    `json:"variant_id" db:"variant_id"`
 	Offering    string `json:"offering"`
@@ -19,12 +20,15 @@ func (s Store) InventoryPricing(ctx context.Context, categoryID, offset int) ([]
 	rows := []PriceRow{}
 	err := s.DB.SelectContext(ctx, &rows, s.query(`SELECT i.id AS offering_id,COALESCE(v.id,0) AS variant_id,
  i.name AS offering,COALESCE(v.name,'') AS variant,c.name AS category,COALESCE(v.charging_unit,'') AS unit,
- COALESCE(p.effective_on::text,'') AS effective_on,p.amount_minor
+ COALESCE(p.effective_on::text,'') AS effective_on,p.amount_minor,(v.season_id IS NOT NULL) AS seasonal
  FROM booking_v2.at_inventory i
  JOIN booking_v2.et_inventory_categories c ON c.id=COALESCE(i.category_id,CASE i.kind WHEN 'lodge' THEN 1 ELSE 2 END)
- LEFT JOIN booking_v2.at_inventory_variants v ON v.inventory_id=i.id
+ LEFT JOIN booking_v2.at_inventory_variants v ON v.inventory_id=i.id AND NOT v.retired
  LEFT JOIN LATERAL (SELECT effective_on,amount_minor FROM booking_v2.at_inventory_variant_prices
- WHERE variant_id=v.id AND effective_on<=`+nzToday+` ORDER BY effective_on DESC LIMIT 1) p ON true
+ WHERE variant_id=v.id AND published AND effective_on<=`+nzToday+`
+ AND (v.season_id IS NULL OR season_start_day IS NOT NULL)
+ AND booking_v2.inventory_rate_covers(`+nzToday+`,season_start_day,season_length)
+ ORDER BY effective_on DESC LIMIT 1) p ON true
  WHERE c.id=$1 ORDER BY lower(i.name),i.id,lower(v.name),v.id LIMIT 51 OFFSET $2`), categoryID, offset)
 	return rows, err
 }
