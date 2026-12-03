@@ -791,10 +791,13 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await waitUI(`(${editedRow})?.textContent.includes('NZ$18.50')===true`,'updated price missing from trip row');
   await send('Runtime.evaluate',{expression:`Array.from((${editedRow}).querySelectorAll('button')).find(b=>b.textContent==='Trip inventory').click()`});
   const tripOfferForm = `(${editedRow})?.querySelector('.tm-admin-inline-edit form')`;
-  const cabinVariantID = JSON.parse(cabinVariant.body).id;
-  await waitUI(`Array.from((${tripOfferForm})?.querySelector('select')?.options??[]).some(o=>o.value==='${cabinVariantID}')`,'the trip inventory form did not load the cabin variant');
-  await send('Runtime.evaluate',{expression:`(() => {const form=(${tripOfferForm});const variant=form.querySelector('select');variant.value='${cabinVariantID}';variant.dispatchEvent(new Event('change',{bubbles:true}));form.requestSubmit();})()`});
-  await waitUI(`Array.from((${editedRow})?.querySelectorAll('button')??[]).some(b=>b.textContent==='Remove offer')`,'the cabin variant was not offered on the trip');
+  await waitUI(`Array.from((${tripOfferForm})?.querySelector('select')?.options??[]).some(o=>o.value==='${cabinRecord.id}'&&o.textContent==='Smoke cabin')`,'the trip inventory form did not load the cabin item');
+  await waitUI(`(${tripOfferForm})?.querySelectorAll('select').length===1`,'the trip editor still asked for variant details');
+  await send('Runtime.evaluate',{expression:`(() => {const form=(${tripOfferForm});const item=form.querySelector('select');item.value='${cabinRecord.id}';item.dispatchEvent(new Event('change',{bubbles:true}));form.requestSubmit();})()`});
+  await waitUI(`Array.from((${editedRow})?.querySelectorAll('button')??[]).some(b=>b.textContent==='Remove item')`,'the cabin item was not added to the trip');
+  assert.equal((await request(`${inventoryPath}/${cabinRecord.id}/variants`, 'POST', {
+    name:'Second cabin rate', sku:'SMOKE-LATER', charging_unit:'night', initial_price:{effective_on:rateDate,amount_minor:2800}
+  }, adminCookie)).status, 201, 'could not register a variant after attaching the item');
   await send('Runtime.evaluate',{expression:"location.hash='/bookingv2'"});
   const pricedTripCard = "Array.from(document.querySelectorAll('article.tm-booking-card')).find(row=>row.getClientRects().length&&row.querySelector('.tm-booking-title')?.textContent==='Smoke updated trip')";
   await waitUI(`(${pricedTripCard})?.querySelector('.tm-booking-cost')?.textContent==='NZ$18.50 per person'`,'price was not shown on the trip card');
@@ -803,6 +806,7 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await waitUI(`!!(${findTripInventory})`,'the trip inventory picker did not load');
   await send('Runtime.evaluate',{expression:`(${findTripInventory}).click()`});
   await waitUI(`(${pricedTripCard})?.textContent.includes('Smoke cabin · Nightly rate')===true`,'the offered accommodation variant was not available while booking the trip');
+  await waitUI(`(${pricedTripCard})?.textContent.includes('Smoke cabin · Second cabin rate')===true`,'a variant added later did not appear automatically');
   await send('Runtime.evaluate',{expression:`Array.from((${pricedTripCard}).querySelectorAll('button')).find(b=>b.textContent==='Choose variant').click()`});
   await waitUI(`(${pricedTripCard})?.textContent.includes('once the participant’s trip place is confirmed')===true`,'the accommodation choice could not be saved before confirming the trip');
   await send('Runtime.evaluate',{expression:`Array.from((${pricedTripCard}).querySelectorAll('summary')).find(s=>s.textContent.includes('Book trip')).click()`});

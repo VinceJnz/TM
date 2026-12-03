@@ -64,9 +64,9 @@ func (h Handler) tripInventoryAdmin(w http.ResponseWriter, r *http.Request) {
 		parallelbooking.TripInventoryLink
 		Remove bool `json:"remove,omitempty"`
 	}
-	if !decodeMembership(w, r, &input) || input.VariantID <= 0 ||
-		(input.Reserve != nil && (input.Remove || input.AllocationID != nil || input.Reserve.Beds < 1 || input.Reserve.Beds > 10000 || !validStay(input.Reserve.Arrival, input.Reserve.Departure))) {
-		helpers.WriteError(w, 400, "invalid_trip_inventory", "Choose a variant and valid allocation details")
+	if !decodeMembership(w, r, &input) || input.InventoryID <= 0 ||
+		(input.Reserve != nil && (input.Remove || input.Reserve.Beds < 1 || input.Reserve.Beds > 10000 || !validStay(input.Reserve.Arrival, input.Reserve.Departure))) {
+		helpers.WriteError(w, 400, "invalid_trip_inventory", "Choose an inventory item and valid allocation details")
 		return
 	}
 	if input.Reserve != nil {
@@ -83,7 +83,7 @@ func (h Handler) tripInventoryAdmin(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, parallelbooking.ErrLodgeCapacity):
 		helpers.WriteError(w, 409, "stock_unavailable", "There are insufficient unallocated beds for these nights")
 	case errors.Is(err, parallelbooking.ErrVariantUnavailable):
-		helpers.WriteError(w, 400, "invalid_trip_inventory", "Choose available stock and active age and membership options")
+		helpers.WriteError(w, 400, "invalid_trip_inventory", "Bed allocations are only available for accommodation")
 	default:
 		respond(w, 204, nil, err)
 	}

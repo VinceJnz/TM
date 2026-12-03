@@ -184,6 +184,20 @@ func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint 
 	members := v.element(v.element(form, "label", "Members only "), "input", "")
 	members.Set("type", "checkbox")
 	members.Set("checked", item.MemberOnly)
+	var memberCategory, ageGroup js.Value
+	v.inventoryDisclosure(form, "Profile restrictions", func(panel js.Value) {
+		fields := v.element(panel, "div", "")
+		fields.Set("className", "tm-booking-fields")
+		memberCategory = v.variantProfileSelect(fields, "Membership category", choices.Memberships, item.MemberStatusID)
+		ageGroup = v.variantProfileSelect(fields, "Age group", choices.AgeGroups, item.AgeGroupID)
+		memberCategory.Set("disabled", members.Get("checked").Bool())
+	})
+	domEvents.Listen(members, "change", func(_ js.Value, _ []js.Value) any {
+		if memberCategory.Truthy() {
+			memberCategory.Set("disabled", members.Get("checked").Bool())
+		}
+		return nil
+	})
 	units := []string{"night"}
 	if kind == "equipment" {
 		units = []string{"day", "week"}
@@ -224,6 +238,10 @@ func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint 
 		if descriptionChoices != nil && descriptionChoices.Source == strings.TrimSpace(result.Name) {
 			result.DescriptionChoices = descriptionChoices
 		}
+		if memberCategory.Truthy() {
+			result.MemberStatusID = optionID(memberCategory)
+			result.AgeGroupID = optionID(ageGroup)
+		}
 		if result.MemberOnly {
 			result.MemberStatusID = nil
 		}
@@ -248,6 +266,18 @@ func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint 
 		}
 		return result
 	}, reload)
+}
+
+func (v *View) variantProfileSelect(parent js.Value, label string, choices []inventoryChoice, selected *int) js.Value {
+	field := v.element(v.element(parent, "label", label+" "), "select", "")
+	v.element(field, "option", "Any").Set("value", "")
+	for _, item := range choices {
+		v.element(field, "option", item.Name).Set("value", strconv.Itoa(item.ID))
+	}
+	if selected != nil {
+		field.Set("value", strconv.Itoa(*selected))
+	}
+	return field
 }
 
 func (v *View) managePrices(ctx context.Context, row js.Value, endpoint, resource string, canWrite, seasonal bool) {

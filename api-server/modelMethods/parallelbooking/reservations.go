@@ -172,8 +172,8 @@ func (s Store) QuoteInventory(ctx context.Context, owner int, request Reservatio
 		}
 		if request.GuestID == nil {
 			var linked bool
-			err = tx.GetContext(ctx, &linked, s.query(`SELECT EXISTS(SELECT 1 FROM booking_v2.at_trip_inventory_variants link
- JOIN booking_v2.at_inventory_variants v ON v.id=link.variant_id WHERE link.trip_id=$1 AND v.inventory_id=$2)`), *request.TripID, request.InventoryID)
+			err = tx.GetContext(ctx, &linked, s.query(`SELECT EXISTS(SELECT 1 FROM booking_v2.at_trip_inventory
+ WHERE trip_id=$1 AND inventory_id=$2)`), *request.TripID, request.InventoryID)
 			if err != nil {
 				return Reservation{}, err
 			}
@@ -185,13 +185,11 @@ func (s Store) QuoteInventory(ctx context.Context, owner int, request Reservatio
 	if err := s.lockInventory(ctx, tx, request.InventoryID); err != nil {
 		return Reservation{}, err
 	}
-	var link TripInventoryLink
 	if request.GuestID != nil {
-		link, err = s.tripInventoryReservation(ctx, tx, owner, request)
-		if err != nil {
+		if err := s.validateTripInventoryReservation(ctx, tx, owner, request); err != nil {
 			return Reservation{}, err
 		}
-		request.AllocationID = link.AllocationID
+		request.AllocationID = nil
 	}
 	variant, err := s.eligibleVariant(ctx, tx, request, owner)
 	if err != nil {
@@ -215,8 +213,8 @@ func (s Store) QuoteInventory(ctx context.Context, owner int, request Reservatio
 		}
 	}
 	item := Reservation{ReservationRequest: request, OwnerID: owner, InventoryName: variant.InventoryName, VariantName: variant.VariantName,
-		ChargingUnit: variant.ChargingUnit, GuestMember: link.MemberStatusID, GuestAge: link.AgeGroupID}
-	if err = s.checkStock(ctx, tx, item, variant); err != nil {
+		ChargingUnit: variant.ChargingUnit}
+	if err = s.checkStockForQuote(ctx, tx, &item, variant); err != nil {
 		return Reservation{}, err
 	}
 	var lines []quoteLine

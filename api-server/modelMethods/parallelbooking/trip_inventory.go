@@ -2,20 +2,42 @@ package parallelbooking
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jmoiron/sqlx"
 )
 
 type TripInventoryLink struct {
-	VariantID      int         `json:"variant_id" db:"variant_id"`
-	MemberStatusID *int        `json:"member_status_id,omitempty" db:"member_status_id"`
-	AgeGroupID     *int        `json:"age_group_id,omitempty" db:"age_group_id"`
-	AllocationID   *int        `json:"allocation_id,omitempty" db:"allocation_id"`
-	Reserve        *Allocation `json:"reserve,omitempty" db:"-"`
+	InventoryID int         `json:"inventory_id"`
+	Reserve     *Allocation `json:"reserve,omitempty"`
+}
+
+func (s Store) checkStockForQuote(ctx context.Context, tx *sqlx.Tx, item *Reservation, variant reservationVariant) error {
+	if item.GuestID == nil || variant.Kind != "lodge" {
+		return s.checkStock(ctx, tx, *item, variant)
+	}
+	var allocations []int
+	err := tx.SelectContext(ctx, &allocations, s.query(`SELECT id FROM booking_v2.at_lodge_allocations
+ WHERE trip_id=$1 AND inventory_id=$2 AND released_at IS NULL AND arrival<=$3::date AND departure>=$4::date
+ ORDER BY id`), *item.TripID, item.InventoryID, item.Arrival, item.Departure)
+	if err != nil {
+		return err
+	}
+	if len(allocations) == 0 {
+		return s.checkStock(ctx, tx, *item, variant)
+	}
+	for _, id := range allocations {
+		item.AllocationID = &id
+		err := s.checkStock(ctx, tx, *item, variant)
+		if !errors.Is(err, ErrReservationCapacity) {
+			return err
+		}
+	}
+	return ErrReservationCapacity
 }
 
 type TripInventoryOption struct {
-	TripInventoryLink
+	VariantID   int    `json:"variant_id" db:"variant_id"`
 	InventoryID int    `json:"inventory_id" db:"inventory_id"`
 	Offering    string `json:"offering"`
 	Variant     string `json:"variant"`
@@ -23,38 +45,36 @@ type TripInventoryOption struct {
 	Kind        string `json:"kind"`
 	Unit        string `json:"unit"`
 	Units       int    `json:"units"`
-	Offered     bool   `json:"offered,omitempty"`
 	TotalMinor  int64  `json:"total_minor" db:"total_minor"`
 }
 
+type TripInventoryItem struct {
+	Inventory
+	Offered bool `json:"offered"`
+}
+
 type TripInventoryCatalogue struct {
-	Variants    []TripInventoryOption   `json:"variants"`
-	Allocations []Allocation            `json:"allocations"`
-	Choices     InventoryPricingOptions `json:"choices"`
+	Items       []TripInventoryItem `json:"items"`
+	Allocations []Allocation        `json:"allocations"`
 }
 
 const tripInventoryOptionColumns = `v.id AS variant_id,i.id AS inventory_id,i.name AS offering,v.name AS variant,
- COALESCE(v.sku,'') AS sku,i.kind,v.charging_unit AS unit,i.units,link.age_group_id,link.member_status_id,link.allocation_id`
+ COALESCE(v.sku,'') AS sku,i.kind,v.charging_unit AS unit,i.units`
 
 func (s Store) TripInventoryCatalogue(ctx context.Context, trip, actor int, anyTrip bool) (TripInventoryCatalogue, error) {
-	result := TripInventoryCatalogue{Variants: []TripInventoryOption{}, Allocations: []Allocation{}}
+	result := TripInventoryCatalogue{Items: []TripInventoryItem{}, Allocations: []Allocation{}}
 	var allowed int
 	if err := s.DB.GetContext(ctx, &allowed, s.query(`SELECT id FROM booking_v2.at_trips WHERE id=$1 AND ($3 OR leader_id=$2)`), trip, actor, anyTrip); err != nil {
 		return result, err
 	}
-	err := s.DB.SelectContext(ctx, &result.Variants, s.query(`SELECT `+tripInventoryOptionColumns+`,link.trip_id IS NOT NULL AS offered
- FROM booking_v2.at_inventory_variants v JOIN booking_v2.at_inventory i ON i.id=v.inventory_id
- LEFT JOIN booking_v2.at_trip_inventory_variants link ON link.trip_id=$1 AND link.variant_id=v.id
- WHERE (NOT i.retired AND NOT v.retired) OR link.trip_id IS NOT NULL ORDER BY NOT (link.trip_id IS NOT NULL),lower(i.name),lower(v.name),v.id LIMIT 500`), trip)
+	err := s.DB.SelectContext(ctx, &result.Items, s.query(`SELECT i.id,i.name,i.kind,i.units,i.location,i.retired,link.trip_id IS NOT NULL AS offered
+ FROM booking_v2.at_inventory i LEFT JOIN booking_v2.at_trip_inventory link ON link.trip_id=$1 AND link.inventory_id=i.id
+ WHERE NOT i.retired OR link.trip_id IS NOT NULL ORDER BY offered DESC,lower(i.name),i.id LIMIT 500`), trip)
 	if err != nil {
 		return result, err
 	}
 	err = s.DB.SelectContext(ctx, &result.Allocations, s.query(`SELECT id,inventory_id,trip_id,arrival::text,departure::text,beds,released_at IS NOT NULL AS released
  FROM booking_v2.at_lodge_allocations WHERE trip_id=$1 ORDER BY arrival,id LIMIT 100`), trip)
-	if err != nil {
-		return result, err
-	}
-	result.Choices, err = s.PricingOptions(ctx)
 	return result, err
 }
 
@@ -72,47 +92,31 @@ func (s Store) ChangeTripInventory(ctx context.Context, trip, actor int, anyTrip
 		return err
 	}
 	if remove {
-		_, err = tx.ExecContext(ctx, s.query(`DELETE FROM booking_v2.at_trip_inventory_variants WHERE trip_id=$1 AND variant_id=$2`), trip, link.VariantID)
+		_, err = tx.ExecContext(ctx, s.query(`DELETE FROM booking_v2.at_trip_inventory WHERE trip_id=$1 AND inventory_id=$2`), trip, link.InventoryID)
 		if err != nil {
 			return err
 		}
 		return tx.Commit()
 	}
-	var stock Inventory
-	if err := tx.GetContext(ctx, &stock, s.query(`SELECT i.id,i.kind FROM booking_v2.at_inventory_variants v
- JOIN booking_v2.at_inventory i ON i.id=v.inventory_id WHERE v.id=$1 AND NOT v.retired AND NOT i.retired`), link.VariantID); err != nil {
+	if err := s.lockInventory(ctx, tx, link.InventoryID); err != nil {
 		return err
 	}
-	if err := s.lockInventory(ctx, tx, stock.ID); err != nil {
+	var kind string
+	if err := tx.GetContext(ctx, &kind, s.query(`SELECT kind FROM booking_v2.at_inventory WHERE id=$1 AND NOT retired`), link.InventoryID); err != nil {
 		return err
-	}
-	var valid bool
-	if err := tx.GetContext(ctx, &valid, `SELECT ($1::integer IS NULL OR EXISTS(SELECT 1 FROM et_member_status WHERE id=$1))
- AND ($2::integer IS NULL OR EXISTS(SELECT 1 FROM et_user_age_groups WHERE id=$2))`, link.MemberStatusID, link.AgeGroupID); err != nil {
-		return err
-	}
-	if !valid || (stock.Kind != "lodge" && (link.AllocationID != nil || link.Reserve != nil)) {
-		return ErrVariantUnavailable
 	}
 	if link.Reserve != nil {
+		if kind != "lodge" {
+			return ErrVariantUnavailable
+		}
 		allocation := *link.Reserve
-		allocation.TripID, allocation.InventoryID = trip, stock.ID
-		created, err := s.allocateLodge(ctx, tx, allocation)
-		if err != nil {
-			return err
-		}
-		link.AllocationID = &created.ID
-	}
-	if link.AllocationID != nil {
-		err := tx.GetContext(ctx, &allowed, s.query(`SELECT id FROM booking_v2.at_lodge_allocations
- WHERE id=$1 AND trip_id=$2 AND inventory_id=$3 AND released_at IS NULL`), *link.AllocationID, trip, stock.ID)
-		if err != nil {
+		allocation.TripID, allocation.InventoryID = trip, link.InventoryID
+		if _, err = s.allocateLodge(ctx, tx, allocation); err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, s.query(`INSERT INTO booking_v2.at_trip_inventory_variants(trip_id,variant_id,member_status_id,age_group_id,allocation_id)
- VALUES($1,$2,$3,$4,$5) ON CONFLICT(trip_id,variant_id) DO UPDATE SET member_status_id=EXCLUDED.member_status_id,
- age_group_id=EXCLUDED.age_group_id,allocation_id=EXCLUDED.allocation_id`), trip, link.VariantID, link.MemberStatusID, link.AgeGroupID, link.AllocationID)
+	_, err = tx.ExecContext(ctx, s.query(`INSERT INTO booking_v2.at_trip_inventory(trip_id,inventory_id)
+ VALUES($1,$2) ON CONFLICT DO NOTHING`), trip, link.InventoryID)
 	if err != nil {
 		return err
 	}
@@ -138,37 +142,29 @@ func (s Store) TripInventoryPeople(ctx context.Context, trip, actor int) ([]Trip
 	return people, err
 }
 
-const tripInventoryEligible = ` AND (link.age_group_id IS NULL OR link.age_group_id=u.user_age_group_id)
- AND (link.member_status_id IS NULL OR link.member_status_id=u.member_status_id)
- AND (link.allocation_id IS NULL OR (a.released_at IS NULL AND $4::date>=a.arrival AND $5::date<=a.departure))`
-
 func (s Store) TripInventoryOptions(ctx context.Context, trip, actor, guest int, arrival, departure string) ([]TripInventoryOption, error) {
 	options := []TripInventoryOption{}
 	err := s.DB.SelectContext(ctx, &options, s.query(`SELECT `+tripInventoryOptionColumns+`,rates.total_minor
- FROM booking_v2.at_trip_inventory_variants link JOIN booking_v2.at_trips t ON t.id=link.trip_id
- JOIN booking_v2.at_inventory_variants v ON v.id=link.variant_id JOIN booking_v2.at_inventory i ON i.id=v.inventory_id
- LEFT JOIN booking_v2.at_lodge_allocations a ON a.id=link.allocation_id
+ FROM booking_v2.at_trip_inventory link JOIN booking_v2.at_trips t ON t.id=link.trip_id
+ JOIN booking_v2.at_inventory i ON i.id=link.inventory_id JOIN booking_v2.at_inventory_variants v ON v.inventory_id=i.id
  JOIN st_users u ON u.id=$3 LEFT JOIN et_member_status m ON m.id=u.member_status_id
  CROSS JOIN LATERAL (SELECT sum(price)::bigint AS total_minor FROM (`+inventoryChargePrices+`) charges
  HAVING count(*)>0 AND count(price)=count(*)) rates
  WHERE t.id=$1 AND NOT v.retired AND NOT i.retired AND $4::date>=GREATEST(t.start_date,`+nzToday+`)
  AND $5::date<=CASE WHEN i.kind='equipment' THEN t.end_date+1 ELSE t.end_date END
  AND (`+confirmedTripParticipant+` OR (t.published AND t.start_date>=`+nzToday+` AND ($2=$3 OR u.user_account_hidden IS NOT TRUE)))
- AND `+inventoryProfileEligible+tripInventoryEligible+` ORDER BY lower(i.name),lower(v.name),v.id LIMIT 100`), trip, actor, guest, arrival, departure)
+ AND `+inventoryProfileEligible+` ORDER BY lower(i.name),lower(v.name),v.id LIMIT 100`), trip, actor, guest, arrival, departure)
 	return options, err
 }
 
-func (s Store) tripInventoryReservation(ctx context.Context, tx *sqlx.Tx, owner int, item ReservationRequest) (TripInventoryLink, error) {
-	var allowed TripInventoryLink
-	err := tx.GetContext(ctx, &allowed, s.query(`SELECT link.allocation_id,link.member_status_id,link.age_group_id
- FROM booking_v2.at_trip_inventory_variants link JOIN booking_v2.at_trips t ON t.id=link.trip_id
- JOIN booking_v2.at_inventory_variants v ON v.id=link.variant_id
- JOIN booking_v2.at_inventory i ON i.id=v.inventory_id
- JOIN st_users u ON u.id=$3 LEFT JOIN booking_v2.at_lodge_allocations a ON a.id=link.allocation_id
- WHERE t.id=$1 AND link.variant_id=$6 AND i.id=$7 AND `+confirmedTripParticipant+`
- AND $4::date>=t.start_date AND $5::date<=CASE WHEN i.kind='equipment' THEN t.end_date+1 ELSE t.end_date END`+tripInventoryEligible),
-		*item.TripID, owner, *item.GuestID, item.Arrival, item.Departure, item.VariantID, item.InventoryID)
-	return allowed, err
+func (s Store) validateTripInventoryReservation(ctx context.Context, tx *sqlx.Tx, owner int, item ReservationRequest) error {
+	var allowed int
+	return tx.GetContext(ctx, &allowed, s.query(`SELECT link.inventory_id
+ FROM booking_v2.at_trip_inventory link JOIN booking_v2.at_trips t ON t.id=link.trip_id
+ JOIN booking_v2.at_inventory i ON i.id=link.inventory_id
+ WHERE t.id=$1 AND i.id=$6 AND `+confirmedTripParticipant+`
+ AND $4::date>=t.start_date AND $5::date<=CASE WHEN i.kind='equipment' THEN t.end_date+1 ELSE t.end_date END`),
+		*item.TripID, owner, *item.GuestID, item.Arrival, item.Departure, item.InventoryID)
 }
 
 type TripInventorySelection struct {

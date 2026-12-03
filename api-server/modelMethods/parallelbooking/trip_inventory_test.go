@@ -36,18 +36,13 @@ func TestTripInventoryForEachParticipant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adult, err := s.RegisterInventoryVariant(ctx, stock.ID, InventoryVariant{Name: "Adult", SKU: "ADULT-1", ChargingUnit: "night", MemberOnly: true,
+	adultAge, youthAge, nonmember := 1, 2, 0
+	adult, err := s.RegisterInventoryVariant(ctx, stock.ID, InventoryVariant{Name: "Adult", SKU: "ADULT-1", ChargingUnit: "night", MemberOnly: true, AgeGroupID: &adultAge,
 		DescriptionChoices: []byte(`{"source":"Adult","values":{"age":"1"}}`), InitialPrice: &InventoryPrice{EffectiveOn: start, AmountMinor: 1500}})
 	if err != nil || len(adult.DescriptionChoices) == 0 {
 		t.Fatalf("create adult variant with description metadata: %+v, %v", adult, err)
 	}
-	youth, err := s.RegisterInventoryVariant(ctx, stock.ID, InventoryVariant{Name: "Youth", SKU: "YOUTH-1", ChargingUnit: "night",
-		InitialPrice: &InventoryPrice{EffectiveOn: start}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	adultAge, youthAge, member, nonmember := 1, 2, 1, 0
-	link := TripInventoryLink{VariantID: adult.ID, MemberStatusID: &member, AgeGroupID: &adultAge,
+	link := TripInventoryLink{InventoryID: stock.ID,
 		Reserve: &Allocation{Arrival: start, Departure: end, Beds: 1}}
 	if err := s.ChangeTripInventory(ctx, trip, 102, false, link, false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("another organiser could allocate beds: %v", err)
@@ -56,11 +51,13 @@ func TestTripInventoryForEachParticipant(t *testing.T) {
 		t.Fatal(err)
 	}
 	catalogue, err := s.TripInventoryCatalogue(ctx, trip, 101, false)
-	if err != nil || len(catalogue.Allocations) != 1 {
+	if err != nil || len(catalogue.Allocations) != 1 || len(catalogue.Items) != 1 || !catalogue.Items[0].Offered {
 		t.Fatalf("allocation missing after attachment: %+v, %v", catalogue, err)
 	}
 	allocated := catalogue.Allocations[0].ID
-	if err := s.ChangeTripInventory(ctx, trip, 101, false, TripInventoryLink{VariantID: youth.ID, AgeGroupID: &youthAge, MemberStatusID: &nonmember, AllocationID: &allocated}, false); err != nil {
+	youth, err := s.RegisterInventoryVariant(ctx, stock.ID, InventoryVariant{Name: "Youth", SKU: "YOUTH-1", ChargingUnit: "night", AgeGroupID: &youthAge, MemberStatusID: &nonmember,
+		InitialPrice: &InventoryPrice{EffectiveOn: start}})
+	if err != nil {
 		t.Fatal(err)
 	}
 	for _, check := range []struct {
