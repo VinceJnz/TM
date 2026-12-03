@@ -39,6 +39,7 @@ func Register(app *appCore.Config, router *mux.Router, schema string) {
 	h.registerReservations(router, base+"/reservations")
 	h.registerMembership(router, base+"/membership", base+"/membership-admin")
 	h.registerTripEntry(router, base)
+	h.registerTripInventory(router, base)
 	h.registerPricing(router, base)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants", "bookingV2Inventory", h.variants).Methods(http.MethodGet, http.MethodPost)
 	helpers.CapabilityRoute(router, base+"/inventory/{id:[0-9]+}/variants/{variant:[0-9]+}", "bookingV2Inventory", h.changeVariant).Methods(http.MethodPost, http.MethodDelete)

@@ -13,17 +13,18 @@ import (
 )
 
 type inventoryVariant struct {
-	SKU            string          `json:"sku,omitempty"`
-	InitialPrice   *inventoryPrice `json:"initial_price,omitempty"`
-	AmountMinor    *int64          `json:"amount_minor,omitempty"`
-	MemberStatusID *int            `json:"member_status_id,omitempty"`
-	AgeGroupID     *int            `json:"age_group_id,omitempty"`
-	SeasonID       *int            `json:"season_id,omitempty"`
-	ID             int             `json:"id,omitempty"`
-	Name           string          `json:"name"`
-	ChargingUnit   string          `json:"charging_unit"`
-	MemberOnly     bool            `json:"member_only"`
-	Version        int             `json:"version,omitempty"`
+	DescriptionChoices *descriptionChoices `json:"description_choices,omitempty"`
+	SKU                string              `json:"sku,omitempty"`
+	InitialPrice       *inventoryPrice     `json:"initial_price,omitempty"`
+	AmountMinor        *int64              `json:"amount_minor,omitempty"`
+	MemberStatusID     *int                `json:"member_status_id,omitempty"`
+	AgeGroupID         *int                `json:"age_group_id,omitempty"`
+	SeasonID           *int                `json:"season_id,omitempty"`
+	ID                 int                 `json:"id,omitempty"`
+	Name               string              `json:"name"`
+	ChargingUnit       string              `json:"charging_unit"`
+	MemberOnly         bool                `json:"member_only"`
+	Version            int                 `json:"version,omitempty"`
 }
 
 type inventoryPrice struct {
@@ -54,7 +55,7 @@ func inventoryChoiceName(items []inventoryChoice, id int) string {
 	return "Unavailable"
 }
 
-func (v *View) inventoryDisclosure(parent js.Value, title string, load func(js.Value)) {
+func (v *View) inventoryDisclosure(parent js.Value, title string, load func(js.Value)) js.Value {
 	details := v.element(parent, "details", "")
 	v.disclosureHeading(details, title)
 	panel := v.element(details, "div", "")
@@ -66,6 +67,7 @@ func (v *View) inventoryDisclosure(parent js.Value, title string, load func(js.V
 		}
 		return nil
 	})
+	return details
 }
 
 func (v *View) disclosureHeading(details js.Value, title string) {
@@ -186,7 +188,8 @@ func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint 
 	if kind == "equipment" {
 		units = []string{"day", "week"}
 	}
-	v.variantDescriptionBuilder(form, description, choices, units)
+	descriptionChoices := item.DescriptionChoices
+	v.variantDescriptionBuilder(form, description, choices, units, &descriptionChoices)
 
 	var price, unit, draft js.Value
 	var rangeFields *seasonalRateFields
@@ -218,6 +221,9 @@ func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint 
 			ChargingUnit: item.ChargingUnit, MemberOnly: members.Get("checked").Bool(),
 			MemberStatusID: item.MemberStatusID, AgeGroupID: item.AgeGroupID, SeasonID: item.SeasonID, Version: item.Version,
 		}
+		if descriptionChoices != nil && descriptionChoices.Source == strings.TrimSpace(result.Name) {
+			result.DescriptionChoices = descriptionChoices
+		}
 		if result.MemberOnly {
 			result.MemberStatusID = nil
 		}
@@ -244,59 +250,6 @@ func (v *View) variantForm(ctx context.Context, parent js.Value, kind, endpoint 
 	}, reload)
 }
 
-func (v *View) variantDescriptionBuilder(form, description js.Value, choices inventoryChoices, units []string) {
-	if v.app.HasAccess("bookingV2Inventory", []string{http.MethodGet}, []string{"any"}) {
-		v.inventoryDisclosure(form, "Build description", func(panel js.Value) {
-			fields := v.element(panel, "div", "")
-			fields.Set("className", "tm-booking-fields")
-			memberships := append([]inventoryChoice{{Name: "Members only"}}, choices.Memberships...)
-			var selects []js.Value
-			for _, group := range []struct {
-				label   string
-				choices []inventoryChoice
-			}{{"Season", choices.Seasons}, {"Membership", memberships}, {"Age range", choices.AgeGroups}} {
-				selectField := v.element(v.element(fields, "label", group.label+" "), "select", "")
-				v.element(selectField, "option", "Skip").Set("value", "")
-				for _, item := range group.choices {
-					v.element(selectField, "option", item.Name).Set("value", item.Name)
-				}
-				selects = append(selects, selectField)
-			}
-			coverage := v.element(v.element(fields, "label", "Coverage "), "select", "")
-			v.element(coverage, "option", "Skip").Set("value", "")
-			for _, unit := range units {
-				label := "Per " + unit
-				v.element(coverage, "option", label).Set("value", label)
-			}
-			selects = append(selects, coverage)
-			v.element(panel, "p", "These choices build the description. Use Members only to restrict access.")
-			v.button(panel, "Use description", func(_ js.Value) {
-				parts := []string{}
-				for _, field := range selects {
-					if value := field.Get("value").String(); value != "" {
-						parts = append(parts, value)
-					}
-				}
-				if len(parts) == 0 {
-					return
-				}
-				combined := strings.Join(parts, " · ")
-				if len([]rune(combined)) > 200 {
-					v.status.Set("textContent", "Choose a shorter description.")
-					return
-				}
-				if current := description.Get("value").String(); current != "" && current != combined &&
-					!js.Global().Call("confirm", "Replace the current description with these choices?").Bool() {
-					return
-				}
-				description.Set("value", combined)
-				description.Call("dispatchEvent", js.Global().Get("Event").New("input", map[string]any{"bubbles": true}))
-				description.Call("focus")
-			})
-		})
-	}
-}
-
 func (v *View) managePrices(ctx context.Context, row js.Value, endpoint, resource string, canWrite, seasonal bool) {
 	label := "View rates"
 	if canWrite {
@@ -307,6 +260,8 @@ func (v *View) managePrices(ctx context.Context, row js.Value, endpoint, resourc
 			return
 		}
 		panel := v.element(v.editHost, "div", "")
+		receipt := v.element(v.editHost, "p", "")
+		receipt.Call("setAttribute", "role", "status")
 		v.button(v.editHost, "Close rates", func(_ js.Value) { v.closeEditor() })
 		var reload func()
 		reload = func() {
@@ -327,7 +282,10 @@ func (v *View) managePrices(ctx context.Context, row js.Value, endpoint, resourc
 					v.element(panel, "p", "No price published.")
 				}
 				if canWrite {
-					v.dollarPriceForm(ctx, panel, endpoint, resource, seasonal, reload)
+					v.dollarPriceForm(ctx, panel, endpoint, resource, seasonal, func(price inventoryPrice) {
+						receipt.Set("textContent", rateReceipt(price))
+						reload()
+					})
 					v.rowEditor.Focus()
 				}
 			}()
@@ -338,19 +296,7 @@ func (v *View) managePrices(ctx context.Context, row js.Value, endpoint, resourc
 
 func (v *View) renderRateHistory(ctx context.Context, panel js.Value, endpoint, resource string, prices []inventoryPrice, reload func()) {
 	for _, price := range prices {
-		label := price.EffectiveOn
-		if label == "" {
-			label = "Initial rate"
-		}
-		label += " · " + bookingMoney(price.AmountMinor)
-		if price.Draft {
-			label += " · Draft"
-		}
-		if price.SeasonStartDay != nil && price.SeasonLength != nil {
-			start, end := *price.SeasonStartDay, (*price.SeasonStartDay+*price.SeasonLength-2)%365+1
-			label += " · " + rateSeasonDay(start).Format("2 Jan") + " to " + rateSeasonDay(end).Format("2 Jan")
-		}
-		row := v.element(panel, "div", label)
+		row := v.element(panel, "div", rateHistoryLabel(price))
 		if price.Draft && resource == "bookingV2Inventory" {
 			path := endpoint + "/" + price.EffectiveOn
 			if v.app.HasAccess(resource, []string{http.MethodPost}, []string{"any"}) {
@@ -366,6 +312,22 @@ func (v *View) renderRateHistory(ctx context.Context, panel js.Value, endpoint, 
 		}
 		viewHelpers.LayoutAdminRecord(row)
 	}
+}
+
+func rateHistoryLabel(price inventoryPrice) string {
+	label := price.EffectiveOn
+	if label == "" {
+		label = "Initial rate"
+	}
+	label += " · " + bookingMoney(price.AmountMinor)
+	if price.Draft {
+		label += " · Draft"
+	}
+	if price.SeasonStartDay != nil && price.SeasonLength != nil {
+		start, end := *price.SeasonStartDay, (*price.SeasonStartDay+*price.SeasonLength-2)%365+1
+		label += " · " + rateSeasonDay(start).Format("2 Jan") + " to " + rateSeasonDay(end).Format("2 Jan")
+	}
+	return label
 }
 
 func rateSeasonDay(day int) time.Time {
@@ -411,6 +373,9 @@ func (v *View) inventoryFormSubmit(ctx context.Context, form js.Value, label, en
 	status.Call("setAttribute", "role", "status")
 	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
 		args[0].Call("preventDefault")
+		if form.Call("getAttribute", "aria-busy").String() == "true" {
+			return nil
+		}
 		data := payload(args[0].Get("submitter"))
 		if data == nil {
 			status.Set("textContent", "Check the values you entered.")

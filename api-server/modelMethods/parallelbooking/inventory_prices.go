@@ -2,6 +2,7 @@ package parallelbooking
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jmoiron/sqlx"
@@ -9,17 +10,18 @@ import (
 )
 
 type InventoryVariant struct {
-	SKU            string          `json:"sku,omitempty"`
-	InitialPrice   *InventoryPrice `json:"initial_price,omitempty" db:"-"`
-	MemberStatusID *int            `json:"member_status_id,omitempty" db:"member_status_id"`
-	AgeGroupID     *int            `json:"age_group_id,omitempty" db:"age_group_id"`
-	SeasonID       *int            `json:"season_id,omitempty" db:"season_id"`
-	ID             int             `json:"id"`
-	Name           string          `json:"name"`
-	ChargingUnit   string          `json:"charging_unit" db:"charging_unit"`
-	MemberOnly     bool            `json:"member_only" db:"member_only"`
-	AmountMinor    *int64          `json:"amount_minor,omitempty" db:"amount_minor"`
-	Version        int             `json:"version,omitempty"`
+	DescriptionChoices json.RawMessage `json:"description_choices,omitempty" db:"description_choices"`
+	SKU                string          `json:"sku,omitempty"`
+	InitialPrice       *InventoryPrice `json:"initial_price,omitempty" db:"-"`
+	MemberStatusID     *int            `json:"member_status_id,omitempty" db:"member_status_id"`
+	AgeGroupID         *int            `json:"age_group_id,omitempty" db:"age_group_id"`
+	SeasonID           *int            `json:"season_id,omitempty" db:"season_id"`
+	ID                 int             `json:"id"`
+	Name               string          `json:"name"`
+	ChargingUnit       string          `json:"charging_unit" db:"charging_unit"`
+	MemberOnly         bool            `json:"member_only" db:"member_only"`
+	AmountMinor        *int64          `json:"amount_minor,omitempty" db:"amount_minor"`
+	Version            int             `json:"version,omitempty"`
 }
 
 func (s Store) InventoryVariantsAt(ctx context.Context, inventoryID int, start string) ([]InventoryVariant, error) {
@@ -49,7 +51,7 @@ var ErrVariantInUse = errors.New("booking history protects the variant's eligibi
 var ErrVariantName = errors.New("inventory variant name already exists")
 var ErrVariantSKU = errors.New("inventory variant SKU already exists")
 
-const variantColumns = `id,name,charging_unit,member_only,member_status_id,age_group_id,season_id,version,COALESCE(sku,'') AS sku`
+const variantColumns = `id,name,charging_unit,member_only,member_status_id,age_group_id,season_id,version,COALESCE(sku,'') AS sku,COALESCE(description_choices,'null'::jsonb) AS description_choices`
 const validVariantOptions = `((kind='lodge' AND $3='night') OR (kind='equipment' AND $3 IN ('day','week')))
  AND ($5::integer IS NULL OR EXISTS(SELECT 1 FROM et_member_status WHERE id=$5))
  AND ($6::integer IS NULL OR EXISTS(SELECT 1 FROM et_user_age_groups WHERE id=$6))
@@ -81,9 +83,9 @@ func (s Store) RegisterInventoryVariant(ctx context.Context, inventoryID int, in
 		return InventoryVariant{}, err
 	}
 	var saved InventoryVariant
-	err = tx.GetContext(ctx, &saved, s.query(`INSERT INTO booking_v2.at_inventory_variants(inventory_id,name,charging_unit,member_only,member_status_id,age_group_id,season_id,sku)
- SELECT id,$2,$3,$4,$5,$6,$7,NULLIF($8::text,'') FROM booking_v2.at_inventory WHERE id=$1 AND NOT retired
- AND `+validVariantOptions+` RETURNING `+variantColumns), inventoryID, in.Name, in.ChargingUnit, in.MemberOnly, in.MemberStatusID, in.AgeGroupID, in.SeasonID, in.SKU)
+	err = tx.GetContext(ctx, &saved, s.query(`INSERT INTO booking_v2.at_inventory_variants(inventory_id,name,charging_unit,member_only,member_status_id,age_group_id,season_id,sku,description_choices)
+ SELECT id,$2,$3,$4,$5,$6,$7,NULLIF($8::text,''),NULLIF($9::text,'')::jsonb FROM booking_v2.at_inventory WHERE id=$1 AND NOT retired
+ AND `+validVariantOptions+` RETURNING `+variantColumns), inventoryID, in.Name, in.ChargingUnit, in.MemberOnly, in.MemberStatusID, in.AgeGroupID, in.SeasonID, in.SKU, string(in.DescriptionChoices))
 	if errors.Is(err, ErrUnavailable) {
 		return InventoryVariant{}, ErrVariantUnavailable
 	}
@@ -152,8 +154,9 @@ func (s Store) ChangeInventoryVariant(ctx context.Context, inventoryID, variantI
 		}
 		if err == nil {
 			err = tx.GetContext(ctx, &saved, s.query(`UPDATE booking_v2.at_inventory_variants SET name=$2,charging_unit=$3,member_only=$4,
- member_status_id=$5,age_group_id=$6,season_id=$7,sku=NULLIF($10::text,''),version=version+1 WHERE inventory_id=$1 AND id=$8 AND version=$9 AND NOT retired RETURNING id`),
-				inventoryID, in.Name, in.ChargingUnit, in.MemberOnly, in.MemberStatusID, in.AgeGroupID, in.SeasonID, variantID, in.Version, in.SKU)
+ member_status_id=$5,age_group_id=$6,season_id=$7,sku=NULLIF($10::text,''),description_choices=NULLIF($11::text,'')::jsonb,
+ version=version+1 WHERE inventory_id=$1 AND id=$8 AND version=$9 AND NOT retired RETURNING id`),
+				inventoryID, in.Name, in.ChargingUnit, in.MemberOnly, in.MemberStatusID, in.AgeGroupID, in.SeasonID, variantID, in.Version, in.SKU, string(in.DescriptionChoices))
 		}
 	}
 	if errors.Is(err, ErrUnavailable) {

@@ -93,7 +93,10 @@ func (v *View) tripEntryForm(ctx context.Context, panel js.Value, item trip, bas
 			v.element(selectVariant, "option", label).Set("value", strconv.Itoa(variant.ID))
 		}
 	}
-	people, _ := v.pickPeople(ctx, form, base+"/people", 25, "Leave the selection empty to book for yourself. Choose people with the same entry variant together.")
+	people, setPeople := v.pickPeople(ctx, form, base+"/people", 25, "Leave the selection empty to book for yourself. Choose people with the same entry variant together.")
+	if item.HasInventory {
+		v.button(form, "Use inventory participants", func(_ js.Value) { setPeople(v.inventoryParticipants(item.ID)) })
+	}
 	voucher := v.element(v.element(form, "label", "Voucher code (optional) "), "input", "")
 	voucher.Set("maxLength", 40)
 	acknowledged := func() bool { return false }

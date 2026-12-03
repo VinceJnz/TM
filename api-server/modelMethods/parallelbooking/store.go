@@ -11,6 +11,7 @@ import (
 )
 
 type Trip struct {
+	HasInventory           bool   `json:"has_inventory" db:"has_inventory"`
 	MinimumPrice           *int64 `json:"minimum_price_minor,omitempty" db:"minimum_price_minor"`
 	MaximumPrice           *int64 `json:"maximum_price_minor,omitempty" db:"maximum_price_minor"`
 	Published              bool   `json:"published"`
@@ -40,6 +41,8 @@ func (s Store) List(ctx context.Context, user int) ([]Trip, error) {
 	trips := []Trip{}
 	err := s.DB.SelectContext(ctx, &trips, s.query(`SELECT t.id,t.title,t.published,t.start_date::text AS start_date,t.end_date::text AS end_date,
  rates.minimum_price_minor,rates.maximum_price_minor,
+ EXISTS(SELECT 1 FROM booking_v2.at_trip_inventory_variants link JOIN booking_v2.at_inventory_variants v ON v.id=link.variant_id
+ JOIN booking_v2.at_inventory i ON i.id=v.inventory_id WHERE link.trip_id=t.id AND NOT v.retired AND NOT i.retired) AS has_inventory,
  u.name AS leader,t.requirements,t.paid_entry,t.leader_approval,t.require_acknowledgement, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a
  WHERE a.trip_id=t.id AND a.booker_id=$1 AND (a.order_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_booking_orders paid WHERE paid.id=a.order_id AND paid.status='confirmed'))) AS joined, EXISTS(SELECT 1 FROM booking_v2.at_trip_attendance a WHERE a.trip_id=t.id AND a.user_id=$1 AND (a.order_id IS NULL OR EXISTS(SELECT 1 FROM booking_v2.at_booking_orders paid WHERE paid.id=a.order_id AND paid.status='confirmed'))) AS attending
  FROM booking_v2.at_trips t JOIN st_users u ON u.id=t.leader_id

@@ -37,6 +37,11 @@ func (v *View) renderOrganiserTrip(ctx context.Context, list js.Value, item trip
 				v.tripDetailsForm(ctx, item)
 			}
 		})
+		v.button(row, "Trip inventory", func(button js.Value) {
+			if v.rowEditor.Toggle(row, button) {
+				v.tripInventoryAdmin(ctx, v.editHost, item)
+			}
+		})
 	}
 	if item.PaidEntry {
 		v.button(row, "Manage pricing", func(button js.Value) {
@@ -343,7 +348,10 @@ func (v *View) loadTripRates(ctx context.Context, panel js.Value, id string, can
 				v.button(line, "Change rate", func(_ js.Value) {
 					open(func() {
 						line.Call("appendChild", edit)
-						v.dollarPriceForm(ctx, edit, path+"/"+strconv.Itoa(rate.ID)+"/prices", "bookingV2Organiser", false, reload)
+						v.dollarPriceForm(ctx, edit, path+"/"+strconv.Itoa(rate.ID)+"/prices", "bookingV2Organiser", false, func(price inventoryPrice) {
+							v.status.Set("textContent", rateReceipt(price))
+							reload()
+						})
 					})
 				})
 			}

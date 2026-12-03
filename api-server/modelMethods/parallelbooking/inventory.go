@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -123,11 +124,19 @@ func (s Store) AllocateLodge(ctx context.Context, in Allocation) (Allocation, er
 	if err = s.lockTrip(ctx, tx, in.TripID); err != nil {
 		return Allocation{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1),$2)`, s.Schema+":inventory", in.InventoryID); err != nil {
+	if err = s.lockInventory(ctx, tx, in.InventoryID); err != nil {
 		return Allocation{}, err
 	}
+	allocation, err := s.allocateLodge(ctx, tx, in)
+	if err != nil {
+		return Allocation{}, err
+	}
+	return allocation, tx.Commit()
+}
+
+func (s Store) allocateLodge(ctx context.Context, tx *sqlx.Tx, in Allocation) (Allocation, error) {
 	var capacity int
-	err = tx.GetContext(ctx, &capacity, s.query(`SELECT units FROM booking_v2.at_inventory WHERE id=$1 AND kind='lodge'`), in.InventoryID)
+	err := tx.GetContext(ctx, &capacity, s.query(`SELECT units FROM booking_v2.at_inventory WHERE id=$1 AND kind='lodge' AND NOT retired`), in.InventoryID)
 	if err != nil {
 		return Allocation{}, err
 	}
@@ -162,7 +171,7 @@ func (s Store) AllocateLodge(ctx context.Context, in Allocation) (Allocation, er
 	if err != nil {
 		return Allocation{}, err
 	}
-	return in, tx.Commit()
+	return in, nil
 }
 
 func (s Store) ReleaseLodgeAllocation(ctx context.Context, inventoryID, allocationID int) error {

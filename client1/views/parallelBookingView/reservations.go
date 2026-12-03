@@ -18,6 +18,7 @@ const ReservationResource = "/bookingV2Reservations"
 const reservationPath = "/booking-v2/reservations"
 
 type reservation struct {
+	GuestName        string    `json:"guest_name"`
 	TripEntry        bool      `json:"trip_entry"`
 	MembershipPlanID int       `json:"membership_plan_id"`
 	RefundedMinor    int64     `json:"refunded_minor"`
@@ -183,6 +184,9 @@ func (v *View) renderReservation(ctx context.Context, item reservation) {
 		v.element(row, "p", fmt.Sprintf("%s, %d participant(s)", item.Arrival, item.Units))
 	} else {
 		v.element(row, "p", fmt.Sprintf("%s to %s, quantity %d", item.Arrival, item.Departure, item.Units))
+	}
+	if item.GuestName != "" {
+		v.element(row, "p", "For "+item.GuestName)
 	}
 	if item.DiscountMinor > 0 {
 		v.element(row, "p", fmt.Sprintf("Voucher discount NZ$%d.%02d", item.DiscountMinor/100, item.DiscountMinor%100))

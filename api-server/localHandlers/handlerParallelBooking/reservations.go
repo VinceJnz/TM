@@ -54,6 +54,7 @@ func (h Handler) reservations(w http.ResponseWriter, r *http.Request) {
 	to, toErr := time.Parse("2006-01-02", input.Departure)
 	if err != nil || decoder.Decode(new(any)) != io.EOF || input.InventoryID <= 0 || input.VariantID <= 0 || input.Units < 1 || input.Units > 10000 || (input.VoucherCode != "" && !inventoryVoucherCode.MatchString(input.VoucherCode)) ||
 		(input.TripID != nil && *input.TripID <= 0) || (input.AllocationID != nil && *input.AllocationID <= 0) ||
+		(input.GuestID != nil && (*input.GuestID <= 0 || input.TripID == nil)) ||
 		fromErr != nil || toErr != nil || from.Year() < 1 || !to.After(from) || to.Sub(from) > 366*24*time.Hour {
 		helpers.WriteError(w, 400, "invalid_reservation", "Choose valid stock, variant, dates and quantity")
 		return

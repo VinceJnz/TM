@@ -16,6 +16,7 @@ const MemberResource = "/bookingV2"
 const OrganiserResource = "/bookingV2Organiser"
 
 type trip struct {
+	HasInventory           bool   `json:"has_inventory"`
 	MinimumPrice           *int64 `json:"minimum_price_minor,omitempty"`
 	MaximumPrice           *int64 `json:"maximum_price_minor,omitempty"`
 	Published              bool   `json:"published"`
@@ -207,6 +208,12 @@ func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
 		requirement.Set("className", "tm-booking-notes")
 	}
 	id := strconv.Itoa(item.ID)
+	if item.HasInventory && v.reservationAccess(http.MethodGet) {
+		inventory := v.inventoryDisclosure(row, "Trip inventory", func(panel js.Value) { v.tripInventorySelection(ctx, panel, item) })
+		if item.Joined && len(v.tripSelections(item.ID)) > 0 {
+			inventory.Set("open", true)
+		}
+	}
 	if item.Attending && v.reservationAccess(http.MethodGet) {
 		extras := v.element(row, "div", "")
 		extras.Set("className", "tm-booking-actions")
@@ -244,7 +251,7 @@ func (v *View) renderTrip(ctx context.Context, list js.Value, item trip) {
 			ack.Set("type", "checkbox")
 			acknowledged = func() bool { return ack.Get("checked").Bool() }
 		}
-		v.groupBooking(ctx, row, id, acknowledged)
+		v.groupBooking(ctx, row, item, acknowledged)
 	}
 	if (!item.Joined && (item.Attending || !item.Published)) || !v.app.HasAccess("bookingV2", []string{method}, []string{"own", "any"}) {
 		return
@@ -301,7 +308,8 @@ func tripCardPrice(item trip) string {
 	return tripRateLabel(*item.MinimumPrice)
 }
 
-func (v *View) groupBooking(ctx context.Context, row js.Value, id string, acknowledged func() bool) {
+func (v *View) groupBooking(ctx context.Context, row js.Value, trip trip, acknowledged func() bool) {
+	id := strconv.Itoa(trip.ID)
 	details := v.element(row, "details", "")
 	v.disclosureHeading(details, "Book for other people")
 	input := v.element(v.element(details, "label", "Search by participant name "), "input", "")
@@ -309,11 +317,10 @@ func (v *View) groupBooking(ctx context.Context, row js.Value, id string, acknow
 	input.Set("maxLength", 100)
 	results := v.element(details, "div", "")
 	selections := v.element(details, "div", "")
-	type person struct {
-		ID   int    `json:"id"`
-		Name string `json:"name"`
+	selected := v.inventoryParticipants(trip.ID)
+	if len(selected) > 0 {
+		details.Set("open", true)
 	}
-	var selected []person
 	var renderSelections func()
 	renderSelections = func() {
 		selections.Set("textContent", "")
@@ -356,6 +363,13 @@ func (v *View) groupBooking(ctx context.Context, row js.Value, id string, acknow
 			}()
 		})
 	}
+	if trip.HasInventory {
+		v.button(details, "Use inventory participants", func(_ js.Value) {
+			selected = v.inventoryParticipants(trip.ID)
+			renderSelections()
+		})
+	}
+	renderSelections()
 	v.button(details, "Find people", func(button js.Value) {
 		term := strings.TrimSpace(input.Get("value").String())
 		if len([]rune(term)) < 2 {
@@ -365,7 +379,7 @@ func (v *View) groupBooking(ctx context.Context, row js.Value, id string, acknow
 		button.Set("disabled", true)
 		results.Set("textContent", "Searching...")
 		go func() {
-			var people []person
+			var people []memberChoice
 			err := v.app.HttpClient.RequestContext(ctx, http.MethodGet, "/booking-v2/trips/"+id+"/people?q="+url.QueryEscape(term), &people, nil)
 			if ctx.Err() != nil {
 				return

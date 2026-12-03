@@ -48,6 +48,8 @@ func (v *View) pricingPage(ctx context.Context) {
 	filters.Set("className", "tm-schedule-filters")
 	filter := v.element(v.element(filters, "label", "Category "), "select", "")
 	v.element(filter, "option", "Choose a category").Set("value", "")
+	receipt := v.element(v.root, "p", "")
+	receipt.Call("setAttribute", "role", "status")
 	rows := v.element(v.root, "div", "")
 	nav := v.element(v.root, "div", "")
 	categories := map[string]priceCategory{}
@@ -109,7 +111,7 @@ func (v *View) pricingPage(ctx context.Context) {
 				items = items[:50]
 			}
 			for _, item := range items {
-				v.renderPriceRow(loadCtx, rows, category, item, &activeEditor, canCloseEditor, func() { load(offset) })
+				v.renderPriceRow(loadCtx, rows, category, item, &activeEditor, canCloseEditor, receipt, func() { load(offset) })
 			}
 			if offset > 0 {
 				v.button(nav, "Previous page", func(_ js.Value) {
@@ -133,6 +135,7 @@ func (v *View) pricingPage(ctx context.Context) {
 			return nil
 		}
 		selected = filter.Get("value").String()
+		receipt.Set("textContent", "")
 		load(0)
 		return nil
 	})
@@ -156,7 +159,7 @@ func (v *View) pricingPage(ctx context.Context) {
 	}
 }
 
-func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category priceCategory, item priceRow, activeEditor *js.Value, canClose func() bool, reload func()) {
+func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category priceCategory, item priceRow, activeEditor *js.Value, canClose func() bool, receipt js.Value, reload func()) {
 	row := v.element(parent, "article", "")
 	rate := "No price set"
 	if item.AmountMinor != nil {
@@ -208,7 +211,11 @@ func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category pri
 			editor := v.element(row, "div", "")
 			editor.Set("className", "tm-admin-inline-edit")
 			*activeEditor = editor
-			form := v.dollarPriceForm(ctx, editor, endpoint, category.resource, item.Seasonal, reload)
+			receipt.Set("textContent", "")
+			form := v.dollarPriceForm(ctx, editor, endpoint, category.resource, item.Seasonal, func(price inventoryPrice) {
+				receipt.Set("textContent", name+" · "+rateReceipt(price))
+				reload()
+			})
 			v.button(form.Call("querySelector", ".form-button-row"), "Cancel", func(_ js.Value) {
 				if canClose() {
 					editor.Call("remove")
@@ -277,7 +284,7 @@ func (v *View) renderPriceRow(ctx context.Context, parent js.Value, category pri
 	}
 }
 
-func (v *View) dollarPriceForm(ctx context.Context, parent js.Value, endpoint, resource string, seasonal bool, reload func()) js.Value {
+func (v *View) dollarPriceForm(ctx context.Context, parent js.Value, endpoint, resource string, seasonal bool, saved func(inventoryPrice)) js.Value {
 	form := v.element(parent, "form", "")
 	fields := v.element(form, "div", "")
 	fields.Set("className", "tm-booking-fields")
@@ -298,6 +305,7 @@ func (v *View) dollarPriceForm(ctx context.Context, parent js.Value, endpoint, r
 		rangeFields = v.seasonalRateInputs(form, seasonal)
 	}
 	var draft js.Value
+	var submitted inventoryPrice
 	v.inventoryFormSubmit(ctx, form, "Publish price", endpoint, func(submitter js.Value) any {
 		minor, ok := dollarAmount(amount.Get("value").String(), maximum)
 		if !ok {
@@ -309,13 +317,21 @@ func (v *View) dollarPriceForm(ctx context.Context, parent js.Value, endpoint, r
 			return nil
 		}
 		price.SeasonStartDay, price.SeasonLength = start, length
+		submitted = price
 		return price
-	}, reload)
+	}, func() { saved(submitted) })
 	if resource == "bookingV2Inventory" {
 		draft = v.element(form.Call("querySelector", ".form-button-row"), "button", "Save draft")
 		draft.Set("type", "submit")
 	}
 	return form
+}
+
+func rateReceipt(price inventoryPrice) string {
+	if price.Draft {
+		return "Draft saved · " + rateHistoryLabel(price)
+	}
+	return "Price published · " + rateHistoryLabel(price)
 }
 
 type seasonalRateFields struct {

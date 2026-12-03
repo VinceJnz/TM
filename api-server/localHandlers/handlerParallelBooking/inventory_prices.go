@@ -82,9 +82,11 @@ func (h Handler) variants(w http.ResponseWriter, r *http.Request) {
 }
 
 func validVariant(variant parallelbooking.InventoryVariant) bool {
+	choices := strings.TrimSpace(string(variant.DescriptionChoices))
 	return variant.ID == 0 && variant.AmountMinor == nil && variant.Name != "" && len([]rune(variant.Name)) <= 200 &&
 		!strings.ContainsRune(variant.Name, 0) && !(variant.MemberOnly && variant.MemberStatusID != nil) &&
 		len([]rune(variant.SKU)) <= 80 && !strings.ContainsAny(variant.SKU, "\x00\r\n") &&
+		(choices == "" || (len(choices) <= 2048 && strings.HasPrefix(choices, "{"))) &&
 		(variant.ChargingUnit == "night" || variant.ChargingUnit == "day" || variant.ChargingUnit == "week")
 }
 
