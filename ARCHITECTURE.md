@@ -680,8 +680,14 @@ Migration 0066 adds explicit membership cycles with an overlap constraint and a
 database quote function. Mid-cycle joins pay the fraction of calendar days
 remaining. A quote for the immediately following cycle starts at its boundary
 and uses the full variant price. The function uses exact numeric arithmetic and
-returns minor units. The caller provides the club's local date. It still needs
-the authorized cycle editor, checkout integration, and payment finalization.
+returns minor units. The caller provides the club's local date.
+
+Migration 0067 grants Admin and SysAdmin any-scope GET and POST through the
+`tm2MembershipCycles` capability. The protected `/tm2/membership-cycles` API
+lists and creates date ranges. The API runtime role needs only SELECT and
+INSERT for this table and USAGE on the TM2 schema. Existing cycles are
+immutable through the API. The Administrator menu includes a cycle list and
+date form. Checkout integration and payment finalization are pending.
 
 Stock pools track physical capacity independently of pricing variants.
 Exclusive event dates reserve the product, while dated participant lines
@@ -689,8 +695,8 @@ determine usage and charges. Eligibility uses age and dated membership at the
 event start. Participant cancellation records preserve the penalty and refund
 history. Questionnaire answers refer to the booking's pinned revision.
 
-The schema migrations require an API cutover. Runtime grants, services, browser
-workflows and test data are separate implementation steps. Booking transactions
+The schema migrations require an API cutover and runtime grant refresh.
+The remaining booking services and browser workflows are pending. Booking transactions
 must enforce availability and refund limits. Questionnaire response access
 belongs to the assigned leader through the event and the designated committee
 afterward.

@@ -23,6 +23,7 @@ import (
 	"api-server/v2/localHandlers/handlerSecurityGroup"
 	"api-server/v2/localHandlers/handlerSecurityGroupResource"
 	"api-server/v2/localHandlers/handlerSecurityUserGroup"
+	"api-server/v2/localHandlers/handlerTM2Cycles"
 	"api-server/v2/localHandlers/handlerTrip"
 	"api-server/v2/localHandlers/handlerTripCost"
 	"api-server/v2/localHandlers/handlerTripCostGroup"
@@ -186,6 +187,7 @@ func buildRouter(app *appCore.Config) *mux.Router {
 	handlerGmailCert.New(app).RegisterRoutes(protected, "/gmailcert")                         // Gmail cert management (Sys Admin only)
 
 	handlerAppearance.Register(app, r, protected)
+	handlerTM2Cycles.Register(app, protected)
 
 	// Static handlers
 	r.PathPrefix("/").Handler(httpserver.Static("./static"))

@@ -68,6 +68,9 @@ func CheckRuntimeRole(ctx context.Context, db *sqlx.DB) error {
 	if !canRedact {
 		return errors.New("runtime role lacks notification redaction permission")
 	}
+	if err := checkTM2CycleAccess(ctx, tx, role); err != nil {
+		return err
+	}
 	return verifyRuntimePrivileges(ctx, tx, role, tables, expectedSequences)
 }
 

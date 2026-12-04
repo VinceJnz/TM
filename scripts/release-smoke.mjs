@@ -556,6 +556,23 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await send('Page.navigate',{url:`${origin}/`});
   async function waitUI(expression,message){for(let i=0;i<120;i++){const value=await send('Runtime.evaluate',{expression,returnByValue:true});if(value.result?.value===true)return;await delay(100);}const diagnostic=await send('Runtime.evaluate',{expression:"JSON.stringify({active:document.activeElement.outerHTML,disclosures:Array.from(document.querySelectorAll('.tm-disclosure')).map(e=>({html:e.outerHTML,visible:!!e.getClientRects().length,disabled:e.disabled})),writes:window.__accountWrites,invalid:Array.from(document.querySelectorAll('input,select,textarea')).filter(e=>e.getClientRects().length&&!e.validity.valid).map(e=>({id:e.id,message:e.validationMessage})),feedback:Array.from(document.querySelectorAll('.tm-feedback')).map(e=>e.textContent)})",returnByValue:true});assert.fail(message+' '+diagnostic.result?.value+' exceptions='+exceptions.join(',')+' console='+browserConsole.slice(-24).join(' | '));}
   await waitUI("document.querySelector('#userDisplay')?.textContent.includes('Smoke Administrator')",'admin UI did not load');
+  const cyclePath = `${prefix}/tm2/membership-cycles`;
+  assert.equal((await request(cyclePath, 'GET', undefined, limitedCookie)).status, 403, 'member could list administrative membership cycles');
+  assert.equal((await request(cyclePath, 'GET', undefined, adminCookie)).status, 200, 'admin could not list membership cycles');
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2membershipcycles'"});
+  const addCycle = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Add membership cycle'&&b.getClientRects().length>0)";
+  await waitUI(`!!(${addCycle})`,'membership cycle administration did not load');
+  await send('Runtime.evaluate',{expression:`(${addCycle}).click();
+    document.querySelector('#tm2-cycle-start').value='2028-10-01';
+    document.querySelector('#tm2-cycle-end').value='2029-10-01';
+    document.querySelector('#tm2-cycle-form').requestSubmit();`});
+  await waitUI("Array.from(document.querySelectorAll('#mainContent .tm-admin-record')).some(row=>row.getClientRects().length>0&&row.textContent.includes('2028-10-01 to 2029-10-01'))",
+    'new membership cycle was not saved and displayed');
+  const overlap = await request(cyclePath, 'POST', {starts_on:'2028-09-30', ends_on:'2028-10-02'}, adminCookie);
+  assert.equal(overlap.status,409,'overlapping cycle was accepted');
+  assert.equal(JSON.parse(overlap.body).error.code,'membership_cycle_overlap');
+  await send('Runtime.evaluate',{expression:"location.hash='/'"});
+  await waitUI("location.hash==='#/' && document.querySelector('#closeAdminPage').hidden",'return to Home before testing Payments');
   await send('Runtime.evaluate',{expression:"location.hash='/payments'"});
   const addPayment="Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Add Payment Record'&&b.getClientRects().length>0&&!b.disabled)";
   await waitUI(`!!(${addPayment})`,'payment creation did not load');
