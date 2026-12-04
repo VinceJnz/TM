@@ -667,6 +667,15 @@ The existing Age Groups editor can set or clear a whole-year range. It uses the
 existing catalogue write capability and any scope. Omitting the range from an
 older client edit preserves the saved value.
 
+Migration 0065 adds the optional `st_users.membership_validity` range. TM2
+member pricing requires member status and membership validity on the event's
+local start date. The range includes its start and excludes its end. Existing
+accounts have no dates until configured. TM2 membership terms can retain
+purchase history, with the shared user range supplying pricing eligibility.
+The disposable release fixture adds one current and one expired synthetic
+membership and a sample annual membership product with standard and youth
+variants.
+
 Stock pools track physical capacity independently of pricing variants.
 Exclusive event dates reserve the product, while dated participant lines
 determine usage and charges. Eligibility uses age and dated membership at the

@@ -32,3 +32,27 @@ func TestTM2AgeRangesAndNamespace(t *testing.T) {
 		t.Fatalf("unexpected overlap error: %v", err)
 	}
 }
+
+func TestTM2MembershipValidityBounds(t *testing.T) {
+	db := testdb.Open(t, "")
+	if err := ApplyFresh(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO st_users (name, username, email, membership_validity)
+		VALUES ('Synthetic Member', 'synthetic-member', 'synthetic@example.test', '[2026-10-01,2027-10-01)')`); err != nil {
+		t.Fatal(err)
+	}
+	var valid bool
+	if err := db.Get(&valid, `SELECT membership_validity @> DATE '2026-10-01'
+		AND NOT membership_validity @> DATE '2027-10-01'
+		FROM st_users WHERE username = 'synthetic-member'`); err != nil || !valid {
+		t.Fatalf("unexpected membership boundary: valid=%t: %v", valid, err)
+	}
+	for _, invalid := range []string{"empty", "[2026-10-01,)", "[2026-10-01,infinity)"} {
+		_, err := db.Exec(`UPDATE st_users SET membership_validity = $1::daterange
+			WHERE username = 'synthetic-member'`, invalid)
+		if pg, ok := err.(*pq.Error); !ok || pg.Constraint != "st_users_membership_validity_bounds" {
+			t.Fatalf("invalid range %q: expected bounds violation, got %v", invalid, err)
+		}
+	}
+}

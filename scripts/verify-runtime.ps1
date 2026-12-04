@@ -31,6 +31,8 @@ try {
     Invoke-TestDocker @("run","--rm","--network",$network,"-e","DATA_SOURCE=$adminSource","--entrypoint","/app/tm-migrate",$Image)
     Get-Content -Raw (Join-Path $PSScriptRoot "fixtures/release-smoke.sql") | & docker exec -i $database psql -U tm_test -d tm_test -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw "Synthetic fixture initialization failed" }
+    Get-Content -Raw (Join-Path $PSScriptRoot "fixtures/tm2-membership.sql") | & docker exec -i $database psql -U tm_test -d tm_test -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) { throw "Synthetic TM2 membership fixture initialization failed" }
     Invoke-TestDocker @("run","--rm","--network",$network,"-e","DATA_SOURCE=$adminSource","--entrypoint","/app/tm-migrate",$Image,"-grant-role","tm_smoke_api")
     Invoke-TestDocker @("run","--rm","--network",$network,"-e","DATA_SOURCE=postgres://tm_smoke_api:synthetic-api@database:5432/tm_test?sslmode=disable","--entrypoint","/app/tm-migrate",$Image,"-check-runtime")
     Invoke-TestDocker @("build","-f",(Join-Path $PSScriptRoot "Dockerfile.smoke"),"-t","tm-runtime-checks:local",$repositoryRoot)
