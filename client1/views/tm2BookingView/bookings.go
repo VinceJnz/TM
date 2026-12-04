@@ -22,6 +22,7 @@ type View struct {
 	page                  httpProcessor.Page
 	editor                viewHelpers.RowEditor
 	closeEvent            func()
+	details               []*httpProcessor.LoadScope
 }
 
 func New(doc js.Value, app *appCore.AppCore) *View {
@@ -40,6 +41,7 @@ func (v *View) ResetView() {
 	v.lookup.Cancel()
 	v.save.Cancel()
 	v.stopEventEditor()
+	v.closeDetails()
 	viewHelpers.CancelDialogs(v.root)
 	v.root.Set("textContent", "")
 	v.page = httpProcessor.Page{}
@@ -82,6 +84,7 @@ func (v *View) canWrite() bool {
 }
 
 func (v *View) fetchPage() {
+	v.closeDetails()
 	v.editor.CloseIfInline()
 	page := v.page.Snapshot()
 	ticket := v.load.Start()
@@ -143,7 +146,11 @@ func (v *View) renderBooking(booking api.TM2Booking) {
 		viewHelpers.Action(pay, http.MethodPost)
 		row.Call("appendChild", pay)
 	}
-	viewHelpers.LayoutAdminRecord(row)
+	if booking.EventID != nil && (booking.State == "confirmed" || booking.State == "cancelled") {
+		v.addParticipantDisclosure(row, booking)
+	} else {
+		viewHelpers.LayoutAdminRecord(row)
+	}
 	v.list.Call("appendChild", row)
 }
 

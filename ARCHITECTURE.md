@@ -786,8 +786,17 @@ committee can pause deletion by opening a dispute. The expiry job deletes
 only response payloads and preserves the access log, participants, and
 financial records. Draft answers stay out of the response view.
 
+Migration 0080 adds per-participant cancellation. The owner reviews the fee
+and refund before cancelling. Cancellations before the cutoff refund the
+full participant charge. The configured percentage applies from the cutoff
+until the start, then the full fee applies. The event committee can record
+a lower agreed fee for a cancellation at or after the start. Cancellation
+releases that participant's capacity and preserves the rest of the booking.
+Refunds are queued against the original payment under the same booking lock.
+The worker matches provider refunds to the original payment intent and
+recovers lost responses using an operation key.
+
 The schema migrations require an API cutover and runtime grant refresh.
-Participant cancellation and refund workflows are pending.
 
 ### Agreed TM2 operating policies
 

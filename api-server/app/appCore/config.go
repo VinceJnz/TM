@@ -6,8 +6,10 @@ import (
 	"api-server/v2/app/gateways/stripe"
 	"api-server/v2/app/services/checkout"
 	"api-server/v2/app/services/notifications"
+	"api-server/v2/app/services/tm2checkout"
 	"api-server/v2/migrations"
 	notificationStore "api-server/v2/modelMethods/notifications"
+	"api-server/v2/modelMethods/tm2bookings"
 	"api-server/v2/modelMethods/tm2events"
 	"api-server/v2/models"
 	"context"
@@ -106,7 +108,17 @@ func (c *Config) Run(ctx context.Context) error {
 		paymentCtx, cancel := context.WithCancel(ctx)
 		c.paymentStop = cancel
 		c.paymentDone = make(chan struct{})
-		go func() { defer close(c.paymentDone); checkout.New(c.Db, c.PaymentSvc).RunRecovery(paymentCtx) }()
+		go func() {
+			defer close(c.paymentDone)
+			var workers sync.WaitGroup
+			workers.Go(func() { checkout.New(c.Db, c.PaymentSvc).RunRecovery(paymentCtx) })
+			if c.PaymentSvc.Client != nil {
+				workers.Go(func() {
+					tm2checkout.RunCancellationRefunds(paymentCtx, tm2bookings.Store{DB: c.Db}, c.PaymentSvc)
+				})
+			}
+			workers.Wait()
+		}()
 	}
 	log.Printf(debugTag+"Run() Stripe gateway initialized with domain: %s", domain)
 	if c.Settings.DevMode && c.Settings.StripeWebhookSecret == "" {

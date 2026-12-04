@@ -82,3 +82,27 @@ type TM2EventBookingDraft struct {
 	QuestionnaireRevisionID int64                 `json:"questionnaire_revision_id"`
 	People                  []TM2EventParticipant `json:"people"`
 }
+
+type TM2CancellationPerson struct {
+	ID          int64      `json:"id"`
+	DisplayName string     `json:"display_name"`
+	PaidMinor   int64      `json:"paid_minor"`
+	Penalty     int64      `json:"penalty_minor"`
+	Currency    string     `json:"currency"`
+	CancelledAt *time.Time `json:"cancelled_at"`
+}
+
+type TM2CancellationDetails struct {
+	TM2CancellationPerson
+	StartDate   string `json:"start_date"`
+	EndDate     string `json:"end_date"`
+	RefundMinor int64  `json:"refund_minor"`
+	RefundState string `json:"refund_state"`
+}
+
+type TM2CancellationCandidate struct {
+	TM2CancellationPerson
+	BookingID        int64  `json:"booking_id"`
+	EventName        string `json:"event_name"`
+	ExceptionApplied bool   `json:"exception_applied"`
+}

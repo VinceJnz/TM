@@ -39,6 +39,11 @@ var tm2RuntimeFunctions = []string{
 	"read_event_responses(bigint,integer,bigint,integer)",
 	"set_event_response_hold(bigint,integer,boolean)",
 	"purge_expired_event_responses(integer)",
+	"event_booking_cancellation_details(bigint,integer)",
+	"committee_cancellation_candidates(integer)",
+	"cancel_event_participant(bigint,bigint,integer,bigint,bigint,text)",
+	"claim_cancellation_refund()",
+	"record_cancellation_refund(bigint,text,text)",
 }
 
 var tm2ReadTables = []string{"events", "questionnaires", "questionnaire_revisions"}

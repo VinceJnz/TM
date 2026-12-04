@@ -108,6 +108,7 @@ func (v *View) buildRootMenuItems() []menuItemSpec {
 		{title: "My TM2 Bookings", apiURL: "/" + tm2BookingView.Resource, element: tm2BookingView.New(v.document, v.appCore)},
 		{title: "My Profile", apiURL: myProfileView.ApiURL, element: myProfileView.New(v.document, v.events, v.appCore)},
 		{title: "TM2 Membership", apiURL: "/" + tm2MembershipView.Resource, element: tm2MembershipView.New(v.document, v.appCore)},
+		{title: "TM2 Cancellation Exceptions", apiURL: "/" + tm2BookingView.ExceptionResource, element: tm2BookingView.NewExceptions(v.document, v.appCore)},
 		{title: "TM2 Questionnaire Responses", apiURL: "/" + tm2ResponseView.Resource, element: tm2ResponseView.New(v.document, v.appCore)},
 		{title: "Trip List", apiURL: tripParticipantStatusReport.ApiURL, element: tripParticipantStatusReport.New(v.document, v.events, v.appCore)},
 	}

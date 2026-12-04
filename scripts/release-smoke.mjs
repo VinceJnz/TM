@@ -590,6 +590,11 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
     set('tm2-variant-1-price','39.95');
     set('tm2-variant-1-code','BROWSER-BED');
     set('tm2-variant-1-pool','2');
+    button('Add variant').click();
+    set('tm2-variant-3-name','Free lodge bed');
+    set('tm2-variant-3-price','0');
+    set('tm2-variant-3-code','BROWSER-FREE-BED');
+    set('tm2-variant-3-pool','2');
     form.requestSubmit();
   })()`});
   await waitUI("Array.from(document.querySelectorAll('#mainContent .tm-disclosure')).some(b=>b.getClientRects().length>0&&b.textContent.endsWith('Browser lodge'))",
@@ -821,6 +826,7 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
     product.dispatchEvent(new Event('change',{bubbles:true}));
     const variants=document.querySelector('#tm2-event-variants');
     Array.from(variants.options).find(o=>o.textContent==='Member bed').selected=true;
+    Array.from(variants.options).find(o=>o.textContent==='Free lodge bed').selected=true;
     document.querySelector('#tm2-event-reservation').requestSubmit();
   })()`});
   await waitUI("Array.from(document.querySelectorAll('.tm-feedback')).some(p=>p.textContent==='Product reserved.'&&p.getClientRects().length>0)",'event product was not reserved');
@@ -892,6 +898,32 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await send('Runtime.evaluate',{expression:`(${responseRow}).click()`});
   const responsePanel = `document.getElementById((${responseRow}).getAttribute('aria-controls'))`;
   await waitUI(`(${responsePanel})?.querySelector('.tm-empty')!=null`,'response panel did not load the empty confirmed roster');
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2bookings'"});
+  await waitUI(`!!(${bookEvent})`,'event booking actions did not reload');
+  await send('Runtime.evaluate',{expression:`(${bookEvent}).click()`});
+  await waitUI(`!!(${publishedEvent})`,'free event variant was unavailable');
+  await send('Runtime.evaluate',{expression:`(${publishedEvent}).click()`});
+  await waitUI(`Array.from((${participantOffer})?.options||[]).some(o=>o.textContent.includes('Free lodge bed'))`,'free bed offer did not load');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const form=document.querySelector('#tm2-event-booking');
+    const offer=(${participantOffer});
+    offer.value=Array.from(offer.options).find(o=>o.textContent.includes('Free lodge bed')).value;
+    form.querySelector('textarea').value='Synthetic contact for the free booking';
+    form.requestSubmit();
+  })()`});
+  const freeEventRow = "Array.from(document.querySelectorAll('#mainContent .tm-admin-record')).find(r=>r.getClientRects().length&&r.textContent.includes('Browser TM2 event')&&r.textContent.includes('NZ$0.00'))";
+  await waitUI(`(${freeEventRow})?.textContent.includes('Draft')===true`,'free event draft did not save');
+  await send('Runtime.evaluate',{expression:`Array.from((${freeEventRow}).querySelectorAll('button')).find(b=>b.textContent==='Review and pay').click()`});
+  await waitUI("!!document.querySelector('#tm2-booking-payment')",'free event checkout review did not appear');
+  await send('Runtime.evaluate',{expression:"document.querySelector('#tm2-booking-payment').requestSubmit()"});
+  await waitUI(`(${freeEventRow})?.textContent.includes('Confirmed')===true`,'free event did not confirm');
+  await send('Runtime.evaluate',{expression:`(${freeEventRow}).querySelector('.tm-disclosure').click()`});
+  const cancelParticipant = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.getClientRects().length&&b.textContent==='Cancel participant')";
+  await waitUI(`!!(${cancelParticipant})`,'confirmed participant cancellation was unavailable');
+  await send('Runtime.evaluate',{expression:`(${cancelParticipant}).click()`});
+  await waitUI("document.querySelector('.tm-dialog[open]')?.textContent.includes('The cancellation fee is NZ$0.00')===true",'cancellation confirmation omitted the fee');
+  await send('Runtime.evaluate',{expression:"document.querySelector('.tm-dialog[open] form').requestSubmit()"});
+  await waitUI(`(${freeEventRow})?.textContent.includes('Cancelled')===true`,'participant cancellation did not update the booking');
   for (const [route, view, detail] of flatRecordCases) {
     const row = `Array.from(document.getElementById(${JSON.stringify(view+'View.Div')})?.querySelectorAll('.tm-admin-record') || []).find(row=>row.getClientRects().length>0)`;
     await send('Runtime.evaluate',{expression:`location.hash='/${route}'`});
