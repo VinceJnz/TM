@@ -676,6 +676,13 @@ The disposable release fixture adds one current and one expired synthetic
 membership and a sample annual membership product with standard and youth
 variants.
 
+Migration 0066 adds explicit membership cycles with an overlap constraint and a
+database quote function. Mid-cycle joins pay the fraction of calendar days
+remaining. A quote for the immediately following cycle starts at its boundary
+and uses the full variant price. The function uses exact numeric arithmetic and
+returns minor units. The caller provides the club's local date. It still needs
+the authorized cycle editor, checkout integration, and payment finalization.
+
 Stock pools track physical capacity independently of pricing variants.
 Exclusive event dates reserve the product, while dated participant lines
 determine usage and charges. Eligibility uses age and dated membership at the

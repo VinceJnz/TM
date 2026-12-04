@@ -1,6 +1,9 @@
 -- Run after release-smoke.sql in a disposable release-verification database.
 BEGIN;
 
+INSERT INTO tm2.membership_cycles (starts_on, ends_on)
+VALUES ('2026-10-01', '2027-10-01'), ('2027-10-01', '2028-10-01');
+
 UPDATE st_users
 SET membership_validity = CASE username
     WHEN 'smoke-member' THEN '[2026-10-01,2027-10-01)'::daterange
@@ -36,6 +39,10 @@ END
 CROSS JOIN (VALUES (true), (false)) AS status(is_member);
 
 DO $check$
+DECLARE
+    standard_variant bigint;
+    current_cycle bigint;
+    next_cycle bigint;
 BEGIN
     IF (SELECT count(*) FROM st_users
         WHERE username IN ('smoke-member', 'other-member')
@@ -47,6 +54,29 @@ BEGIN
         WHERE variant.stock_code IN ('TM2-SAMPLE-MEMBER-ANNUAL', 'TM2-SAMPLE-YOUTH-ANNUAL')) <> 12 THEN
         RAISE EXCEPTION 'Expected one sample membership rate per age band and membership status';
     END IF;
+    SELECT id INTO STRICT standard_variant FROM tm2.variants WHERE stock_code = 'TM2-SAMPLE-MEMBER-ANNUAL';
+    SELECT id INTO STRICT current_cycle FROM tm2.membership_cycles WHERE starts_on = '2026-10-01';
+    SELECT id INTO STRICT next_cycle FROM tm2.membership_cycles WHERE starts_on = '2027-10-01';
+
+    IF (SELECT amount_minor FROM tm2.quote_membership(standard_variant, current_cycle, DATE '2027-07-03'))
+        IS DISTINCT FROM 1479 THEN
+        RAISE EXCEPTION 'Expected 90 days of a 365-day cycle to cost NZD 14.79';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM tm2.quote_membership(standard_variant, next_cycle, DATE '2027-07-03')
+        WHERE starts_on = '2027-10-01' AND ends_on = '2028-10-01' AND amount_minor = 6000
+    ) THEN
+        RAISE EXCEPTION 'Expected full-price renewal beginning at next cycle boundary';
+    END IF;
+    IF EXISTS (SELECT 1 FROM tm2.quote_membership(standard_variant, current_cycle, DATE '2027-10-01')) THEN
+        RAISE EXCEPTION 'Expired cycle remained quotable';
+    END IF;
+    BEGIN
+        INSERT INTO tm2.membership_cycles (starts_on, ends_on) VALUES ('2027-09-30', '2028-09-30');
+        RAISE EXCEPTION 'Overlapping cycle was accepted';
+    EXCEPTION WHEN exclusion_violation THEN
+        NULL;
+    END;
 END
 $check$;
 
