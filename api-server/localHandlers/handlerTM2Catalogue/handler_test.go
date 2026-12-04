@@ -62,7 +62,7 @@ func TestCatalogueAdminPublishesSharedStockAndRejectsOverlappingRates(t *testing
 		}
 		return w.Body.Bytes()
 	}
-	const lodge = `{"name":"Lodge","visibility":"authenticated","stock_pools":[{"name":"Beds","stock_unit":"bed_night","quantity":30}],
+	const lodge = `{"name":"Lodge","data":null,"visibility":"authenticated","stock_pools":[{"name":"Beds","stock_unit":"bed_night","quantity":30}],
 	    "variants":[
 	        {"name":"Adult","charge_unit":"night","pool_number":1,"price_minor":6000,"currency":"NZD","stock_code":"ADULT",
 	         "rates":[{"age_group_id":1,"is_member":true}]},

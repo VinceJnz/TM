@@ -569,6 +569,37 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   }
   await send('Runtime.evaluate',{expression:"location.hash='/'"});
   await waitUI("location.hash==='#/' && document.querySelector('#pageTitle').textContent==='Home'",'return to Home before cycle administration');
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2catalogue'"});
+  const addProduct = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Add product'&&b.getClientRects().length>0)";
+  await waitUI(`!!(${addProduct})`,'catalogue administration did not load');
+  await send('Runtime.evaluate',{expression:`(${addProduct}).click()`});
+  await waitUI("!!document.querySelector('#tm2-product-name')",'catalogue form did not load its choices');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const form = document.querySelector('#tm2-product-form');
+    const button = text => Array.from(form.querySelectorAll('button')).find(b=>b.textContent===text);
+    const set = (id, value) => {
+      const field = document.getElementById(id);
+      field.value = value;
+      field.dispatchEvent(new Event('change', {bubbles:true}));
+    };
+    set('tm2-product-name','Browser lodge');
+    button('Add stock pool').click();
+    set('tm2-stock-2-name','Shared beds');
+    set('tm2-stock-2-quantity','30');
+    set('tm2-variant-1-name','Member bed');
+    set('tm2-variant-1-price','39.95');
+    set('tm2-variant-1-code','BROWSER-BED');
+    set('tm2-variant-1-pool','2');
+    form.requestSubmit();
+  })()`});
+  await waitUI("Array.from(document.querySelectorAll('#mainContent .tm-disclosure')).some(b=>b.getClientRects().length>0&&b.textContent.endsWith('Browser lodge'))",
+    'new catalogue product was not published and displayed');
+  const catalogue = await request(`${prefix}/tm2/catalogue/admin`, 'GET', undefined, adminCookie);
+  const lodge = JSON.parse(catalogue.body).find(product=>product.name==='Browser lodge');
+  assert(lodge?.stock_pools[0].quantity===30 && lodge.variants[0].price_minor===3995 &&
+    lodge.variants[0].stock_pool_id===lodge.stock_pools[0].id, 'browser catalogue publication did not preserve price and stock');
+  await send('Runtime.evaluate',{expression:"location.hash='/'"});
+  await waitUI("location.hash==='#/' && document.querySelector('#pageTitle').textContent==='Home'",'return to Home before cycle administration');
   const cyclePath = `${prefix}/tm2/membership-cycles`;
   assert.equal((await request(cyclePath, 'GET', undefined, limitedCookie)).status, 403, 'member could list administrative membership cycles');
   assert.equal((await request(cyclePath, 'GET', undefined, adminCookie)).status, 200, 'admin could not list membership cycles');

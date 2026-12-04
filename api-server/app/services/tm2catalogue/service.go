@@ -74,10 +74,10 @@ func validateVariant(variant *store.Variant, pools []store.StockPool) error {
 }
 
 func normalizeObject(value *json.RawMessage) bool {
-	if len(*value) == 0 {
+	raw := bytes.TrimSpace(*value)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		*value = json.RawMessage(`{}`)
 		return true
 	}
-	raw := bytes.TrimSpace(*value)
-	return len(raw) > 0 && raw[0] == '{' && json.Valid(raw)
+	return raw[0] == '{' && json.Valid(raw)
 }

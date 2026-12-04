@@ -57,6 +57,21 @@ type Rate struct {
 
 type Store struct{ DB *sqlx.DB }
 
+type Choices struct {
+	Groups    json.RawMessage `json:"groups" db:"groups"`
+	AgeGroups json.RawMessage `json:"age_groups" db:"age_groups"`
+}
+
+func (s Store) Choices(ctx context.Context) (Choices, error) {
+	var choices Choices
+	err := s.DB.GetContext(ctx, &choices, `SELECT
+		COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY lower(name), id)
+			FROM st_group), '[]') AS groups,
+		COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', age_group) ORDER BY lower(age_group), id)
+			FROM et_user_age_groups WHERE age IS NOT NULL), '[]') AS age_groups`)
+	return choices, err
+}
+
 func (s Store) namespace(ctx context.Context) (string, error) {
 	var namespace string
 	err := s.DB.GetContext(ctx, &namespace, tm2cycles.NamespaceQuery)

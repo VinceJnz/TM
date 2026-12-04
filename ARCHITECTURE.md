@@ -738,8 +738,10 @@ Migration 0073 adds Admin and SysAdmin grants for the `tm2Catalogue`
 capability. The catalogue API publishes a new product, stock pools, variants,
 security groups and rates in one transaction. Variants with distinct prices can
 draw from the same pool. A conflicting rate rolls back the whole product. The
-runtime lists and creates products through narrowly granted functions. Existing
-product edits and the catalogue browser editor are pending.
+runtime lists and creates products through narrowly granted functions. The
+Administrator menu lists products and publishes new products from a form with
+stock pools and variants. The catalogue read grant also supplies visibility
+groups and configured age bands. Existing product edits are pending.
 
 The schema migrations require an API cutover and runtime grant refresh.
 The remaining booking services and browser workflows are pending. Booking transactions

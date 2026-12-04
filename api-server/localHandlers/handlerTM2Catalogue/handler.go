@@ -24,6 +24,19 @@ func Register(app *appCore.Config, router *mux.Router) {
 	h := handler{app: app, store: tm2catalogue.Store{DB: app.Db}}
 	helpers.CapabilityRoute(router, "/tm2/catalogue/admin", resource, h.list).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, "/tm2/catalogue/admin", resource, h.create).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/catalogue/admin/choices", resource, h.choices).Methods(http.MethodGet)
+}
+
+func (h handler) choices(w http.ResponseWriter, r *http.Request) {
+	if !h.authorize(w, r) {
+		return
+	}
+	choices, err := h.store.Choices(r.Context())
+	if err != nil {
+		helpers.WriteDataError(w, err)
+		return
+	}
+	helpers.WriteJSON(w, http.StatusOK, choices)
 }
 
 func (h handler) authorize(w http.ResponseWriter, r *http.Request) bool {

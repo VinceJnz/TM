@@ -22,6 +22,7 @@ import (
 	"client1/v2/views/resourceView"
 	"client1/v2/views/seasonView"
 	"client1/v2/views/securityGroupView"
+	"client1/v2/views/tm2CatalogueView"
 	"client1/v2/views/tm2CycleView"
 	"client1/v2/views/tm2MembershipView"
 	"client1/v2/views/tripCostGroupView"
@@ -110,6 +111,7 @@ func (v *View) buildRootMenuItems() []menuItemSpec {
 func (v *View) buildAdminMenuItems() []menuItemSpec {
 	return []menuItemSpec{
 		{title: "Booking Vouchers", apiURL: bookingVoucherView.ApiURL, element: bookingVoucherView.New(v.document, v.events, v.appCore)},
+		{title: "TM2 Catalogue", apiURL: "/" + tm2CatalogueView.Resource, element: tm2CatalogueView.New(v.document, v.appCore)},
 		{title: "TM2 Membership Cycles", apiURL: "/" + tm2CycleView.Resource, element: tm2CycleView.New(v.document, v.appCore)},
 		{title: "Payments", apiURL: paymentsView.ApiURL, element: paymentsView.New(v.document, v.events, v.appCore)},
 		{title: "Questionnaires", apiURL: questionnaireView.ApiURL, element: questionnaireView.New(v.document, v.appCore)},
