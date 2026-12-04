@@ -2,8 +2,10 @@
 package testdb
 
 import (
+	"crypto/md5"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"net/url"
 	"os"
 	"testing"
@@ -32,6 +34,10 @@ func Open(t *testing.T, schemaSQL string) *sqlx.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		tm2Schema := "tm2_" + fmt.Sprintf("%x", md5.Sum([]byte(schema)))
+		if _, err := admin.Exec("DROP SCHEMA IF EXISTS " + tm2Schema + " CASCADE"); err != nil {
+			t.Error(err)
+		}
 		if _, err := admin.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
 			t.Error(err)
 		}

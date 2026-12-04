@@ -651,7 +651,28 @@ The original booking, pricing, and payment workflows are the application baselin
 
 Verification on 4 December 2026 covered the API and PostgreSQL tests, Go vet, the Go and TinyGo client builds, WASM package tests, and packaged Chromium checks. A disposable database created by the previous release also passed the cleaned migration runner and runtime checks while preserving the retired schema and its ledger entries.
 
-## 11. Keeping future sessions consistent
+## 11. TM2 schema foundation
+
+Migrations 0062 and 0063 introduce the parallel TM2 schema. The `public`
+application schema uses `tm2`. Other application schemas use `tm2_` followed by
+the MD5 of the application schema name so disposable installations can coexist.
+TM2 references shared accounts and security groups, with age bounds stored in
+`et_user_age_groups.age`. Existing age groups without configured bounds stay
+unset. TM2 has its own events and never links them to legacy trips.
+
+Stock pools track physical capacity independently of pricing variants.
+Exclusive event dates reserve the product, while dated participant lines
+determine usage and charges. Eligibility uses age and dated membership at the
+event start. Participant cancellation records preserve the penalty and refund
+history. Questionnaire answers refer to the booking's pinned revision.
+
+The schema migrations require an API cutover. Runtime grants, services, browser
+workflows and test data are separate implementation steps. Booking transactions
+must enforce availability and refund limits. Questionnaire response access
+belongs to the assigned leader through the event and the designated committee
+afterward.
+
+## 12. Keeping future sessions consistent
 
 1. Read `AGENTS.md`, this quick context and the section relevant to the task. Open
    detailed runbooks/source only as needed; do not reconstruct the entire chat history.
