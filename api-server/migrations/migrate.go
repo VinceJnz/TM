@@ -21,7 +21,7 @@ import (
 var files embed.FS
 
 const compatibilityBaseline = "0033_schema_compatibility.sql"
-const Latest = "0077_tm2_booking_payment_ledger.sql"
+const Latest = "0078_tm2_event_booking_drafts.sql"
 
 // Future migrations may record the earliest API schema they preserve. An
 // omitted declaration requires a coordinated cutover. Each declaration must

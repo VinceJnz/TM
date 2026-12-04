@@ -3,6 +3,7 @@ package bookingPeopleView
 import (
 	"client1/v2/app/api"
 	"client1/v2/views/userView"
+	"client1/v2/views/utils/viewHelpers"
 	"encoding/json"
 	"strings"
 	"syscall/js"
@@ -63,7 +64,7 @@ func (e *ItemEditor) participantFields(form js.Value, questionnaire api.Question
 			if details.QuestionnaireRevision == questionnaire.Revision {
 				previous = details.Answers[question.Key]
 			}
-			readers[question.Key] = e.questionField(questions, question, previous)
+			readers[question.Key] = viewHelpers.QuestionField(e.document, questions, question, previous)
 		}
 	}
 	return func() *api.ParticipantDetails {
@@ -148,82 +149,4 @@ func (e *ItemEditor) option(value, label string) js.Value {
 	option.Set("value", value)
 	option.Set("textContent", label)
 	return option
-}
-
-func (e *ItemEditor) questionField(form js.Value, question api.Question, previous json.RawMessage) func() any {
-	if question.Type == "multiple_choice" {
-		label := question.Label
-		if question.Required {
-			label += " (select at least one)"
-		}
-		field := e.labelledField(form, label, "select")
-		field.Set("multiple", true)
-		field.Set("required", question.Required)
-		var values []string
-		_ = json.Unmarshal(previous, &values)
-		for _, value := range question.Options {
-			option := e.option(value, value)
-			field.Call("appendChild", option)
-			for _, selected := range values {
-				if selected == value {
-					option.Set("selected", true)
-				}
-			}
-		}
-		return func() any {
-			selected := field.Get("selectedOptions")
-			if selected.Length() == 0 {
-				return nil
-			}
-			values := make([]string, selected.Length())
-			for index := range values {
-				values[index] = selected.Index(index).Get("value").String()
-			}
-			return values
-		}
-	}
-	if question.Type == "text" {
-		field := e.labelledField(form, question.Label, "textarea")
-		field.Set("required", question.Required)
-		field.Set("maxLength", 4000)
-		var value string
-		_ = json.Unmarshal(previous, &value)
-		field.Set("value", value)
-		return func() any {
-			if text := strings.TrimSpace(field.Get("value").String()); text != "" {
-				return text
-			}
-			return nil
-		}
-	}
-	field := e.labelledField(form, question.Label, "select")
-	field.Set("required", question.Required)
-	field.Call("appendChild", e.option("", "Select an answer"))
-	if question.Type == "yes_no" {
-		field.Call("appendChild", e.option("yes", "Yes"))
-		field.Call("appendChild", e.option("no", "No"))
-		if string(previous) == "true" {
-			field.Set("value", "yes")
-		} else if string(previous) == "false" {
-			field.Set("value", "no")
-		}
-		return func() any {
-			if value := field.Get("value").String(); value != "" {
-				return value == "yes"
-			}
-			return nil
-		}
-	}
-	var previousValue string
-	_ = json.Unmarshal(previous, &previousValue)
-	for _, value := range question.Options {
-		field.Call("appendChild", e.option(value, value))
-	}
-	field.Set("value", previousValue)
-	return func() any {
-		if selected := field.Get("value").String(); selected != "" {
-			return selected
-		}
-		return nil
-	}
 }

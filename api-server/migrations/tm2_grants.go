@@ -30,6 +30,11 @@ var tm2RuntimeFunctions = []string{
 	"attach_booking_checkout(bigint,text)",
 	"settle_booking_checkout(bigint,text,bigint,text,timestamptz)",
 	"expire_booking_checkout(bigint,text,timestamptz)",
+	"bookable_events()",
+	"event_booking_form(bigint)",
+	"event_participant_offers(bigint,integer,integer,date)",
+	"search_event_participants(integer,text)",
+	"create_event_booking_draft(bigint,integer,bigint,jsonb)",
 }
 
 var tm2ReadTables = []string{"events", "questionnaires", "questionnaire_revisions"}
@@ -60,7 +65,8 @@ func grantTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 		}
 	}
 	if _, err := tx.ExecContext(ctx, "REVOKE EXECUTE ON FUNCTION "+schema+
-		".reserve_event_product_dates(bigint,bigint,bigint[],boolean) FROM "+name); err != nil {
+		".reserve_event_product_dates(bigint,bigint,bigint[],boolean), "+schema+
+		".prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz) FROM "+name); err != nil {
 		return err
 	}
 	return checkTM2CycleAccess(ctx, tx, role)
@@ -110,13 +116,17 @@ func checkTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 			return errors.New("unexpected effective privileges for TM2 functions")
 		}
 	}
-	err = tx.GetContext(ctx, &allowed, `SELECT NOT has_function_privilege($1,$2,'EXECUTE')`,
-		role, pq.QuoteIdentifier(namespace)+".reserve_event_product_dates(bigint,bigint,bigint[],boolean)")
+	err = tx.GetContext(ctx, &allowed, `SELECT NOT has_function_privilege($1,$2,'EXECUTE')
+		AND NOT has_function_privilege($1,$3,'EXECUTE')
+		AND NOT has_function_privilege($1,$4,'EXECUTE')`, role,
+		pq.QuoteIdentifier(namespace)+".reserve_event_product_dates(bigint,bigint,bigint[],boolean)",
+		pq.QuoteIdentifier(namespace)+".prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz)",
+		pq.QuoteIdentifier(namespace)+".event_participant_eligibility(integer,integer,date,date)")
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return errors.New("runtime can bypass TM2 held stock checks")
+		return errors.New("runtime can bypass TM2 stock or participant checks")
 	}
 	return nil
 }

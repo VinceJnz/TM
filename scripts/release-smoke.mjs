@@ -806,7 +806,7 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
     select('tm2-event-leader','Smoke Administrator');
     select('tm2-event-committee','Smoke Event Committee');
     document.querySelector('#tm2-event-name').value='Browser TM2 event';
-    for (const [name,offset] of [['start',15],['end',17],['opens',1],['closes',14],['cutoff',8]]) {
+    for (const [name,offset] of [['start',15],['end',17],['opens',-1],['closes',14],['cutoff',8]]) {
       document.getElementById('tm2-event-'+name).value=new Date(Date.now()+offset*86400000).toISOString().slice(0,16);
     }
     form.requestSubmit();
@@ -842,6 +842,26 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await send('Runtime.evaluate',{expression:"location.hash='/tm2bookings'"});
   const bookProduct = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Book a product'&&b.getClientRects().length>0)";
   await waitUI(`!!(${bookProduct})`,'direct booking menu did not load');
+  const bookEvent = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Book an event'&&b.getClientRects().length>0)";
+  await send('Runtime.evaluate',{expression:`(${bookEvent}).click()`});
+  const publishedEvent = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Book Browser TM2 event'&&b.getClientRects().length>0)";
+  await waitUI(`!!(${publishedEvent})`,'bookable event did not load');
+  await send('Runtime.evaluate',{expression:`(${publishedEvent}).click()`});
+  const participantOffer = "document.querySelector('#tm2-event-booking select[id^=tm2-event-person-1-product-]')";
+  await waitUI(`Array.from((${participantOffer})?.options||[]).some(option=>option.textContent.includes('Member bed'))`,'dated member event rate did not load');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const form=document.querySelector('#tm2-event-booking');
+    const offer=(${participantOffer});
+    offer.value=Array.from(offer.options).find(o=>o.textContent.includes('Member bed')).value;
+    const start=form.querySelector('#tm2-event-person-1-start');
+    const end=form.querySelector('#tm2-event-person-1-end');
+    const first=new Date(start.value+'T00:00:00Z');
+    first.setUTCDate(first.getUTCDate()+1);
+    end.value=first.toISOString().slice(0,10);
+    form.querySelector('textarea').value='Synthetic emergency contact';
+    form.requestSubmit();
+  })()`});
+  await waitUI(`(${eventRow})?.textContent.includes('Draft')===true`,'participant event draft could not be saved');
   await send('Runtime.evaluate',{expression:`(${bookProduct}).click();
     const date = document.querySelector('#tm2-direct-start');
     date.value = new Date(Date.now()+30*86400000).toISOString().slice(0,10);

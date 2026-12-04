@@ -21,6 +21,7 @@ type View struct {
 	load, lookup, save    httpProcessor.LoadScope
 	page                  httpProcessor.Page
 	editor                viewHelpers.RowEditor
+	closeEvent            func()
 }
 
 func New(doc js.Value, app *appCore.AppCore) *View {
@@ -38,6 +39,7 @@ func (v *View) ResetView() {
 	v.load.Cancel()
 	v.lookup.Cancel()
 	v.save.Cancel()
+	v.stopEventEditor()
 	viewHelpers.CancelDialogs(v.root)
 	v.root.Set("textContent", "")
 	v.page = httpProcessor.Page{}
@@ -48,8 +50,19 @@ func (v *View) FetchItems() {
 	v.form = v.doc.Call("createElement", "div")
 	v.list = v.doc.Call("createElement", "div")
 	if v.canWrite() {
+		event := viewHelpers.Button(func(trigger js.Value, _ []js.Value) any {
+			if v.editor.Open(js.Undefined(), trigger) {
+				v.stopEventEditor()
+				v.showEvents(httpProcessor.Page{})
+			}
+			return nil
+		}, v.doc, "Book an event", "")
+		viewHelpers.Action(event, http.MethodPost)
+		viewHelpers.StyleButtonPrimary(event)
+		v.root.Call("appendChild", event)
 		book := viewHelpers.Button(func(trigger js.Value, _ []js.Value) any {
 			if v.editor.Open(js.Undefined(), trigger) {
+				v.stopEventEditor()
 				v.lookup.Cancel()
 				v.renderDirect()
 			}
@@ -98,6 +111,7 @@ func (v *View) fetchPage() {
 				return
 			}
 			v.lookup.Cancel()
+			v.stopEventEditor()
 			v.editor.Close(false)
 			v.fetchPage()
 		})
@@ -120,6 +134,7 @@ func (v *View) renderBooking(booking api.TM2Booking) {
 	if v.canWrite() && (booking.State == "draft" || booking.State == "held") {
 		pay := viewHelpers.Button(func(trigger js.Value, _ []js.Value) any {
 			if v.editor.Open(row, trigger) {
+				v.stopEventEditor()
 				v.lookup.Cancel()
 				v.renderPayment(booking)
 			}

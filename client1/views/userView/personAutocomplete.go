@@ -30,7 +30,10 @@ func (person PersonMatch) label() string {
 // NewPersonAutocomplete returns the field, its selected ID, and a function
 // that closes the suggestions and cancels pending work.
 func (editor *ItemEditor) NewPersonAutocomplete(id int, name, label, htmlID, lookupURL string, onSelection func(PersonMatch)) (js.Value, js.Value, func()) {
-	doc := editor.document
+	return NewPersonAutocomplete(editor.document, editor.client, id, name, label, htmlID, lookupURL, onSelection)
+}
+
+func NewPersonAutocomplete(doc js.Value, client *httpProcessor.Client, id int, name, label, htmlID, lookupURL string, onSelection func(PersonMatch)) (js.Value, js.Value, func()) {
 	field := doc.Call("createElement", "fieldset")
 	field.Set("className", "input-group")
 	input := doc.Call("createElement", "input")
@@ -83,7 +86,7 @@ func (editor *ItemEditor) NewPersonAutocomplete(id int, name, label, htmlID, loo
 		ticket := loads.Start()
 		go func() {
 			var people []PersonMatch
-			err := editor.client.RequestContext(ticket.Context, http.MethodGet, lookupURL+query, &people, nil)
+			err := client.RequestContext(ticket.Context, http.MethodGet, lookupURL+query, &people, nil)
 			if !ticket.Finish(err) || !field.Get("isConnected").Bool() {
 				return
 			}

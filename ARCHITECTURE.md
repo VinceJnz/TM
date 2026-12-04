@@ -771,9 +771,16 @@ Paid bookings keep their stock through retries. The signed webhook validates
 the amount, currency and session before confirming the booking and writing
 the payment once, or releasing the hold on verified expiry.
 
+Migration 0078 lets members browse published events with open booking windows
+and draft a booking for themselves, visible accounts, or guests. Participants
+choose eligible variants and answer the event's pinned questionnaire. Age and
+membership are evaluated on the local event start date. Each participant's
+half-open dates determine their charge. Checkout rechecks eligibility before
+claiming stock. Booking summaries exclude questionnaire answers.
+
 The schema migrations require an API cutover and runtime grant refresh.
-The remaining booking services and browser workflows are pending. Booking transactions
-must enforce availability and refund limits. Questionnaire response access
+Participant cancellation, refund and answer-retention workflows are pending.
+Questionnaire response access
 belongs to the assigned leader through the event and the designated committee
 afterward.
 
