@@ -46,12 +46,14 @@ const ApiURL = "/userAgeGroups"
 type TableData struct {
 	ID       int       `json:"id"`
 	AgeGroup string    `json:"age_group"`
+	Age      string    `json:"age"`
 	Created  time.Time `json:"created"`
 	Modified time.Time `json:"modified"`
 }
 
 type UI struct {
 	AgeGroup js.Value
+	Age      js.Value
 }
 
 type Item struct {
@@ -216,6 +218,13 @@ func (editor *ItemEditor) populateEditForm() {
 	editor.UiComponents.AgeGroup.Call("setAttribute", "required", "true")
 
 	form.Call("appendChild", localObjs.AgeGroup)
+	localObjs.Age, editor.UiComponents.Age = viewHelpers.StringEdit(editor.CurrentRecord.Age, editor.document, "Age range", "text", "itemAgeRange")
+	editor.UiComponents.Age.Call("setAttribute", "aria-describedby", "itemAgeRangeHelp")
+	ageHelp := editor.document.Call("createElement", "p")
+	ageHelp.Set("id", "itemAgeRangeHelp")
+	ageHelp.Set("textContent", "Use [18,65) for ages 18 through 64 or [65,) for age 65 and older. Leave blank to leave the range unset.")
+	form.Call("appendChild", localObjs.Age)
+	form.Call("appendChild", ageHelp)
 
 	// Create submit button
 	submitBtn := viewHelpers.SubmitButton(editor.document, "Submit", "submitEditBtn")
@@ -258,6 +267,7 @@ func (editor *ItemEditor) SubmitItemEdit(this js.Value, p []js.Value) interface{
 	}
 
 	editor.CurrentRecord.AgeGroup = editor.UiComponents.AgeGroup.Get("value").String()
+	editor.CurrentRecord.Age = editor.UiComponents.Age.Get("value").String()
 
 	// Use CurrentRecord snapshot for async calls to avoid later UI mutations affecting payload.
 	switch editor.ItemState {
@@ -283,7 +293,7 @@ func (editor *ItemEditor) UpdateItem(item TableData) {
 	editor.updateStateDisplay(ItemStateSaving)
 	if err := editor.client.Request(http.MethodPut, ApiURL+"/"+strconv.Itoa(item.ID), nil, &item); err != nil {
 		editor.updateStateDisplay(ItemStateEditing)
-		editor.onCompletionMsg("Change failed; please retry.")
+		editor.showSaveError(err)
 		return
 	}
 	editor.resetEditForm()
@@ -300,7 +310,7 @@ func (editor *ItemEditor) AddItem(item TableData) {
 		editor.updateStateDisplay(ItemStateSaving)
 		if err := editor.client.Request(http.MethodPost, ApiURL, nil, &item); err != nil {
 			editor.updateStateDisplay(ItemStateAdding)
-			editor.onCompletionMsg("Change failed; please retry.")
+			editor.showSaveError(err)
 			return
 		}
 		editor.resetEditForm()
@@ -310,6 +320,14 @@ func (editor *ItemEditor) AddItem(item TableData) {
 		editor.updateStateDisplay(ItemStateNone)
 		editor.onCompletionMsg("Item record added successfully")
 	}()
+}
+
+func (editor *ItemEditor) showSaveError(err error) {
+	if apiError := httpProcessor.FindAPIError(err); apiError != nil {
+		editor.onCompletionMsg(apiError.Message)
+		return
+	}
+	editor.onCompletionMsg("Could not save the age group. Please retry.")
 }
 
 func (editor *ItemEditor) FetchItems() {
@@ -375,6 +393,9 @@ func (editor *ItemEditor) populateItemList() {
 		itemDiv := editor.document.Call("createElement", "div")
 		itemDiv.Set("id", debugTag+"itemDiv")
 		itemDiv.Set("textContent", record.AgeGroup)
+		if record.Age != "" {
+			itemDiv.Set("textContent", record.AgeGroup+" "+record.Age)
+		}
 
 		// Create an edit button
 		editButton := editor.document.Call("createElement", "button")

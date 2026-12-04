@@ -49,6 +49,7 @@ type LoginWithPasswordPayload struct {
 type UserAgeGroups struct {
 	ID       int       `json:"id" db:"id"`
 	AgeGroup string    `json:"age_group" db:"age_group"`
+	Age      *string   `json:"age,omitempty" db:"age"`
 	Created  time.Time `json:"created" db:"created"`
 	Modified time.Time `json:"modified" db:"modified"`
 }

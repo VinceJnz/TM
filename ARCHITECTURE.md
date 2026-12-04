@@ -660,6 +660,10 @@ TM2 references shared accounts and security groups, with age bounds stored in
 `et_user_age_groups.age`. Existing age groups without configured bounds stay
 unset. TM2 has its own events and never links them to legacy trips.
 
+The existing Age Groups editor can set or clear a whole-year range. It uses the
+existing catalogue write capability and any scope. Omitting the range from an
+older client edit preserves the saved value.
+
 Stock pools track physical capacity independently of pricing variants.
 Exclusive event dates reserve the product, while dated participant lines
 determine usage and charges. Eligibility uses age and dated membership at the

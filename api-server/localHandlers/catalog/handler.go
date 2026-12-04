@@ -84,7 +84,7 @@ func (h *Handler[T]) save(w http.ResponseWriter, r *http.Request, update bool) {
 	result, err := (service.Service[T]{Store: h.Store}).Save(r.Context(), id, v)
 	if err != nil {
 		if errors.Is(err, service.ErrValidation) {
-			helpers.WriteError(w, 422, "invalid_catalog", "Check the name and field lengths")
+			helpers.WriteError(w, 422, "invalid_catalog", "Check the catalog fields and try again.")
 		} else {
 			helpers.WriteDataError(w, err)
 		}

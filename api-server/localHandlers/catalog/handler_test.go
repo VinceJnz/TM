@@ -79,3 +79,26 @@ func TestTripTypeCreateTargetsTripTypesNotSeasons(t *testing.T) {
 		t.Fatal("trip type creation changed seasons", err)
 	}
 }
+
+func TestAgeGroupRangeWritesPreserveLegacyEdits(t *testing.T) {
+	db := testdb.Open(t, "")
+	ctx := context.Background()
+	if err := migrations.ApplyFresh(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	ages := store.NewUserAgeGroups(db)
+	age := "[18,65)"
+	created, err := ages.Save(ctx, 0, models.UserAgeGroups{AgeGroup: "Synthetic range", Age: &age})
+	if err != nil || created.Age == nil || *created.Age != age {
+		t.Fatalf("create range: %+v, %v", created, err)
+	}
+	updated, err := ages.Save(ctx, created.ID, models.UserAgeGroups{AgeGroup: "Renamed"})
+	if err != nil || updated.Age == nil || *updated.Age != age {
+		t.Fatalf("rename must preserve range: %+v, %v", updated, err)
+	}
+	empty := ""
+	cleared, err := ages.Save(ctx, created.ID, models.UserAgeGroups{AgeGroup: "Renamed", Age: &empty})
+	if err != nil || cleared.Age != nil {
+		t.Fatalf("clear range: %+v, %v", cleared, err)
+	}
+}

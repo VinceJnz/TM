@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"github.com/lib/pq"
 	"strings"
 	"unicode/utf8"
 )
@@ -35,5 +36,10 @@ func (s Service[T]) Save(ctx context.Context, id int, v T) (T, error) {
 			}
 		}
 	}
-	return s.Store.Save(ctx, id, v)
+	result, err := s.Store.Save(ctx, id, v)
+	var databaseError *pq.Error
+	if errors.As(err, &databaseError) && databaseError.Code.Class() == "22" {
+		return result, ErrValidation
+	}
+	return result, err
 }
