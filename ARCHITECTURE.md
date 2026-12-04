@@ -724,8 +724,15 @@ the event and product, validates the selected variants, checks for direct
 bookings, and writes the assignment and all reserved dates atomically. A
 Friday-to-Sunday accommodation assignment reserves Friday and Saturday nights
 across every price variant. Equipment day reservations include the last local
-date when the event continues past midnight into that date. The admin API and
-direct-booking stock claim still need to call the reservation and locking rules.
+date when the event continues past midnight into that date. The direct-booking
+stock claim still needs to enforce the same lock and dates.
+
+Migration 0072 adds Admin and SysAdmin grants for the `tm2Events` capability.
+`GET /tm2/events/admin` lists events, `POST /tm2/events/admin` creates a draft,
+and `POST /tm2/events/admin/{id}/products` reserves a dated product. Draft
+creation checks the leader's active account and membership on the local event
+start date. A draft records its retention period, defaulting to six months.
+This API increment precedes the event editor, publication and retention worker.
 
 The schema migrations require an API cutover and runtime grant refresh.
 The remaining booking services and browser workflows are pending. Booking transactions
