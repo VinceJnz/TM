@@ -68,10 +68,7 @@ func CheckRuntimeRole(ctx context.Context, db *sqlx.DB) error {
 	if !canRedact {
 		return errors.New("runtime role lacks notification redaction permission")
 	}
-	if err := verifyRuntimePrivileges(ctx, tx, role, tables, expectedSequences); err != nil {
-		return err
-	}
-	return configureParallelBookingAccess(ctx, tx, schema, role, false)
+	return verifyRuntimePrivileges(ctx, tx, role, tables, expectedSequences)
 }
 
 // Check effective access, including inherited and PUBLIC privileges. Do not
@@ -81,13 +78,9 @@ func verifyRuntimePrivileges(ctx context.Context, tx *sqlx.Tx, role string, tabl
 	if err := tx.GetContext(ctx, &schema, "SELECT current_schema()"); err != nil {
 		return err
 	}
-	return verifySchemaPrivileges(ctx, tx, role, schema, tables, sequences, runtimePolicy())
-}
-
-func verifySchemaPrivileges(ctx context.Context, tx *sqlx.Tx, role, schema string, tables []string, sequences map[string]bool, privileges map[string]string) error {
 	for _, table := range tables {
 		object := pq.QuoteIdentifier(schema) + "." + pq.QuoteIdentifier(table)
-		policy := privileges[table]
+		policy := runtimePolicy()[table]
 		full := policy
 		if i := strings.Index(full, "UPDATE ("); i >= 0 {
 			full = full[:i]
@@ -144,7 +137,7 @@ func verifySchemaPrivileges(ctx context.Context, tx *sqlx.Tx, role, schema strin
 		}
 	}
 	var all []string
-	if err := tx.SelectContext(ctx, &all, `SELECT quote_ident(n.nspname)||'.'||quote_ident(c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='S' AND n.nspname=$1`, schema); err != nil {
+	if err := tx.SelectContext(ctx, &all, `SELECT quote_ident(n.nspname)||'.'||quote_ident(c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='S' AND n.nspname=current_schema()`); err != nil {
 		return err
 	}
 	// Referenced legacy sequences may live outside the application schema.

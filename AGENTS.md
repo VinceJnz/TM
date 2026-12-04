@@ -90,6 +90,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - Make payment callbacks retry-safe and idempotent. Validate webhook signatures and provider payment details before finalizing a booking.
 - Use integer minor units or a consistent decimal representation for money. Make currency units explicit at gateway boundaries; avoid floating-point conversions.
 - Add a clearly named migration for schema changes. Do not edit historical dumps as the migration mechanism or assume checked-in SQL matches a deployed database.
+- Reserve migration numbers 0043 through 0061 for the removed booking experiment. Their exact checksums are accepted as historical ledger entries on existing databases.
 - Explain migration ordering, compatibility, and data impact. Verify constraints and migrations against a disposable database when needed; never use production data as a test fixture.
 - Declare a migration compatibility floor in `migrations.compatibleSince` only after verifying that every supported API release from that floor onward can run against the expanded schema. Without a declaration, coordinate the migration and API cutover. Migration 0033 introduces the ledger column and requires a cutover from earlier binaries.
 - For versioned full edits, return the current version on reads and require it on updates. Check it inside the write transaction or update predicate and return HTTP 409 with code stale_record when it is missing or stale. Preserve the browser edits and offer confirmed reload.
@@ -177,23 +178,3 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 
 - For Docker changes, validate affected targets and artifact wiring. For schema changes, verify migration application and relevant queries against a disposable PostgreSQL instance.
 - Report what changed, which checks actually ran, their results, and any checks blocked by the environment. Do not describe unrun tests or inferred runtime behavior as verified.
-
-## Parallel booking replacement
-
-- Develop the new workflows in the `booking_v2` PostgreSQL schema, with dedicated routes, browser views, and capability resources. Share identity, authorization, and applicable reference data through explicit dependencies.
-- Keep both booking interfaces available during workstation testing. Retirement of the current workflows and schema consolidation require a separate owner request.
-- Keep test inventory distinct while both systems accept reservations. Use additive ordered migrations and verify fresh and existing installations.
-
-- Apply the pending booking migrations with the migration role and refresh the runtime grants before starting the candidate API. Verify free-trip creation, own attendance, and roster authorization with disposable PostgreSQL and the release smoke checks.
-- In the parallel schema, use `at_` for application tables, `et_` for lookup tables, and `st_` for security tables. Follow existing workflows for ordinary behavior and carry forward the agreed requirements in the architecture guide.
-- In the parallel booking workflow, let the member select the variant and record the quoted prices in integer NZ cents. Keep the legacy Cost Group design until the owner requests a cutover. Store trip attendance, inventory stock, and membership coverage under their respective rules.
-- Route verified inventory, membership, and trip-entry payment events to the parallel ledger. Release stock and trip places on authoritative expiry or full verified refund while preserving the payment, refund, and quote records.
-
-- Present Trip, Accommodation and Equipment in one member booking workspace. Load inventory categories from the booking catalogue, retain trip links, and show the effective rates and server quote before confirmation. Keep Accommodation location and bed capacity on each offering.
-- Provide a Pricing (New) list using shared administration rows and existing resource grants. Show current and scheduled rates and expose authorised publishing actions beside each offering. Preserve effective dates and quoted amounts.
-- Manage trip details, publication, and entry rates from the trip administration row. Use versioned edits and serialize publication changes with attendance and quote creation. Unpublishing closes new attendance while preserving existing bookings, checkout, allocations, and financial history.
-- Use the established My Bookings cards, schedule filter layout, and administration rows in the parallel screens. Keep forms and related actions with the corresponding record. Open creation forms from a named Add action and use NZ dollars consistently for price controls.
-- Show the initial price directly when adding a trip, and display the effective rate before a member books. Keep inventory variant details readable from the row title. Use versioned variant edits, preserve removed variants for existing orders, and keep draft rates out of all booking quotes until published.
-- Use a description and SKU for inventory variants. Save the description builder’s output as editable text. Apply members-only access on the server. Keep charging units and seasonal windows explicit when setting rates, and apply a window to the dates covered by each charge. Preserve structured eligibility rules on existing variants.
-- Restore the description builder from the current text and retain stable catalogue IDs for selections the builder saved. Keep unmatched wording. Keep a rate editor and its values on failed publication, and show saved rates including scheduled and seasonal rates immediately after publication.
-- Let authorised organisers attach inventory items to trips. Load eligible active variants and published prices directly from the attached item. Manage age and membership restrictions on the catalogue variant. Creating a lodge allocation also requires the any-scope inventory write grant. Keep inventory selections under their booker’s account. Check each selected participant’s profile, dates and attendance before issuing an inventory reservation linked to the trip. Keep accommodation allocations and inventory payment history under their existing stock and ledger rules.

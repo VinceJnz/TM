@@ -148,22 +148,11 @@ func (v *View) updateMenu(event eventProcessor.Event) {
 		}
 	}
 	visibleSections := map[string]struct{}{}
-	_, canReserve := allowedResources["bookingv2reservations"]
-	_, canManageInventory := allowedResources["bookingv2inventory"]
-	_, canManageTrips := allowedResources["bookingv2organiser"]
-	_, canManageMembership := allowedResources["bookingv2membershipadmin"]
 	for key, item := range v.menuButtons {
 		if item.defaultDisplay {
 			continue
 		}
-		_, allowed := allowedResources[key]
-		if key == "bookingv2" {
-			allowed = allowed || canReserve
-		}
-		if key == "bookingv2pricing" {
-			allowed = canManageInventory || canManageTrips || canManageMembership
-		}
-		if !allowed {
+		if _, allowed := allowedResources[key]; !allowed {
 			continue
 		}
 		v.showMenuButton(item)

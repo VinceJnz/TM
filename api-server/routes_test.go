@@ -16,6 +16,10 @@ func TestEveryProtectedRouteDeclaresItsCapability(t *testing.T) {
 	r := buildRouter(app)
 	count := 0
 	err := r.Walk(func(route *mux.Route, _ *mux.Router, ancestors []*mux.Route) error {
+		path, _ := route.GetPathTemplate()
+		if strings.HasPrefix(path, app.Settings.APIprefix+"/booking-v2") {
+			t.Errorf("retired booking route still registered: %s", path)
+		}
 		protected := false
 		for _, parent := range ancestors {
 			if parent.GetName() == "protected-api" {
@@ -25,7 +29,6 @@ func TestEveryProtectedRouteDeclaresItsCapability(t *testing.T) {
 		if protected {
 			count++
 			if !strings.HasPrefix(route.GetName(), "capability:") {
-				path, _ := route.GetPathTemplate()
 				t.Errorf("missing capability on %s", path)
 			}
 		}
@@ -119,40 +122,6 @@ func TestNestedAndAliasCapabilities(t *testing.T) {
 		{"POST", "/questionnaires", "questionnaires"},
 		{"GET", "/bookings/10/bookingPeople/questionnaire", "bookingPeople"},
 		{"GET", "/myBookings/trips", "myBookings"},
-		{"GET", "/booking-v2/trips", "bookingV2"},
-		{"POST", "/booking-v2/trips/10/attendance", "bookingV2"},
-		{"DELETE", "/booking-v2/trips/10/attendance", "bookingV2"},
-		{"GET", "/booking-v2/organiser/10/roster", "bookingV2Organiser"},
-		{"POST", "/booking-v2/organiser/10/details", "bookingV2Organiser"},
-		{"POST", "/booking-v2/organiser/10/publication", "bookingV2Organiser"},
-		{"GET", "/booking-v2/organiser/10/variants", "bookingV2Organiser"},
-		{"GET", "/booking-v2/trips/10/people", "bookingV2"},
-		{"POST", "/booking-v2/trips/10/quote", "bookingV2"},
-		{"POST", "/booking-v2/organiser/10/variants", "bookingV2Organiser"},
-		{"GET", "/booking-v2/organiser/10/approvals", "bookingV2Organiser"},
-		{"POST", "/booking-v2/organiser/10/approvals/20", "bookingV2Organiser"},
-		{"GET", "/booking-v2/finance/open-checkouts", "bookingV2Finance"},
-		{"POST", "/booking-v2/finance/open-checkouts/20", "bookingV2Finance"},
-		{"GET", "/booking-v2/membership/10/people", "bookingV2Membership"},
-		{"POST", "/booking-v2/membership/10/checkout", "bookingV2Membership"},
-		{"POST", "/booking-v2/membership-admin/10/prices", "bookingV2MembershipAdmin"},
-		{"GET", "/booking-v2/inventory", "bookingV2Inventory"},
-		{"GET", "/booking-v2/inventory/pricing", "bookingV2Inventory"},
-		{"POST", "/booking-v2/inventory/10/variants/20", "bookingV2Inventory"},
-		{"DELETE", "/booking-v2/inventory/10/variants/20", "bookingV2Inventory"},
-		{"DELETE", "/booking-v2/inventory/10/variants/20/prices/2026-12-04", "bookingV2Inventory"},
-		{"POST", "/booking-v2/inventory/categories", "bookingV2Inventory"},
-		{"POST", "/booking-v2/inventory/10", "bookingV2Inventory"},
-		{"GET", "/booking-v2/reservations/categories", "bookingV2Reservations"},
-		{"GET", "/booking-v2/trips/10/inventory", "bookingV2Reservations"},
-		{"GET", "/booking-v2/trips/10/inventory-people", "bookingV2Reservations"},
-		{"POST", "/booking-v2/trips/10/inventory-selections", "bookingV2Reservations"},
-		{"GET", "/booking-v2/organiser/10/inventory", "bookingV2Organiser"},
-		{"POST", "/booking-v2/organiser/10/inventory", "bookingV2Organiser"},
-		{"GET", "/booking-v2/membership-admin/pricing", "bookingV2MembershipAdmin"},
-		{"GET", "/booking-v2/organiser/pricing", "bookingV2Organiser"},
-		{"POST", "/booking-v2/organiser/10/variants/20/prices", "bookingV2Organiser"},
-		{"POST", "/booking-v2/inventory/10/allocations", "bookingV2Inventory"},
 		{"POST", "/bookings/checkout/confirm/10", "bookings"},
 		{"POST", "/users/10/approval-email", "users"},
 		{"GET", "/users/member-status-choices", "users"},

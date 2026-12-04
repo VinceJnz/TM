@@ -45,7 +45,6 @@ INSERT INTO at_refunds(payment_id,refund_date,amount,reason,external_ref)
 SELECT id,CURRENT_DATE,1,'Synthetic refund','SMOKE REF' FROM at_payments WHERE booking_id=106;
 INSERT INTO st_token(user_id,name,host,token,token_valid,valid_from,valid_to)
 VALUES(1,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-release-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes'),
-      (1,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-pricing-member-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes'),
       (2,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-booking-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes'),
       (1,'password-login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-password-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes');
 INSERT INTO st_users(id,name,username,email,member_status_id,user_age_group_id,user_account_status_id,user_birth_date)
@@ -54,24 +53,3 @@ INSERT INTO st_user_group(user_id,group_id) VALUES(3,3);
 SELECT setval(pg_get_serial_sequence('st_users','id'),3,true);
 INSERT INTO st_token(user_id,name,host,token,token_valid,valid_from,valid_to)
 VALUES(3,'login-otp','tm-smoke','sha256:'||encode(sha256(convert_to('synthetic-admin-otp','UTF8')),'hex'),true,NOW()-INTERVAL '1 minute',NOW()+INTERVAL '15 minutes');
-INSERT INTO booking_v2.at_trips(title,start_date,end_date,leader_id,requirements)
-VALUES('Synthetic free hike',(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+1,(CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Auckland')::date+2,2,'Bring hiking boots');
-WITH stock AS (
-  INSERT INTO booking_v2.at_inventory(kind,name,units) VALUES ('equipment','Synthetic tent',2) RETURNING id
-), variant AS (
-  INSERT INTO booking_v2.at_inventory_variants(inventory_id,name,charging_unit)
-  SELECT id,'Synthetic day rate','day' FROM stock RETURNING id
-)
-INSERT INTO booking_v2.at_inventory_variant_prices(variant_id,effective_on,amount_minor)
-SELECT id,CURRENT_DATE-1,0 FROM variant;
-WITH plan AS (
-  INSERT INTO booking_v2.at_membership_plans(name,kind) VALUES ('Synthetic life membership','life') RETURNING id
-)
-INSERT INTO booking_v2.at_membership_prices(plan_id,effective_on,amount_minor)
-SELECT id,CURRENT_DATE-1,0 FROM plan;
-WITH approval_trip AS (
-  INSERT INTO booking_v2.at_trips(title,start_date,end_date,leader_id,requirements,paid_entry,leader_approval)
-  VALUES('Synthetic approval hike',CURRENT_DATE+2,CURRENT_DATE+3,3,'',true,true) RETURNING id
-)
-INSERT INTO booking_v2.at_trip_entry_variants(trip_id,name,amount_minor)
-SELECT id,'Free attendance',0 FROM approval_trip;

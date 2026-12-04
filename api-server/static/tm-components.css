@@ -206,32 +206,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .tm-participant-form input:not([type=hidden]), .tm-participant-form select, .tm-participant-form textarea,
 .tm-booking-fields input, .tm-booking-fields select { width: 100%; font: inherit; }
 .tm-booking-participant .btn { margin-inline-end: .5rem; }
-
-.tm-parallel-booking > .tm-booking-actions { margin-bottom: .85rem; }
-.tm-parallel-booking:not(.tm-admin) { max-width: 64rem; margin-inline: auto; }
-.tm-parallel-booking [role=status]:empty { padding: 0; border: 0; margin: 0; }
-.tm-admin.tm-parallel-booking form:not(.tm-dialog form) > label { grid-column: auto; }
-.tm-admin.tm-parallel-booking form:not(.tm-dialog form) > label:has(textarea) { grid-column: 1 / -1; }
-.tm-parallel-booking :is(form, .tm-booking-fields) > label {
- display: grid; align-content: start; gap: .35rem; min-width: 0; font-weight: 600;
-}
-.tm-parallel-booking :is(form, .tm-booking-fields) > label:has(textarea) { grid-column: 1 / -1; }
-.tm-parallel-booking :is(form, .tm-booking-fields) > label:has(input[type=checkbox]) {
- display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: .5rem;
-}
-.tm-parallel-booking form label > :is(input:not([type=checkbox]), select, textarea) {
- width: 100%; min-width: 0; margin: 0; font: inherit;
-}
-.tm-parallel-booking form label > input[type=checkbox] { width: auto; margin: 0; }
-.tm-parallel-booking :is(.tm-booking-status, .tm-booking-cost) { width: fit-content; justify-self: end; }
-.tm-parallel-booking :is(.tm-booking-actions, .form-button-row) > .btn { width: auto; max-width: 100%; }
-.tm-parallel-booking > .tm-schedule-filters { margin-top: 0; }
-.tm-parallel-booking .tm-booking-details > summary { width: fit-content; max-width: 100%; }
-.tm-parallel-booking .tm-record-details > :is(form, article) { margin-block: .65rem; }
-@media (max-width: 600px) {
- .tm-parallel-booking .tm-booking-summary { grid-template-columns: minmax(0, 1fr); }
- .tm-parallel-booking .tm-booking-summary > :is(.tm-booking-status, .tm-booking-cost) { justify-self: start; }
-}
 .tm-member-card { box-sizing: border-box; max-width: 48rem; padding: clamp(1rem, 3vw, 1.5rem); }
 .tm-member-card h2 { margin: 0 0 .75rem; }
 .tm-member-popup { margin: 1.25rem auto; width: min(100% - 2rem, 30rem); }

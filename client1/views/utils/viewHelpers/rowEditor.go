@@ -46,19 +46,6 @@ func (e *RowEditor) Open(row, trigger js.Value) bool {
 	return true
 }
 
-// Toggle closes an editor when its own action is selected again.
-func (e *RowEditor) Toggle(row, trigger js.Value) bool {
-	if !e.trigger.Equal(trigger) {
-		return e.Open(row, trigger)
-	}
-	if !e.form.Call("querySelector", "form[aria-busy=true]").Truthy() &&
-		(!e.form.Call("querySelector", "form[data-admin-dirty]").Truthy() ||
-			js.Global().Call("confirm", "Discard unsaved changes?").Bool()) {
-		e.Close(true)
-	}
-	return false
-}
-
 func (e *RowEditor) Focus() {
 	if !e.trigger.Truthy() {
 		return

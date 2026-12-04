@@ -48,6 +48,38 @@ func TestRuntimeSchemaCompatibility(t *testing.T) {
 	}
 }
 
+func TestRetiredMigrationsRemainValidHistory(t *testing.T) {
+	db := testdb.Open(t, "")
+	ctx := context.Background()
+	if err := ApplyFresh(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var oldSchemaExists bool
+	if err := db.Get(&oldSchemaExists, `SELECT to_regnamespace('booking_v2_' || md5(current_schema())) IS NOT NULL`); err != nil || oldSchemaExists {
+		t.Fatalf("fresh install created a retired schema: %t, %v", oldSchemaExists, err)
+	}
+	for version, checksum := range retiredMigrationChecksums {
+		if _, err := db.Exec(`INSERT INTO schema_migrations(version,checksum) VALUES($1,$2)`, version, checksum); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Apply(ctx, db, false); err != nil {
+		t.Fatalf("known retired history blocked migrations: %v", err)
+	}
+	if err := Check(ctx, db); err != nil {
+		t.Fatalf("known retired history blocked readiness: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE schema_migrations SET checksum=$1 WHERE version=$2`, strings.Repeat("0", 64), "0061_trip_inventory_items.sql"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(ctx, db, false); err == nil {
+		t.Fatal("migrations accepted altered retired history")
+	}
+	if err := Check(ctx, db); err == nil {
+		t.Fatal("readiness accepted altered retired history")
+	}
+}
+
 func TestEmptyDatabaseBootstrapAndRepeat(t *testing.T) {
 	db := testdb.Open(t, "")
 	ctx := context.Background()

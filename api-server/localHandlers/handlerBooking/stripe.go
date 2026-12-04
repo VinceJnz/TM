@@ -2,11 +2,8 @@ package handlerBooking
 
 import (
 	"api-server/v2/app/services/checkout"
-	"api-server/v2/app/services/inventorycheckout"
 	"api-server/v2/app/services/notifications"
-	"api-server/v2/internal/bookingschema"
 	"api-server/v2/localHandlers/helpers"
-	"api-server/v2/modelMethods/parallelbooking"
 	"api-server/v2/modelMethods/paymentLedger"
 	"database/sql"
 	"encoding/json"
@@ -395,32 +392,12 @@ func (h *Handler) CheckoutWebhook(w http.ResponseWriter, r *http.Request) {
 	if event.Created > 0 {
 		paidAt = time.Unix(event.Created, 0)
 	}
-	session := checkout.Session{
+	replay, err := checkout.New(h.appConf.Db, h.appConf.PaymentSvc).FinalizeWebhook(r.Context(), event.ID, checkout.Session{
 		ID: checkoutSession.ID, AttemptID: checkoutSession.Metadata["tm_attempt"],
 		State: string(checkoutSession.Status), Currency: string(checkoutSession.Currency),
 		Mode: string(checkoutSession.Mode), Amount: checkoutSession.AmountTotal,
 		Paid: checkoutSession.PaymentStatus == stripe.CheckoutSessionPaymentStatusPaid,
-	}
-	if strings.HasPrefix(session.AttemptID, "v2-") {
-		var schema string
-		err := h.appConf.Db.GetContext(r.Context(), &schema, "SELECT current_schema()")
-		if err == nil {
-			service := inventorycheckout.Service{Store: parallelbooking.Store{DB: h.appConf.Db, Schema: bookingschema.Name(schema)}}
-			err = service.Finalize(r.Context(), event.ID, session, paidAt)
-		}
-		if errors.Is(err, parallelbooking.ErrInventoryPayment) {
-			http.Error(w, "Invalid inventory payment", http.StatusBadRequest)
-			return
-		}
-		if err != nil {
-			logWebhookEvent("inventory_finalization_failed", map[string]interface{}{"event_id": event.ID, "checkout_session_id": checkoutSession.ID})
-			http.Error(w, "Inventory payment finalization failed; retry required", http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	replay, err := checkout.New(h.appConf.Db, h.appConf.PaymentSvc).FinalizeWebhook(r.Context(), event.ID, session, paidAt)
+	}, paidAt)
 	switch {
 	case errors.Is(err, checkout.ErrUnpaidWebhook), errors.Is(err, checkout.ErrWebhookCurrency):
 		http.Error(w, err.Error(), http.StatusBadRequest)

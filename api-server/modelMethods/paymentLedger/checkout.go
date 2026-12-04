@@ -19,7 +19,6 @@ type Attempt struct {
 	Title       string         `db:"title"`
 	Description string         `db:"description"`
 	Domain      string         `db:"domain"`
-	ReturnURL   string         `db:"-"`
 	Expires     time.Time      `db:"expires_at"`
 	SessionID   sql.NullString `db:"session_id"`
 	URL         sql.NullString `db:"checkout_url"`

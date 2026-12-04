@@ -214,8 +214,6 @@ and [operational monitoring](docs/operations-monitoring.md).
 
 ### Proposed shared Cost Groups and Fee Rates
 
-The [parallel booking system](#11-parallel-booking-system) uses explicit product variants as its pricing direction. The Cost Group design below records the earlier proposal and existing rate data that can seed the new catalogue.
-
 Use a shared Cost Group lookup and a typed Fee Rate table for trip fees, membership dues, and equipment hire. A Cost Group belongs to a fee type and identifies a rate schedule. Multiple trips, membership offerings, or hire items can share a group of the appropriate type. Enforce that type when assigning a group.
 
 Each fee rate belongs to a Cost Group and records its amount, currency, charging unit, and applicable pricing choices. Use enum values or foreign keys to lookup records for all choice fields. For inapplicable choices, store a defined `N/A` enum value or the ID of a reserved `N/A` lookup record. Keep those records protected and exclude them from unrelated selectors. The fee editor fills in `N/A` based on fee type, and PostgreSQL enforces which fields require `N/A` or an applicable choice. A fallback such as `Any season`, if introduced, has its own value and explicit matching priority.
@@ -647,7 +645,13 @@ Coordinate the 0033 and 0034 migrations and API replacement to limit downtime. U
 release procedure for production. Recheck schema compatibility
 before rollback; do not restore old financial data to simplify an application rollback.
 
-## 10. Keeping future sessions consistent
+## 10. Removed booking experiment
+
+The original booking, pricing, and payment workflows are the application baseline. The parallel trial implementation and its executable migrations were removed. Fresh installations use the original schema through migration 0042 and skip the retired migration numbers 0043 through 0061. Existing databases may contain those ledger entries and the trial's stored records. The migration runner and readiness check accept each retired entry only when its original checksum matches. This code removal does not alter stored data.
+
+Verification on 4 December 2026 covered the API and PostgreSQL tests, Go vet, the Go and TinyGo client builds, WASM package tests, and packaged Chromium checks. A disposable database created by the previous release also passed the cleaned migration runner and runtime checks while preserving the retired schema and its ledger entries.
+
+## 11. Keeping future sessions consistent
 
 1. Read `AGENTS.md`, this quick context and the section relevant to the task. Open
    detailed runbooks/source only as needed; do not reconstruct the entire chat history.
@@ -660,109 +664,3 @@ before rollback; do not restore old financial data to simplify an application ro
    limitations with the implementation. Keep secrets and real user data out of examples.
 6. For future architecture reviews, distinguish completed fixes from new findings,
    residual compatibility code and external operational acceptance work.
-
-## 11. Parallel booking system
-
-The replacement booking area lives alongside the current workflows until the owner requests retirement. It shares accounts, sessions, and grant infrastructure. The new store uses schema-qualified SQL in `booking_v2` for the default `public` installation. Installations with separate application schemas use a deterministic companion namespace for each application schema.
-
-### First milestone
-
-Migration 0043 adds trips and attendance plus separate `bookingV2` and `bookingV2Organiser` capabilities. The **Bookings (New)** menu lists free day trips and the member’s attendance. **Trips (New)** lets an organiser publish a trip as its leader, enter fitness and gear requirements, and load a roster. Own-scope roster access is restricted to the assigned leader. Each member can confirm their own attendance once or cancel it. This milestone supports self-booking and display of requirements. The current booking, pricing, and checkout paths remain available.
-
-Apply the pending booking migrations with the migration owner, grant the configured runtime role access, and verify that role with `tm-migrate -check-runtime` before replacing the API image. These migrations have no declared compatibility floor. Coordinate the schema upgrade and API replacement. The release smoke uses synthetic trips and checks both navigation and confirmation.
-
-Release verification passed on 1 December 2026 with standard Go and TinyGo builds, WASM tests, Linux API and PostgreSQL 17 tests, runtime grant checks, and Chromium against the packaged API. Chromium confirmed free-trip attendance through the new menu and exercised the current booking screens in the same session. The organiser API published a trip and returned its roster on the disposable stack.
-
-Migration 0044 renames the parallel trip and attendance tables to `at_trips` and `at_trip_attendance`. It preserves existing IDs and attendance and backfills each day trip with equal start and end dates. Trip publication accepts a date range, and members see the range before confirming. Joining closes after the start date in New Zealand time. The PostgreSQL migration and attendance tests passed, including the backfill and date-order constraint. The standard Go WASM build passed.
-
-Use the current workflows as the functional baseline for member search, participant forms, roster visibility, access scopes, review, voucher redemption, and payment recovery. Carry forward these agreed differences:
-
-- Require a trip leader. Free attendance confirms without a payment. Show fitness and gear requirements before booking and allow an organiser to require participant acknowledgements.
-- A trip can set aside lodge capacity for individual guests to book by night. Equipment reservations belong to the hirer and can use the trip for context and suggested dates.
-- Customers choose product variants. The server checks eligibility, availability, and the effective price. Preserve finalized quote lines and use vouchers for discounts.
-- Keep the current and replacement interfaces available under separate capabilities until the owner requests the cutover.
-
-Migration 0045 records the booking owner on each attendance row and backfills existing self-bookings. Members can search for registered participants using the trip-scoped lookup, which follows the current member privacy rule. Confirmation commits all selected places in one transaction. A unique trip and participant pair prevents duplicate places. The booking owner can cancel the places they booked. An organiser can set a participant limit and require the booker to acknowledge the fitness and gear requirements for everyone selected. Confirmation records the acknowledgement on each place and serializes confirmations for the trip before checking capacity.
-
-Migration 0046 adds a dedicated inventory capability and catalogue for lodge beds and hire stock. Organisers with inventory administration access can set aside part or all of a lodge for a trip. Each allocation is bounded by the trip dates and all competing allocations are checked against stock on each night before commit.
-
-Migration 0047 adds named lodge and equipment variants and an append-only schedule of prices in NZ cents. The inventory administrator can publish a night rate for lodge stock or a day or week rate for equipment, with an optional members-only restriction.
-
-Migration 0048 adds member-owned lodge and equipment reservations. A member explicitly selects the variant and dates, then reviews a 30-minute quote that stores each charging unit and its rate. Independent hires belong to the hirer. Lodge reservations use general stock or draw from an allocation for a trip the guest is attending. Confirmation rechecks stock against both allocations and confirmed reservations. Only an explicitly zero-priced quote can be confirmed through the free path.
-
-Migration 0049 adds separate inventory checkout attempts and payments. It holds stock before contacting the existing Stripe gateway, reuses the stored request on retry and confirms each verified payment once. The signed webhook dispatches inventory attempts to the inventory checkout service. Recovery checks the provider and releases stock after an authoritative expiry. Migration 0050 adds fixed or percentage inventory vouchers, optional variant restrictions, expiry dates and use limits. A used discount stays attached to the quote and its redemption history.
-
-Migration 0051 adds a separate payments view and provider refund records for reservations. Finance staff enter a refund reference, and the service verifies that it succeeded against the original Stripe session before recording it. Replays are idempotent, partial refunds preserve the reservation, and a full verified refund releases the stock.
-
-Migration 0052 lets inventory variants use the existing membership categories, age groups, and seasons. The selected variant must apply to every booked date. A visitor can make separate reservations when their dates span multiple seasons.
-
-Migration 0053 lets the inventory administrator release unused beds from an allocation. Existing confirmed stays and payment holds keep consuming the underlying lodge stock. An organiser can publish a replacement allocation within the remaining nightly capacity.
-
-The focused PostgreSQL suite verified quote ownership, stock holds and release, signed payment replay and amount checks, voucher use limits, partial and full refund accounting, and seasonal eligibility. The signed payment test uses synthetic evidence. The workstation has Stripe test mode enabled and currently needs a webhook signing secret for automatic local delivery.
-
-Migration 0054 publishes individual, couple, family, youth, and life membership plans. Annual plans cover one year and can be renewed from the previous end date. A life plan has no end date or automatic renewal. Member orders share the payment and voucher machinery while storing coverage separately from lodge and hire stock. Confirmed coverage permits members-only inventory variants without changing the legacy membership status.
-
-Migration 0055 adds explicit trip-entry variants. A trip can keep direct free confirmation or require an entry variant. A quote covers the selected participants at the chosen per-person rate. Checkout holds capacity, and only confirmed places are shown on the roster. Verified expiry or a full refund releases the held places.
-
-Migration 0056 adds optional leader approval. Members can withdraw a waiting request before payment. An assigned leader with the organiser capability, or an any-scope organiser, can approve or decline requests. Approval confirms zero-priced attendance immediately when capacity is available. For paid entry it opens a 24-hour price review before checkout and the payment hold.
-
-The finance view lists open checkout attempts and lets any-scope finance staff check provider status. Operator reconciliation uses the same verified transition as customer and automated recovery.
-
-Focused PostgreSQL checks on 2 December 2026 passed for annual renewal, lifetime eligibility, paid trip capacity and roster confirmation, leader-scoped approval, and open checkout visibility. Go vet, the protected route checks, and the standard Go WASM build passed.
-
-### Remaining milestones
-
-- Keep one source of availability per physical inventory pool when retiring the current booking system.
-
-- Verify the new checkout against Stripe test mode before workstation acceptance.
-- Keep both interfaces available for workstation comparison. Retire current flows and consolidate schemas only after the owner requests replacement.
-
-### Shared booking workspace and pricing administration
-
-Bookings (New) brings Trip, Accommodation and Equipment into one workspace. It retains the existing Reservations (New) URL as a link to booking reviews. Trip attendance uses the trip workflow. From a joined trip, members can book accommodation or hire equipment with suggested dates. Allocated beds are offered to confirmed attendees.
-
-Migration 0057 adds inventory categories, an accommodation location, and versioned edits for an offering's name, location and retirement status. It assigns existing records to Accommodation or Equipment and preserves their IDs, capacity, variants and allocations. Administrators can register more categories that use nightly accommodation or daily and weekly hire. A new booking rule requires a workflow implementation. Retired offerings remain available for administering and fulfilling existing orders.
-
-Pricing (New) lists current rates by category and exposes inline publishing and rate history. It uses the existing inventory, organiser, and membership administration permissions. Inventory rates shown during selection apply to the first charge date. The quote applies the effective rate per charge date and displays the total and any voucher discount before confirmation. Trip entry rates can be scheduled from an effective date and apply when quoting in New Zealand time. Existing quotes retain their original amounts and price lines.
-
-The release checks cover the 0057 backfill, stale offering edits, another organiser's rate permissions, and stored quote amounts across rate revisions. The Chromium smoke publishes NZ$35.50 per night through Pricing (New), then checks that a member sees the configured accommodation category, location, six beds, and an NZ$71.00 two-night total before checkout. The test uses disposable PostgreSQL and synthetic accounts.
-
-On 2 December 2026 the API and PostgreSQL suites, Go vet, WASM tests, and final standard Go package passed. Both compilers built successfully. The final TinyGo package passed the booking and pricing browser scenarios and failed the later Appearance restore check. The standard Go package passed the full browser smoke and was selected for the workstation release.
-
-### Trip editing and publication
-
-Trip administration keeps editing, publication and entry pricing on each trip row. Existing trips start published. New trips can be saved as drafts or published with their initial rate. Unpublishing closes the trip to new attendance and trip-entry quotes while preserving current orders and allowing existing bookings to be managed. Republish the same trip after correcting its details.
-
-Detail and publication changes use a shared trip version and require organiser write access for the assigned trip or any scope. Dates cannot move while the trip has active bookings or lodge allocations. Existing entries protect the booking and acknowledgement rules, and occupancy limits cannot fall below held or booked places. Rate changes append a new effective rate and preserve the price already quoted.
-
-The parallel screens reuse the current trip administration list and inline editors, the schedule filter layout, and the My Bookings card summary and actions. Trip pricing is accessible on the trip row. Inventory and membership rates remain with their offerings and can also be reviewed in the cross-category Pricing list.
-
-Migration 0058 adds the trip publication flag and edit version. It preserves existing trips as published and leaves orders, rates and allocations intact. Apply it with the migration role, refresh runtime grants and verify the role with the packaged image before starting the replacement API.
-
-On 3 December 2026, the API and PostgreSQL tests, Go vet, and WASM package tests passed, and both frontend toolchains built. Chromium verified the shared booking summary, inline inventory and trip editors, narrow trip form layout, and draft, edit, pricing, publish and unpublish actions with synthetic data. The PostgreSQL regression verified that a quote created before unpublishing can still enter checkout at its original price.
-
-### Trip prices and inventory corrections
-
-Add trip shows an optional price per person. A positive amount creates the first entry option with the trip. Members see effective rates before opening a trip and can review the server quote before committing. Inventory variants use a description, SKU, and optional members-only access. Describe the intended season, age range, coverage and other terms in the description. The server calculates the quote using the variant’s charging unit and the rate’s optional seasonal range. Existing structured eligibility rules remain effective for older variants. Variant edits are versioned. Removing a variant closes it to new bookings while preserving existing orders. Inventory rates can be saved as drafts, published, or deleted while still drafts. Seasonal rates store recurring month and day ranges, including ranges that span New Year. Migration 0059 copies configured legacy ranges to existing seasonal rates without changing the season catalogue or saved quotes.
-
-The optional description builder uses the existing season, membership, and age choices and the offering’s coverage units. It saves the generated description as text. Creation can save the variant and its initial price atomically. The SKU is unique among active variants.
-
-On 3 December 2026, PostgreSQL integration tests verified legacy season range migration, SKU uniqueness, atomic creation, draft publication and deletion, and checkout at the saved price after variant retirement. The Go and TinyGo client builds, WASM package tests, and Chromium release checks passed. Chromium exercised the description builder, seasonal draft entry, variant editing and deletion, and price display before confirming trip entry. Apply 0059 with the migration role and verify the runtime grants before starting the new API.
-
-### Trip inventory selection and rate feedback
-
-The description builder restores unambiguous choices from current text and retains stable catalogue IDs in optional JSON metadata when an administrator uses the builder. Manual description text remains authoritative for display. Rate forms retain entered values on errors and show the saved rate on success, including effective and seasonal dates. The current rate remains the rate that applies today.
-
-Migration 0060 adds trip inventory offers, booker-owned selections, and guest and eligibility fields on inventory orders. An organiser can attach catalogue variants to their assigned trip and define additional age-group or membership-category rules for that offer. Creating a lodge allocation also requires the inventory administration write grant. Variants can share the same allocation, or draw from general stock. Equipment uses shared stock. Removing an offer leaves the allocation and existing orders available for administration.
-
-Members explicitly choose a variant for each participant and booking period. The options use catalogue and offer eligibility plus the published rates for the selected dates. Pricing previews are per unit and do not reserve stock. Choices are saved to the booker’s account so they can return after approval or payment. Confirmed attendance for the guest and ownership of the booked place are checked before creating an inventory price review. The inventory order records the guest and snapshots the offer’s eligibility rules. Checkout rechecks the guest, eligibility and stock against this order. The trip entry and inventory orders retain their own quotes, payments and history.
-
-Verification on 3 December 2026 covered the embedded migrations, runtime grants, API and PostgreSQL integration tests, Go vet, both browser toolchains, the WASM package tests, and Chromium on the packaged Go client. The PostgreSQL regression exercised different participant profiles in one trip, private and unrelated participants, stored selections, and concurrent confirmation for the last bed. Chromium reopened the description dropdowns, retained rejected price values, confirmed a scheduled rate, added a cabin variant to a trip, and saved the member’s choice before attendance was confirmed. The checks used synthetic accounts and payment evidence. Apply 0060 with the migration role and verify the runtime grants before starting the replacement API.
-
-### Item-level trip inventory
-
-Trip organisers attach an inventory item once. Bookers choose among its active variants using the catalogue eligibility rules and the effective rates for the requested dates. New variants become available automatically. Lodge variants share the trip's allocations for the item. A stay covered by an active trip allocation draws from those beds. Other dates use general availability.
-
-Migration 0061 groups earlier variant offers by trip and inventory item. It retains the old mappings for reference and keeps the existing allocation, selection and order records. The catalogue variant governs eligibility for new bookings. Existing quotes retain their original price, variant, and any eligibility rules recorded on the order.
-
-Verification on 3 December 2026 covered migration backfill, catalogue eligibility across variants, and simultaneous attempts to confirm the last allocated bed. The API, PostgreSQL, Go vet, WASM and packaged Chromium checks passed. Chromium attached a cabin once and found both published variants, including a second one created after the attachment. Both Go and TinyGo client builds passed.

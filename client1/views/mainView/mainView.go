@@ -16,7 +16,6 @@ import (
 	"client1/v2/views/gmailCertView"
 	"client1/v2/views/myBookingsView"
 	"client1/v2/views/myProfileView"
-	"client1/v2/views/parallelBookingView"
 	"client1/v2/views/paymentsView"
 	"client1/v2/views/questionnaireView"
 	"client1/v2/views/refundsView"
@@ -100,8 +99,6 @@ type menuItemSpec struct {
 func (v *View) buildRootMenuItems() []menuItemSpec {
 	return []menuItemSpec{
 		{title: "My Bookings", apiURL: myBookingsView.ApiURL, element: myBookingsView.New(v.document, v.events, v.appCore)},
-		{title: "Membership (New)", apiURL: parallelBookingView.MembershipResource, element: parallelBookingView.NewMembership(v.document, v.appCore, false)},
-		{title: "Bookings (New)", apiURL: parallelBookingView.MemberResource, element: parallelBookingView.NewReservations(v.document, v.appCore)},
 		{title: "My Profile", apiURL: myProfileView.ApiURL, element: myProfileView.New(v.document, v.events, v.appCore)},
 		{title: "Trip List", apiURL: tripParticipantStatusReport.ApiURL, element: tripParticipantStatusReport.New(v.document, v.events, v.appCore)},
 	}
@@ -113,12 +110,6 @@ func (v *View) buildAdminMenuItems() []menuItemSpec {
 		{title: "Payments", apiURL: paymentsView.ApiURL, element: paymentsView.New(v.document, v.events, v.appCore)},
 		{title: "Questionnaires", apiURL: questionnaireView.ApiURL, element: questionnaireView.New(v.document, v.appCore)},
 		{title: "Refunds", apiURL: refundsView.ApiURL, element: refundsView.New(v.document, v.events, v.appCore)},
-		{title: "Membership Plans (New)", apiURL: parallelBookingView.MembershipAdminResource, element: parallelBookingView.NewMembership(v.document, v.appCore, true)},
-		{title: "Payments (New)", apiURL: parallelBookingView.FinanceResource, element: parallelBookingView.NewFinance(v.document, v.appCore)},
-		{title: "Pricing (New)", apiURL: "/bookingV2Pricing", element: parallelBookingView.NewPricing(v.document, v.appCore)},
-		{title: "Vouchers (New)", apiURL: parallelBookingView.InventoryVoucherResource, element: parallelBookingView.NewInventoryVouchers(v.document, v.appCore)},
-		{title: "Inventory (New)", apiURL: parallelBookingView.InventoryResource, element: parallelBookingView.NewInventory(v.document, v.appCore)},
-		{title: "Trips (New)", apiURL: parallelBookingView.OrganiserResource, element: parallelBookingView.New(v.document, v.appCore, true)},
 		{title: "Trips", apiURL: tripView.ApiURL, element: tripView.New(v.document, v.events, v.appCore)},
 		{title: "User", apiURL: userView.ApiURL, element: userView.New(v.document, v.events, v.appCore)},
 	}
@@ -425,9 +416,6 @@ func (v *View) AddViewItem(title, ApiURL string, menuAction bool, element editor
 		route := v.buildRoute(title, ApiURL)
 		v.routeByTitle[title] = route
 		v.titleByRoute[route] = title
-		if ApiURL == parallelBookingView.MemberResource {
-			v.titleByRoute["/bookingv2reservations"] = title
-		}
 		fetchBtn.Set("href", "#"+route)
 	}
 	fetchBtn.Set("className", "menu-item")

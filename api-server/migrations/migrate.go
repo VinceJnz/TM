@@ -21,7 +21,7 @@ import (
 var files embed.FS
 
 const compatibilityBaseline = "0033_schema_compatibility.sql"
-const Latest = "0061_trip_inventory_items.sql"
+const Latest = "0042_questionnaire_library.sql"
 
 // Future migrations may record the earliest API schema they preserve. An
 // omitted declaration requires a coordinated cutover. Each declaration must
@@ -61,17 +61,23 @@ func Apply(ctx context.Context, db *sqlx.DB, adopt bool) error {
 	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations(version text PRIMARY KEY,checksum text NOT NULL,applied_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		return err
 	}
-	var recorded []string
-	if err := conn.SelectContext(ctx, &recorded, "SELECT version FROM schema_migrations"); err != nil {
+	var recorded []appliedMigration
+	if err := conn.SelectContext(ctx, &recorded, "SELECT version,checksum FROM schema_migrations"); err != nil {
 		return err
 	}
 	known := map[string]bool{}
 	for _, name := range Names() {
 		known[name] = true
 	}
-	for _, name := range recorded {
-		if !known[name] {
-			return fmt.Errorf("unknown database migration: %s", name)
+	for _, entry := range recorded {
+		if checksum, retired := retiredMigrationChecksums[entry.Version]; retired {
+			if entry.Checksum != checksum {
+				return fmt.Errorf("migration checksum changed: %s", entry.Version)
+			}
+			continue
+		}
+		if !known[entry.Version] {
+			return fmt.Errorf("unknown database migration: %s", entry.Version)
 		}
 	}
 	for _, name := range Names() {
@@ -182,6 +188,12 @@ func checkApplied(recorded []appliedMigration, checksums map[string]string) erro
 				return errors.New("database migration checksum mismatch")
 			}
 			matched++
+			continue
+		}
+		if checksum, retired := retiredMigrationChecksums[entry.Version]; retired {
+			if entry.Checksum != checksum {
+				return errors.New("database migration checksum mismatch")
+			}
 			continue
 		}
 		_, knownFloor := checksums[entry.CompatibleSince.String]
