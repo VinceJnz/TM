@@ -21,7 +21,7 @@ func (h *Handler) membershipWebhook(w http.ResponseWriter, r *http.Request, sess
 			http.Error(w, "membership checkout has not expired", http.StatusBadRequest)
 			return
 		}
-		err = store.ExpireCheckout(r.Context(), id, occurredAt)
+		err = store.ExpireCheckout(r.Context(), id, session.ID, occurredAt)
 	} else {
 		paid := session.PaymentStatus == stripe.CheckoutSessionPaymentStatusPaid ||
 			(session.AmountTotal == 0 && session.PaymentStatus == stripe.CheckoutSessionPaymentStatusNoPaymentRequired)

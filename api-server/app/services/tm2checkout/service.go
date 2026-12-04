@@ -18,8 +18,9 @@ type Service struct {
 }
 
 type Result struct {
-	State       string `json:"state"`
-	CheckoutURL string `json:"checkout_url,omitempty"`
+	State           string `json:"state"`
+	CheckoutURL     string `json:"checkout_url,omitempty"`
+	ManualPaymentID int64  `json:"manual_payment_id,omitempty"`
 }
 
 var ErrPaymentUnavailable = errors.New("TM2 booking payment unavailable")

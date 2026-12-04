@@ -38,7 +38,7 @@ func TestMembershipCheckoutUsesFrozenOffer(t *testing.T) {
 		VariantName: "Standard", CheckoutEmail: "synthetic@example.test",
 		CheckoutExpires: time.Now().Add(time.Hour),
 	}
-	if url, err := gateway.CreateMembershipCheckout(context.Background(), purchase); err != nil || url != "https://checkout.example.test" {
+	if id, url, err := gateway.CreateMembershipCheckout(context.Background(), purchase); err != nil || id == "" || url != "https://checkout.example.test" {
 		t.Fatal(url, err)
 	}
 }

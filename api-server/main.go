@@ -192,6 +192,7 @@ func buildRouter(app *appCore.Config) *mux.Router {
 
 	handlerAppearance.Register(app, r, protected)
 	handlerTM2Cycles.Register(app, protected)
+	handlerTM2Cycles.RegisterManualPayments(app, protected)
 	handlerTM2Events.Register(app, protected)
 	handlerTM2Events.RegisterResponses(app, protected)
 	handlerTM2Catalogue.Register(app, protected)

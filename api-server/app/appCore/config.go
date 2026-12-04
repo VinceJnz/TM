@@ -113,9 +113,12 @@ func (c *Config) Run(ctx context.Context) error {
 			var workers sync.WaitGroup
 			workers.Go(func() { checkout.New(c.Db, c.PaymentSvc).RunRecovery(paymentCtx) })
 			if c.PaymentSvc.Client != nil {
+				store := tm2bookings.Store{DB: c.Db}
 				workers.Go(func() {
-					tm2checkout.RunCancellationRefunds(paymentCtx, tm2bookings.Store{DB: c.Db}, c.PaymentSvc)
+					tm2checkout.RunCancellationRefunds(paymentCtx, store, c.PaymentSvc)
 				})
+				workers.Go(func() { tm2checkout.RunCheckoutRecovery(paymentCtx, store, c.PaymentSvc, true) })
+				workers.Go(func() { tm2checkout.RunCheckoutRecovery(paymentCtx, store, c.PaymentSvc, false) })
 			}
 			workers.Wait()
 		}()

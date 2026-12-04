@@ -620,6 +620,21 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   const overlap = await request(cyclePath, 'POST', {starts_on:'2028-09-30', ends_on:'2028-10-02'}, adminCookie);
   assert.equal(overlap.status,409,'overlapping cycle was accepted');
   assert.equal(JSON.parse(overlap.body).error.code,'membership_cycle_overlap');
+  const manualPaymentPath = `${prefix}/tm2/manual-membership-payments`;
+  assert.equal((await request(manualPaymentPath, 'GET', undefined, limitedCookie)).status,403,
+    'a member obtained manual payments administration');
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2manualmembershippayments'"});
+  const manualRecord = "Array.from(document.querySelectorAll('#mainContent .tm-admin-record')).find(r=>r.getClientRects().length&&r.textContent.includes('Manual sample membership'))";
+  await waitUI(`(${manualRecord})?.textContent.includes('NZ$0.21')===true`,'exact manual membership amount did not load');
+  await send('Runtime.evaluate',{expression:`Array.from((${manualRecord}).querySelectorAll('button')).find(b=>b.textContent==='Record payment received').click()`});
+  await waitUI("!!document.querySelector('#tm2-manual-payment')",'manual payment confirmation did not open');
+  await send('Runtime.evaluate',{expression:`(() => {
+    document.querySelector('#tm2-manual-amount').value='0.21';
+    document.querySelector('#tm2-manual-received').value='2026-12-04';
+    document.querySelector('#tm2-manual-deposit-reference').value='synthetic browser deposit';
+    document.querySelector('#tm2-manual-payment').requestSubmit();
+  })()`});
+  await waitUI(`(${manualRecord})?.textContent.includes('Received 2026-12-04')===true`,'manual payment did not confirm the membership');
   await send('Runtime.evaluate',{expression:"location.hash='/'"});
   await waitUI("location.hash==='#/' && document.querySelector('#closeAdminPage').hidden",'return to Home before testing Payments');
   await send('Runtime.evaluate',{expression:"location.hash='/payments'"});

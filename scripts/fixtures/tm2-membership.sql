@@ -172,3 +172,27 @@ EXCEPTION WHEN SQLSTATE 'TM002' THEN
     NULL;
 END
 $purchase_test$;
+
+-- Synthetic deposit awaiting administrator confirmation in the browser test.
+DO $manual_fixture$
+DECLARE
+    product_id bigint;
+    variant_id bigint;
+    current_cycle bigint;
+    purchase_id bigint;
+BEGIN
+    INSERT INTO tm2.products (name,visibility,state) VALUES ('Manual sample membership','authenticated','published')
+    RETURNING id INTO product_id;
+    INSERT INTO tm2.variants (product_id,name,price_minor,currency,charge_unit,stock_code)
+    VALUES (product_id,'Sample term',25,'NZD','membership_term','TM2-SAMPLE-MANUAL')
+    RETURNING id INTO variant_id;
+    INSERT INTO tm2.variant_rates (product_id,variant_id,age_group_id,is_member)
+    SELECT product_id,variant_id,id,false FROM et_user_age_groups WHERE lower(age_group)='adult';
+    SELECT id INTO STRICT current_cycle FROM tm2.membership_cycles WHERE starts_on='2026-10-01';
+    SELECT tm2.start_manual_membership_payment(2,current_cycle,variant_id,21,'2026-12-04','2027-10-01','2026-12-04 09:00:00+13')
+    INTO purchase_id;
+    IF purchase_id IS NULL THEN
+        RAISE EXCEPTION 'Could not prepare synthetic manual membership';
+    END IF;
+END
+$manual_fixture$;

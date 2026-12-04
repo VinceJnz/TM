@@ -14,7 +14,7 @@ import (
 	"github.com/stripe/stripe-go/v84/checkout/session"
 )
 
-func (g *Gateway) CreateMembershipCheckout(ctx context.Context, purchase tm2cycles.Purchase) (string, error) {
+func (g *Gateway) CreateMembershipCheckout(ctx context.Context, purchase tm2cycles.Purchase) (string, string, error) {
 	result, err := g.createTM2Checkout(ctx, tm2Checkout{
 		ID: purchase.ID, Amount: purchase.AmountMinor, Currency: purchase.Currency,
 		Title: purchase.ProductName + " – " + purchase.VariantName, Email: purchase.CheckoutEmail,
@@ -22,9 +22,9 @@ func (g *Gateway) CreateMembershipCheckout(ctx context.Context, purchase tm2cycl
 		KeyPrefix: "tm2-membership-", MetadataKey: "tm2_membership_purchase",
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return result.URL, nil
+	return result.ID, result.URL, nil
 }
 
 func (g *Gateway) CreateTM2BookingCheckout(ctx context.Context, attempt tm2bookings.PaymentAttempt) (string, string, error) {

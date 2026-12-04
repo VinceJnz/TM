@@ -706,12 +706,11 @@ gap never qualifies for member pricing.
 Migration 0070 exposes the restricted checkout operations to the runtime role.
 The member menu lists offers and starts card checkout. Stripe retries use a
 purchase-specific idempotency key, and signed membership events use the
-membership ledger. Verified expiry releases the pending purchase. A purchase
-whose provider session was never created or whose expiry notification was
-missed still requires an operational reconciliation workflow.
+membership ledger. Verified expiry releases the pending purchase. The later
+TM2 checkout recovery worker also handles missing responses and webhooks.
 
-Checkout closes new attempts during the last 31 minutes of the local day so
-Stripe can open a session with enough time before the quote expires at midnight.
+Card checkout closes new membership attempts during the last 31 minutes of
+the local day so Stripe can open a session before the quote expires at midnight.
 
 Stock pools track physical capacity independently of pricing variants.
 Exclusive event dates reserve the product, while dated participant lines
@@ -795,6 +794,20 @@ releases that participant's capacity and preserves the rest of the booking.
 Refunds are queued against the original payment under the same booking lock.
 The worker matches provider refunds to the original payment intent and
 recovers lost responses using an operation key.
+
+Migration 0081 reconciles pending membership and event or direct booking
+checkout attempts. It records the provider session when available, or
+looks it up by the frozen attempt and creation window after a lost response.
+Recovery verifies the provider amount, currency, and captured payment time.
+A complete provider search can release an unattached attempt after expiry and
+the grace period. Membership terms that cost zero confirm without Stripe.
+
+Migration 0082 handles exact positive membership fees below NZ$0.50. The
+member receives a manual payment reference and the prorated amount remains
+unchanged. An administrator records the exact amount, date received, and
+unique deposit reference. The same transaction records the payment and
+updates membership validity. The manual queue is separate from Stripe
+checkout recovery.
 
 The schema migrations require an API cutover and runtime grant refresh.
 

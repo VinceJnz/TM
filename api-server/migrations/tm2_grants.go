@@ -12,8 +12,6 @@ import (
 var tm2RuntimeFunctions = []string{
 	"membership_offers(integer,date)",
 	"start_membership_checkout(integer,bigint,bigint,bigint,text,date,date,timestamptz)",
-	"finalize_membership_purchase(bigint,text,bigint,text,timestamptz)",
-	"expire_membership_checkout(bigint,timestamptz)",
 	"create_event_draft(text,text,integer,integer,timestamptz,timestamptz,text,timestamptz,timestamptz,timestamptz,integer,integer)",
 	"reserve_event_product(bigint,bigint,bigint[],boolean)",
 	"create_catalogue_product(jsonb)",
@@ -44,6 +42,15 @@ var tm2RuntimeFunctions = []string{
 	"cancel_event_participant(bigint,bigint,integer,bigint,bigint,text)",
 	"claim_cancellation_refund()",
 	"record_cancellation_refund(bigint,text,text)",
+	"attach_membership_checkout(bigint,text)",
+	"finalize_verified_membership_checkout(bigint,text,bigint,text,timestamptz)",
+	"expire_verified_membership_checkout(bigint,text,timestamptz)",
+	"complete_free_membership_checkout(integer,bigint,bigint,text,date,date,timestamptz)",
+	"claim_checkout_recovery(boolean)",
+	"close_uncreated_checkout(bigint,boolean)",
+	"start_manual_membership_payment(integer,bigint,bigint,bigint,date,date,timestamptz)",
+	"manual_membership_payments_for(integer)",
+	"record_manual_membership_payment(bigint,integer,bigint,date,text)",
 }
 
 var tm2ReadTables = []string{"events", "questionnaires", "questionnaire_revisions"}
@@ -75,6 +82,8 @@ func grantTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 	}
 	if _, err := tx.ExecContext(ctx, "REVOKE EXECUTE ON FUNCTION "+schema+
 		".reserve_event_product_dates(bigint,bigint,bigint[],boolean), "+schema+
+		".finalize_membership_purchase(bigint,text,bigint,text,timestamptz), "+schema+
+		".expire_membership_checkout(bigint,timestamptz), "+schema+
 		".prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz) FROM "+name); err != nil {
 		return err
 	}
@@ -125,17 +134,20 @@ func checkTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 			return errors.New("unexpected effective privileges for TM2 functions")
 		}
 	}
-	err = tx.GetContext(ctx, &allowed, `SELECT NOT has_function_privilege($1,$2,'EXECUTE')
-		AND NOT has_function_privilege($1,$3,'EXECUTE')
-		AND NOT has_function_privilege($1,$4,'EXECUTE')`, role,
-		pq.QuoteIdentifier(namespace)+".reserve_event_product_dates(bigint,bigint,bigint[],boolean)",
-		pq.QuoteIdentifier(namespace)+".prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz)",
-		pq.QuoteIdentifier(namespace)+".event_participant_eligibility(integer,integer,date,date)")
+	err = tx.GetContext(ctx, &allowed, `SELECT NOT EXISTS (
+		SELECT 1 FROM unnest($2::text[]) AS signatures(signature) WHERE has_function_privilege($1,signature,'EXECUTE')
+	)`, role, pq.Array([]string{
+		pq.QuoteIdentifier(namespace) + ".reserve_event_product_dates(bigint,bigint,bigint[],boolean)",
+		pq.QuoteIdentifier(namespace) + ".prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz)",
+		pq.QuoteIdentifier(namespace) + ".event_participant_eligibility(integer,integer,date,date)",
+		pq.QuoteIdentifier(namespace) + ".finalize_membership_purchase(bigint,text,bigint,text,timestamptz)",
+		pq.QuoteIdentifier(namespace) + ".expire_membership_checkout(bigint,timestamptz)",
+	}))
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return errors.New("runtime can bypass TM2 stock or participant checks")
+		return errors.New("runtime can bypass TM2 stock, eligibility, or payment checks")
 	}
 	return nil
 }

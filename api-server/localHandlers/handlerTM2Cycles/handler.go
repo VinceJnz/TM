@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"api-server/v2/app/appCore"
+	"api-server/v2/app/services/tm2checkout"
 	"api-server/v2/localHandlers/helpers"
 	"api-server/v2/modelMethods/tm2cycles"
 	"github.com/gorilla/mux"
@@ -29,10 +30,6 @@ func (h handler) checkout(w http.ResponseWriter, r *http.Request) {
 	if user == nil {
 		return
 	}
-	if h.app.PaymentSvc == nil || h.app.PaymentSvc.Client == nil {
-		helpers.WriteError(w, http.StatusServiceUnavailable, "payment_unavailable", "Membership checkout is unavailable.")
-		return
-	}
 	var input tm2cycles.PurchaseRequest
 	if err := helpers.DecodeJSONBody(r, &input); err != nil {
 		helpers.WriteError(w, http.StatusBadRequest, "invalid_request", "Invalid membership offer.")
@@ -40,26 +37,29 @@ func (h handler) checkout(w http.ResponseWriter, r *http.Request) {
 	}
 	start, startErr := time.Parse(time.DateOnly, input.StartsOn)
 	end, endErr := time.Parse(time.DateOnly, input.EndsOn)
-	if input.CycleID <= 0 || input.VariantID <= 0 || input.AmountMinor < 0 || len(input.Currency) != 3 ||
+	if input.CycleID <= 0 || input.VariantID <= 0 || input.AmountMinor < 0 || input.Currency != "NZD" ||
 		startErr != nil || endErr != nil || start.Year() < 1 || !end.After(start) {
 		helpers.WriteError(w, http.StatusUnprocessableEntity, "invalid_offer", "Select a valid membership offer.")
 		return
 	}
-	purchase, err := h.store.StartCheckout(r.Context(), user.UserID, input, time.Now().Truncate(time.Second))
+	service := tm2checkout.MembershipService{Store: h.store}
+	if h.app.PaymentSvc != nil && h.app.PaymentSvc.Client != nil {
+		service.Provider = h.app.PaymentSvc
+	}
+	result, err := service.Start(r.Context(), user.UserID, input)
 	if errors.Is(err, sql.ErrNoRows) {
 		helpers.WriteError(w, http.StatusConflict, "offer_unavailable", "This offer is unavailable. Refresh membership offers before trying again.")
+		return
+	}
+	if errors.Is(err, tm2checkout.ErrPaymentUnavailable) {
+		helpers.WriteError(w, http.StatusServiceUnavailable, "payment_unavailable", "Membership checkout is unavailable. Please retry.")
 		return
 	}
 	if err != nil {
 		helpers.WriteDataError(w, err)
 		return
 	}
-	checkoutURL, err := h.app.PaymentSvc.CreateMembershipCheckout(r.Context(), purchase)
-	if err != nil {
-		helpers.WriteError(w, http.StatusServiceUnavailable, "payment_unavailable", "Membership checkout is unavailable. Please retry.")
-		return
-	}
-	helpers.WriteJSON(w, http.StatusOK, map[string]string{"checkout_url": checkoutURL})
+	helpers.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h handler) offers(w http.ResponseWriter, r *http.Request) {

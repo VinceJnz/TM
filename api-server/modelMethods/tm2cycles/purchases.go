@@ -47,17 +47,36 @@ func (s Store) StartCheckout(ctx context.Context, owner int, input PurchaseReque
 
 func (s Store) FinalizeCheckout(ctx context.Context, purchaseID int64, sessionID string, amount int64, currency string, paidAt time.Time) (bool, error) {
 	var settled bool
-	function, err := s.function(ctx, "finalize_membership_purchase")
+	function, err := s.function(ctx, "finalize_verified_membership_checkout")
 	if err == nil {
 		err = s.DB.GetContext(ctx, &settled, "SELECT "+function+"($1,$2,$3,$4,$5)", purchaseID, sessionID, amount, currency, paidAt)
 	}
 	return settled, err
 }
 
-func (s Store) ExpireCheckout(ctx context.Context, purchaseID int64, expiredAt time.Time) error {
-	function, err := s.function(ctx, "expire_membership_checkout")
+func (s Store) ExpireCheckout(ctx context.Context, purchaseID int64, sessionID string, expiredAt time.Time) error {
+	function, err := s.function(ctx, "expire_verified_membership_checkout")
 	if err == nil {
-		_, err = s.DB.ExecContext(ctx, "SELECT "+function+"($1,$2)", purchaseID, expiredAt)
+		_, err = s.DB.ExecContext(ctx, "SELECT "+function+"($1,$2,$3)", purchaseID, sessionID, expiredAt)
 	}
 	return err
+}
+
+func (s Store) AttachCheckout(ctx context.Context, purchaseID int64, sessionID string) (bool, error) {
+	var attached bool
+	function, err := s.function(ctx, "attach_membership_checkout")
+	if err == nil {
+		err = s.DB.GetContext(ctx, &attached, "SELECT COALESCE("+function+"($1,$2),false)", purchaseID, sessionID)
+	}
+	return attached, err
+}
+
+func (s Store) CompleteFreeCheckout(ctx context.Context, owner int, input PurchaseRequest, confirmedAt time.Time) (bool, error) {
+	var settled bool
+	function, err := s.function(ctx, "complete_free_membership_checkout")
+	if err == nil {
+		err = s.DB.GetContext(ctx, &settled, "SELECT "+function+"($1,$2,$3,$4,$5::date,$6::date,$7)",
+			owner, input.CycleID, input.VariantID, input.Currency, input.StartsOn, input.EndsOn, confirmedAt)
+	}
+	return settled, err
 }
