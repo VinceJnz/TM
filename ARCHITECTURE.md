@@ -695,6 +695,20 @@ must enforce availability and refund limits. Questionnaire response access
 belongs to the assigned leader through the event and the designated committee
 afterward.
 
+### Agreed TM2 operating policies
+
+- Seed any-scope management grants for the built-in Admin and SysAdmin groups
+  as TM2 routes become available. Committee membership and the relevant
+  capability control post-event access to sensitive responses and negotiated
+  refund exceptions, independently of general administration grants.
+- A participant cancellation at or after event start carries the full fee.
+  A committee member can record an exception and authorize a refund with an
+  audit record of the actor, reason, and amount.
+- Retain sensitive answers for six months after event end by default. Make
+  the period configurable, suspend deletion while a dispute is open, and
+  resume expiry review when it closes. Preserve booking and financial history
+  when expired questionnaire answers are deleted.
+
 ## 12. Keeping future sessions consistent
 
 1. Read `AGENTS.md`, this quick context and the section relevant to the task. Open
