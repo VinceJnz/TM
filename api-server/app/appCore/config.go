@@ -8,6 +8,7 @@ import (
 	"api-server/v2/app/services/notifications"
 	"api-server/v2/migrations"
 	notificationStore "api-server/v2/modelMethods/notifications"
+	"api-server/v2/modelMethods/tm2events"
 	"api-server/v2/models"
 	"context"
 	"errors"
@@ -189,6 +190,9 @@ func (c *Config) startTokenCleanupJob(parent context.Context) {
 			defer cancel()
 			if _, err := c.Db.ExecContext(job, "DELETE FROM st_token WHERE valid_to<CURRENT_TIMESTAMP"); err != nil && ctx.Err() == nil {
 				log.Print("token cleanup failed")
+			}
+			if _, err := (tm2events.Store{DB: c.Db}).PurgeExpiredResponses(job, 500); err != nil && ctx.Err() == nil {
+				log.Print("TM2 questionnaire response retention deferred")
 			}
 		}
 		cleanup()

@@ -880,6 +880,18 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await waitUI("!!document.querySelector('#tm2-booking-payment')",'direct checkout review did not appear');
   await send('Runtime.evaluate',{expression:"document.querySelector('#tm2-booking-payment').requestSubmit()"});
   await waitUI(`(${freeRow})?.textContent.includes('Confirmed')===true`,'free booking did not confirm');
+  const responsePath = `${prefix}/tm2/event-responses`;
+  const responseEvents = await request(responsePath, 'GET', undefined, adminCookie);
+  const leaderEvent = JSON.parse(responseEvents.body).find(event=>event.name==='Browser TM2 event');
+  assert(leaderEvent?.id, 'leader could not find the event questionnaire responses');
+  assert.equal((await request(`${responsePath}/${leaderEvent.id}`, 'GET', undefined, limitedCookie)).status,403,
+    'a member without the response capability obtained participant responses');
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2eventresponses'"});
+  const responseRow = "Array.from(document.querySelectorAll('#mainContent .tm-disclosure')).find(b=>b.getClientRects().length>0&&b.textContent.includes('Browser TM2 event'))";
+  await waitUI(`!!(${responseRow})`,'event leader could not open the responses view');
+  await send('Runtime.evaluate',{expression:`(${responseRow}).click()`});
+  const responsePanel = `document.getElementById((${responseRow}).getAttribute('aria-controls'))`;
+  await waitUI(`(${responsePanel})?.querySelector('.tm-empty')!=null`,'response panel did not load the empty confirmed roster');
   for (const [route, view, detail] of flatRecordCases) {
     const row = `Array.from(document.getElementById(${JSON.stringify(view+'View.Div')})?.querySelectorAll('.tm-admin-record') || []).find(row=>row.getClientRects().length>0)`;
     await send('Runtime.evaluate',{expression:`location.hash='/${route}'`});

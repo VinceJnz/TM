@@ -35,6 +35,10 @@ var tm2RuntimeFunctions = []string{
 	"event_participant_offers(bigint,integer,integer,date)",
 	"search_event_participants(integer,text)",
 	"create_event_booking_draft(bigint,integer,bigint,jsonb)",
+	"accessible_response_events(integer)",
+	"read_event_responses(bigint,integer,bigint,integer)",
+	"set_event_response_hold(bigint,integer,boolean)",
+	"purge_expired_event_responses(integer)",
 }
 
 var tm2ReadTables = []string{"events", "questionnaires", "questionnaire_revisions"}

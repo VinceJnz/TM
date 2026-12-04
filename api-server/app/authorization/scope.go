@@ -21,6 +21,8 @@ func SupportsScope(resource, method, scope string) bool {
 			return method == "GET" || method == "POST"
 		case "tm2bookings":
 			return method == "GET" || method == "POST"
+		case "tm2eventresponses":
+			return method == "GET" || method == "PUT"
 		case "trips":
 			return method == "POST" || method == "PUT" || method == "DELETE"
 		}

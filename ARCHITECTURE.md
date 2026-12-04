@@ -778,11 +778,16 @@ membership are evaluated on the local event start date. Each participant's
 half-open dates determine their charge. Checkout rechecks eligibility before
 claiming stock. Booking summaries exclude questionnaire answers.
 
+Migration 0079 adds an audited questionnaire response view. Until the event
+ends, the assigned leader can read answers for active, confirmed participants.
+Afterward only the designated committee can read retained answers. The
+period uses the event's local calendar and defaults to six months. The
+committee can pause deletion by opening a dispute. The expiry job deletes
+only response payloads and preserves the access log, participants, and
+financial records. Draft answers stay out of the response view.
+
 The schema migrations require an API cutover and runtime grant refresh.
-Participant cancellation, refund and answer-retention workflows are pending.
-Questionnaire response access
-belongs to the assigned leader through the event and the designated committee
-afterward.
+Participant cancellation and refund workflows are pending.
 
 ### Agreed TM2 operating policies
 
