@@ -19,6 +19,28 @@ func Register(app *appCore.Config, router *mux.Router) {
 	h := handler{app: app, store: tm2cycles.Store{DB: app.Db}}
 	helpers.CapabilityRoute(router, "/tm2/membership-cycles", resource, h.list).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, "/tm2/membership-cycles", resource, h.create).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/membership-offers", "tm2MembershipOffers", h.offers).Methods(http.MethodGet)
+}
+
+func (h handler) offers(w http.ResponseWriter, r *http.Request) {
+	session := helpers.RequiredSession(w, r, h.app.SessionIDKey)
+	if session == nil {
+		return
+	}
+	page, ok := helpers.ReadResourcePage(w, r)
+	if !ok {
+		return
+	}
+	if page.Cursor {
+		helpers.WriteError(w, http.StatusBadRequest, "invalid_pagination", "Membership offers use offset pagination.")
+		return
+	}
+	offers, info, err := h.store.Offers(r.Context(), session.UserID, page.Limit, page.Offset)
+	if err != nil {
+		helpers.WriteDataError(w, err)
+		return
+	}
+	helpers.WriteResourcePage(w, offers, info)
 }
 
 type handler struct {

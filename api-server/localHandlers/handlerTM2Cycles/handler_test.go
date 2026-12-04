@@ -23,9 +23,9 @@ func TestMembershipCycleAdministration(t *testing.T) {
 	app.Db = db
 	router := mux.NewRouter()
 	Register(app, router)
-	request := func(method, scope, body string, want int) *httptest.ResponseRecorder {
+	request := func(path, method, scope, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(method, "/tm2/membership-cycles", strings.NewReader(body))
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		if scope != "" {
 			session := &models.Session{UserID: 1, AccessScope: scope}
 			r = r.WithContext(context.WithValue(r.Context(), app.SessionIDKey, session))
@@ -38,15 +38,22 @@ func TestMembershipCycleAdministration(t *testing.T) {
 		return w
 	}
 	const cycle = `{"starts_on":"2026-10-01","ends_on":"2027-10-01"}`
-	request(http.MethodPost, "", cycle, http.StatusUnauthorized)
-	request(http.MethodPost, "own", cycle, http.StatusForbidden)
-	request(http.MethodPost, "any", `{"starts_on":"2026-10-01","ends_on":"2026-10-01"}`, http.StatusUnprocessableEntity)
-	request(http.MethodPost, "any", cycle, http.StatusCreated)
-	request(http.MethodPost, "any", cycle, http.StatusConflict)
-	request(http.MethodPost, "any", `{"starts_on":"2027-10-01","ends_on":"2028-10-01"}`, http.StatusCreated)
-	request(http.MethodGet, "own", "", http.StatusForbidden)
-	list := request(http.MethodGet, "any", "", http.StatusOK)
+	const cycles = "/tm2/membership-cycles"
+	request(cycles, http.MethodPost, "", cycle, http.StatusUnauthorized)
+	request(cycles, http.MethodPost, "own", cycle, http.StatusForbidden)
+	request(cycles, http.MethodPost, "any", `{"starts_on":"2026-10-01","ends_on":"2026-10-01"}`, http.StatusUnprocessableEntity)
+	request(cycles, http.MethodPost, "any", cycle, http.StatusCreated)
+	request(cycles, http.MethodPost, "any", cycle, http.StatusConflict)
+	request(cycles, http.MethodPost, "any", `{"starts_on":"2027-10-01","ends_on":"2028-10-01"}`, http.StatusCreated)
+	request(cycles, http.MethodGet, "own", "", http.StatusForbidden)
+	list := request(cycles, http.MethodGet, "any", "", http.StatusOK)
 	if !strings.Contains(list.Body.String(), "2027-10-01") {
+		t.Fatal(list.Body.String())
+	}
+	const offers = "/tm2/membership-offers"
+	request(offers, http.MethodGet, "", "", http.StatusUnauthorized)
+	list = request(offers, http.MethodGet, "own", "", http.StatusOK)
+	if strings.TrimSpace(list.Body.String()) != "[]" {
 		t.Fatal(list.Body.String())
 	}
 	var grants int

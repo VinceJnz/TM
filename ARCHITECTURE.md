@@ -689,6 +689,13 @@ INSERT for this table and USAGE on the TM2 schema. Existing cycles are
 immutable through the API. The Administrator menu includes a cycle list and
 date form. Checkout integration and payment finalization are pending.
 
+Migration 0068 adds an account-scoped `GET /tm2/membership-offers` capability.
+The API supplies the signed-in account ID and uses the Auckland calendar date
+for membership quotes. It filters out overlapping paid coverage and checks
+product visibility and age eligibility. The runtime receives execute permission
+on the database function without direct catalogue access. This read route is the
+pricing input for purchase checkout.
+
 Stock pools track physical capacity independently of pricing variants.
 Exclusive event dates reserve the product, while dated participant lines
 determine usage and charges. Eligibility uses age and dated membership at the

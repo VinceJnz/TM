@@ -71,6 +71,28 @@ BEGIN
     IF EXISTS (SELECT 1 FROM tm2.quote_membership(standard_variant, current_cycle, DATE '2027-10-01')) THEN
         RAISE EXCEPTION 'Expired cycle remained quotable';
     END IF;
+    IF (SELECT count(*) FROM tm2.membership_offers(1, DATE '2026-12-04')) <> 1 OR NOT EXISTS (
+        SELECT 1 FROM tm2.membership_offers(1, DATE '2026-12-04')
+        WHERE cycle_id = next_cycle AND amount_minor = 6000
+    ) THEN
+        RAISE EXCEPTION 'Paid member should see only the next annual cycle';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM tm2.membership_offers(2, DATE '2026-12-04')
+        WHERE cycle_id = current_cycle AND amount_minor = 4948
+    ) THEN
+        RAISE EXCEPTION 'Expired member should see the prorated current cycle';
+    END IF;
+    BEGIN
+        UPDATE tm2.products SET visibility = 'restricted'
+        WHERE id = (SELECT product_id FROM tm2.variants WHERE id = standard_variant);
+        IF EXISTS (SELECT 1 FROM tm2.membership_offers(2, DATE '2026-12-04')) THEN
+            RAISE EXCEPTION 'Restricted membership product was exposed';
+        END IF;
+        RAISE SQLSTATE 'TM001';
+    EXCEPTION WHEN SQLSTATE 'TM001' THEN
+        NULL;
+    END;
     BEGIN
         INSERT INTO tm2.membership_cycles (starts_on, ends_on) VALUES ('2027-09-30', '2028-09-30');
         RAISE EXCEPTION 'Overlapping cycle was accepted';

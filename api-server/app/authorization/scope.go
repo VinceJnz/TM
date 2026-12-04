@@ -17,6 +17,8 @@ func SupportsScope(resource, method, scope string) bool {
 			return method == "GET" || method == "POST" || method == "PUT" || method == "DELETE"
 		case "auth":
 			return method == "GET"
+		case "tm2membershipoffers":
+			return method == "GET"
 		case "trips":
 			return method == "POST" || method == "PUT" || method == "DELETE"
 		}
