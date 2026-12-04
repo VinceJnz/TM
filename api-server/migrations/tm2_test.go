@@ -22,11 +22,9 @@ func TestTM2AgeRangesAndNamespace(t *testing.T) {
 		AND to_regclass($2) IS NULL`, namespace+".events", namespace+".age_ranges"); err != nil || !valid {
 		t.Fatalf("unexpected TM2 schema: valid=%t: %v", valid, err)
 	}
-	if _, err := db.Exec(`UPDATE et_user_age_groups SET age = CASE age_group
-		WHEN 'adult' THEN '[18,65)'::int4range
-		WHEN 'senior' THEN '[65,)'::int4range END
-		WHERE age_group IN ('adult', 'senior')`); err != nil {
-		t.Fatal(err)
+	var boundary string
+	if err := db.Get(&boundary, `SELECT age_group FROM et_user_age_groups WHERE age @> 65`); err != nil || boundary != "senior" {
+		t.Fatalf("expected age 65 to match senior, got %q: %v", boundary, err)
 	}
 	if _, err := db.Exec(`UPDATE et_user_age_groups SET age = '[17,19)' WHERE age_group = 'youth'`); err == nil {
 		t.Fatal("overlapping age range was accepted")

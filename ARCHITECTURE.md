@@ -657,8 +657,11 @@ Migrations 0062 and 0063 introduce the parallel TM2 schema. The `public`
 application schema uses `tm2`. Other application schemas use `tm2_` followed by
 the MD5 of the application schema name so disposable installations can coexist.
 TM2 references shared accounts and security groups, with age bounds stored in
-`et_user_age_groups.age`. Existing age groups without configured bounds stay
-unset. TM2 has its own events and never links them to legacy trips.
+`et_user_age_groups.age`. Migration 0064 fills unset, uniquely named standard
+bands using the cutoffs in `models.AgeGroupMatches`, assigning each boundary
+birthday to the older band. It skips defaults that conflict with configured
+ranges. Custom categories such as Life are left unset. TM2 has its own events
+and never links them to legacy trips.
 
 The existing Age Groups editor can set or clear a whole-year range. It uses the
 existing catalogue write capability and any scope. Omitting the range from an

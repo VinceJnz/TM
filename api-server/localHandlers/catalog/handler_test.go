@@ -87,7 +87,7 @@ func TestAgeGroupRangeWritesPreserveLegacyEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	ages := store.NewUserAgeGroups(db)
-	age := "[18,65)"
+	age := "[151,160)"
 	created, err := ages.Save(ctx, 0, models.UserAgeGroups{AgeGroup: "Synthetic range", Age: &age})
 	if err != nil || created.Age == nil || *created.Age != age {
 		t.Fatalf("create range: %+v, %v", created, err)
