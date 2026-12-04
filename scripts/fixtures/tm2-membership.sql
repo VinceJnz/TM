@@ -103,3 +103,45 @@ END
 $check$;
 
 COMMIT;
+
+-- Verify ledger transitions without changing the accounts used by browser tests.
+DO $purchase_test$
+DECLARE
+    test_purchase bigint;
+    standard_variant bigint;
+    renewal_cycle bigint;
+    coverage daterange;
+BEGIN
+    SELECT id INTO STRICT standard_variant FROM tm2.variants WHERE stock_code = 'TM2-SAMPLE-MEMBER-ANNUAL';
+    SELECT id INTO STRICT renewal_cycle FROM tm2.membership_cycles WHERE starts_on = '2027-10-01';
+    test_purchase := tm2.prepare_membership_purchase(
+        1, renewal_cycle, standard_variant, 6000, '2027-10-01', '2028-10-01', '2026-12-04 09:00:00+13'
+    );
+    IF test_purchase IS NULL THEN
+        RAISE EXCEPTION 'Eligible renewal was not prepared';
+    END IF;
+    IF tm2.prepare_membership_purchase(
+        1, renewal_cycle, standard_variant, 6000, '2027-10-01', '2028-10-01', '2026-12-04 09:01:00+13'
+    ) IS NOT NULL THEN
+        RAISE EXCEPTION 'Duplicate purchase for the same cycle was accepted';
+    END IF;
+    IF tm2.finalize_membership_purchase(test_purchase, 'test-session', 5999, 'nzd', '2026-12-04 09:02:00+13')
+        OR tm2.finalize_membership_purchase(test_purchase, 'test-session', 6000, 'nzd', '2026-12-05 00:00:00+13') THEN
+        RAISE EXCEPTION 'Mismatched or expired payment was accepted';
+    END IF;
+    IF NOT tm2.finalize_membership_purchase(test_purchase, 'test-session', 6000, 'nzd', '2026-12-04 09:02:00+13') THEN
+        RAISE EXCEPTION 'Matching payment did not finalize';
+    END IF;
+    IF NOT tm2.finalize_membership_purchase(test_purchase, 'test-session', 6000, 'nzd', '2026-12-04 09:02:00+13') THEN
+        RAISE EXCEPTION 'Repeated payment was not recognized';
+    END IF;
+    SELECT membership_validity INTO coverage FROM st_users WHERE id = 1;
+    IF coverage IS DISTINCT FROM '[2026-10-01,2028-10-01)'::daterange
+        OR (SELECT count(*) FROM tm2.membership_terms WHERE purchase_id = test_purchase) <> 1 THEN
+        RAISE EXCEPTION 'Expected exactly one paid term and contiguous coverage';
+    END IF;
+    RAISE SQLSTATE 'TM002';
+EXCEPTION WHEN SQLSTATE 'TM002' THEN
+    NULL;
+END
+$purchase_test$;

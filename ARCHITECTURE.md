@@ -696,6 +696,15 @@ product visibility and age eligibility. The runtime receives execute permission
 on the database function without direct catalogue access. This read route is the
 pricing input for purchase checkout.
 
+Migration 0069 provides an immutable purchase quote and transactional payment
+finalization. It serializes purchase preparation and payment finalization by
+account, validates the settled amount, currency and payment time, and records
+one term per purchase. Contiguous terms extend shared membership validity.
+Where terms are separated by a gap, evaluate paid terms individually so the
+gap never qualifies for member pricing. The purchase functions are available
+to the migration owner for disposable verification. Runtime access, Stripe
+session orchestration, and webhook dispatch still need wiring.
+
 Stock pools track physical capacity independently of pricing variants.
 Exclusive event dates reserve the product, while dated participant lines
 determine usage and charges. Eligibility uses age and dated membership at the
