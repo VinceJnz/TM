@@ -719,6 +719,14 @@ determine usage and charges. Eligibility uses age and dated membership at the
 event start. Participant cancellation records preserve the penalty and refund
 history. Questionnaire answers refer to the booking's pinned revision.
 
+Migration 0071 adds the reservation transaction for dated products. It locks
+the event and product, validates the selected variants, checks for direct
+bookings, and writes the assignment and all reserved dates atomically. A
+Friday-to-Sunday accommodation assignment reserves Friday and Saturday nights
+across every price variant. Equipment day reservations include the last local
+date when the event continues past midnight into that date. The admin API and
+direct-booking stock claim still need to call the reservation and locking rules.
+
 The schema migrations require an API cutover and runtime grant refresh.
 The remaining booking services and browser workflows are pending. Booking transactions
 must enforce availability and refund limits. Questionnaire response access
