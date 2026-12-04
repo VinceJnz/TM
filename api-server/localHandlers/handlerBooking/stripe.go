@@ -397,6 +397,10 @@ func (h *Handler) CheckoutWebhook(w http.ResponseWriter, r *http.Request) {
 		h.membershipWebhook(w, r, checkoutSession, membershipPurchase, event.Type == "checkout.session.expired", paidAt)
 		return
 	}
+	if bookingAttempt := checkoutSession.Metadata["tm2_booking_attempt"]; bookingAttempt != "" {
+		h.tm2BookingWebhook(w, r, checkoutSession, bookingAttempt, event.Type == "checkout.session.expired", paidAt)
+		return
+	}
 	if event.Type == "checkout.session.expired" {
 		w.WriteHeader(http.StatusOK)
 		return

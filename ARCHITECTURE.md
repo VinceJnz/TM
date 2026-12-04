@@ -756,6 +756,21 @@ draft, reserve a product inline, and publish the event with a questionnaire
 revision. Local form dates are interpreted in the event's time zone. The API
 also continues to accept RFC3339 dates with explicit offsets.
 
+Migration 0076 adds own-scope direct offers and drafts. Product visibility
+and age and dated membership rules determine eligible variants. Direct
+drafts record the accepted price and reject dates reserved for an event.
+The stock transaction locks products in ascending ID order and checks the
+shared pool across variants, including previously held and confirmed
+bookings. Elapsed local hold times do not release capacity until the
+checkout result is verified by the provider.
+
+Migration 0077 gives TM2 bookings a separate checkout and payment record.
+Members can save a direct booking under My TM2 Bookings, review the price,
+then start Stripe checkout. Free bookings confirm without contacting Stripe.
+Paid bookings keep their stock through retries. The signed webhook validates
+the amount, currency and session before confirming the booking and writing
+the payment once, or releasing the hold on verified expiry.
+
 The schema migrations require an API cutover and runtime grant refresh.
 The remaining booking services and browser workflows are pending. Booking transactions
 must enforce availability and refund limits. Questionnaire response access

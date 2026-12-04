@@ -833,6 +833,33 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
     document.querySelector('#tm2-event-publication').requestSubmit();
   })()`});
   await waitUI(`(${eventRow})?.textContent.includes('published')===true`,'published event did not appear in the list');
+  const freeProduct = await request(`${prefix}/tm2/catalogue/admin`, 'POST', {
+    name:'Free equipment', visibility:'authenticated',
+    stock_pools:[{name:'Equipment',stock_unit:'item_day',quantity:2}],
+    variants:[{name:'Day hire',charge_unit:'day',pool_number:1,price_minor:0,currency:'NZD',stock_code:'BROWSER-FREE'}],
+  }, adminCookie);
+  assert.equal(freeProduct.status,201,'could not publish free equipment');
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2bookings'"});
+  const bookProduct = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Book a product'&&b.getClientRects().length>0)";
+  await waitUI(`!!(${bookProduct})`,'direct booking menu did not load');
+  await send('Runtime.evaluate',{expression:`(${bookProduct}).click();
+    const date = document.querySelector('#tm2-direct-start');
+    date.value = new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+    date.dispatchEvent(new Event('change',{bubbles:true}));`});
+  await waitUI("Array.from(document.querySelector('#tm2-direct-offer')?.options||[]).some(option=>option.textContent.includes('Free equipment'))",'eligible direct offer did not load');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const select=document.querySelector('#tm2-direct-offer');
+    select.value=Array.from(select.options).find(o=>o.textContent.includes('Free equipment')).value;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+    document.querySelector('#tm2-direct-end').value=new Date(Date.now()+31*86400000).toISOString().slice(0,10);
+    document.querySelector('#tm2-direct-booking').requestSubmit();
+  })()`});
+  const freeRow="Array.from(document.querySelectorAll('#mainContent .tm-admin-record')).find(r=>r.getClientRects().length>0&&r.textContent.includes('Free equipment'))";
+  await waitUI(`(${freeRow})?.textContent.includes('Draft')===true`,'direct draft could not be saved');
+  await send('Runtime.evaluate',{expression:`Array.from((${freeRow}).querySelectorAll('button')).find(b=>b.textContent==='Review and pay').click()`});
+  await waitUI("!!document.querySelector('#tm2-booking-payment')",'direct checkout review did not appear');
+  await send('Runtime.evaluate',{expression:"document.querySelector('#tm2-booking-payment').requestSubmit()"});
+  await waitUI(`(${freeRow})?.textContent.includes('Confirmed')===true`,'free booking did not confirm');
   for (const [route, view, detail] of flatRecordCases) {
     const row = `Array.from(document.getElementById(${JSON.stringify(view+'View.Div')})?.querySelectorAll('.tm-admin-record') || []).find(row=>row.getClientRects().length>0)`;
     await send('Runtime.evaluate',{expression:`location.hash='/${route}'`});

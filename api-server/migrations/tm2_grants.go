@@ -23,6 +23,13 @@ var tm2RuntimeFunctions = []string{
 	"publish_event(bigint,bigint,bigint)",
 	"event_admin_choices()",
 	"event_product_summaries(bigint)",
+	"direct_booking_offers(integer,date)",
+	"create_direct_booking_draft(integer,bigint,date,date,integer,bigint,text)",
+	"list_my_bookings(integer,bigint,integer,integer)",
+	"prepare_booking_checkout(bigint,integer,bigint,text,timestamptz)",
+	"attach_booking_checkout(bigint,text)",
+	"settle_booking_checkout(bigint,text,bigint,text,timestamptz)",
+	"expire_booking_checkout(bigint,text,timestamptz)",
 }
 
 var tm2ReadTables = []string{"events", "questionnaires", "questionnaire_revisions"}
@@ -51,6 +58,10 @@ func grantTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 		if _, err := tx.ExecContext(ctx, "GRANT EXECUTE ON FUNCTION "+schema+"."+function+" TO "+name); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, "REVOKE EXECUTE ON FUNCTION "+schema+
+		".reserve_event_product_dates(bigint,bigint,bigint[],boolean) FROM "+name); err != nil {
+		return err
 	}
 	return checkTM2CycleAccess(ctx, tx, role)
 }
@@ -98,6 +109,14 @@ func checkTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 		if !allowed {
 			return errors.New("unexpected effective privileges for TM2 functions")
 		}
+	}
+	err = tx.GetContext(ctx, &allowed, `SELECT NOT has_function_privilege($1,$2,'EXECUTE')`,
+		role, pq.QuoteIdentifier(namespace)+".reserve_event_product_dates(bigint,bigint,bigint[],boolean)")
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return errors.New("runtime can bypass TM2 held stock checks")
 	}
 	return nil
 }
