@@ -23,6 +23,7 @@ import (
 	"client1/v2/views/seasonView"
 	"client1/v2/views/securityGroupView"
 	"client1/v2/views/tm2CycleView"
+	"client1/v2/views/tm2MembershipView"
 	"client1/v2/views/tripCostGroupView"
 	"client1/v2/views/tripDifficultyView"
 	"client1/v2/views/tripParticipantStatusReport"
@@ -101,6 +102,7 @@ func (v *View) buildRootMenuItems() []menuItemSpec {
 	return []menuItemSpec{
 		{title: "My Bookings", apiURL: myBookingsView.ApiURL, element: myBookingsView.New(v.document, v.events, v.appCore)},
 		{title: "My Profile", apiURL: myProfileView.ApiURL, element: myProfileView.New(v.document, v.events, v.appCore)},
+		{title: "TM2 Membership", apiURL: "/" + tm2MembershipView.Resource, element: tm2MembershipView.New(v.document, v.appCore)},
 		{title: "Trip List", apiURL: tripParticipantStatusReport.ApiURL, element: tripParticipantStatusReport.New(v.document, v.events, v.appCore)},
 	}
 }

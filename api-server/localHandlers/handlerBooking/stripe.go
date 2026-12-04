@@ -354,7 +354,8 @@ func (h *Handler) CheckoutWebhook(w http.ResponseWriter, r *http.Request) {
 		"event_age_seconds":   eventAgeSec,
 	})
 
-	if event.Type != "checkout.session.completed" && event.Type != "checkout.session.async_payment_succeeded" {
+	if event.Type != "checkout.session.completed" && event.Type != "checkout.session.async_payment_succeeded" &&
+		event.Type != "checkout.session.expired" {
 		logWebhookEvent("ignored_event", map[string]interface{}{
 			"event_id":   event.ID,
 			"event_type": event.Type,
@@ -391,6 +392,14 @@ func (h *Handler) CheckoutWebhook(w http.ResponseWriter, r *http.Request) {
 	var paidAt time.Time
 	if event.Created > 0 {
 		paidAt = time.Unix(event.Created, 0)
+	}
+	if membershipPurchase := checkoutSession.Metadata["tm2_membership_purchase"]; membershipPurchase != "" {
+		h.membershipWebhook(w, r, checkoutSession, membershipPurchase, event.Type == "checkout.session.expired", paidAt)
+		return
+	}
+	if event.Type == "checkout.session.expired" {
+		w.WriteHeader(http.StatusOK)
+		return
 	}
 	replay, err := checkout.New(h.appConf.Db, h.appConf.PaymentSvc).FinalizeWebhook(r.Context(), event.ID, checkout.Session{
 		ID: checkoutSession.ID, AttemptID: checkoutSession.Metadata["tm_attempt"],

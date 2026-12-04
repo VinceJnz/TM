@@ -701,9 +701,17 @@ finalization. It serializes purchase preparation and payment finalization by
 account, validates the settled amount, currency and payment time, and records
 one term per purchase. Contiguous terms extend shared membership validity.
 Where terms are separated by a gap, evaluate paid terms individually so the
-gap never qualifies for member pricing. The purchase functions are available
-to the migration owner for disposable verification. Runtime access, Stripe
-session orchestration, and webhook dispatch still need wiring.
+gap never qualifies for member pricing.
+
+Migration 0070 exposes the restricted checkout operations to the runtime role.
+The member menu lists offers and starts card checkout. Stripe retries use a
+purchase-specific idempotency key, and signed membership events use the
+membership ledger. Verified expiry releases the pending purchase. A purchase
+whose provider session was never created or whose expiry notification was
+missed still requires an operational reconciliation workflow.
+
+Checkout closes new attempts during the last 31 minutes of the local day so
+Stripe can open a session with enough time before the quote expires at midnight.
 
 Stock pools track physical capacity independently of pricing variants.
 Exclusive event dates reserve the product, while dated participant lines

@@ -556,6 +556,19 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   await send('Page.navigate',{url:`${origin}/`});
   async function waitUI(expression,message){for(let i=0;i<120;i++){const value=await send('Runtime.evaluate',{expression,returnByValue:true});if(value.result?.value===true)return;await delay(100);}const diagnostic=await send('Runtime.evaluate',{expression:"JSON.stringify({active:document.activeElement.outerHTML,disclosures:Array.from(document.querySelectorAll('.tm-disclosure')).map(e=>({html:e.outerHTML,visible:!!e.getClientRects().length,disabled:e.disabled})),writes:window.__accountWrites,invalid:Array.from(document.querySelectorAll('input,select,textarea')).filter(e=>e.getClientRects().length&&!e.validity.valid).map(e=>({id:e.id,message:e.validationMessage})),feedback:Array.from(document.querySelectorAll('.tm-feedback')).map(e=>e.textContent)})",returnByValue:true});assert.fail(message+' '+diagnostic.result?.value+' exceptions='+exceptions.join(',')+' console='+browserConsole.slice(-24).join(' | '));}
   await waitUI("document.querySelector('#userDisplay')?.textContent.includes('Smoke Administrator')",'admin UI did not load');
+  const offers = await request(`${prefix}/tm2/membership-offers`, 'GET', undefined, adminCookie);
+  assert.equal(offers.status, 200, 'signed-in user could not request own membership offers');
+  const quotedOffers = JSON.parse(offers.body);
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2membershipoffers'"});
+  if (quotedOffers.length) {
+    await waitUI("Array.from(document.querySelectorAll('#mainContent button')).some(b=>b.textContent==='Continue to payment'&&b.getClientRects().length>0)",
+      'membership offers did not render a payment action');
+  } else {
+    await waitUI("document.querySelector('#mainContent').textContent.includes('There are no membership offers available for your account.')",
+      'membership offers did not render the empty state');
+  }
+  await send('Runtime.evaluate',{expression:"location.hash='/'"});
+  await waitUI("location.hash==='#/' && document.querySelector('#pageTitle').textContent==='Home'",'return to Home before cycle administration');
   const cyclePath = `${prefix}/tm2/membership-cycles`;
   assert.equal((await request(cyclePath, 'GET', undefined, limitedCookie)).status, 403, 'member could list administrative membership cycles');
   assert.equal((await request(cyclePath, 'GET', undefined, adminCookie)).status, 200, 'admin could not list membership cycles');

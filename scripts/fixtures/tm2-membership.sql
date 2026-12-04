@@ -108,17 +108,24 @@ COMMIT;
 DO $purchase_test$
 DECLARE
     test_purchase bigint;
+    repeated_purchase bigint;
     standard_variant bigint;
     renewal_cycle bigint;
     coverage daterange;
 BEGIN
     SELECT id INTO STRICT standard_variant FROM tm2.variants WHERE stock_code = 'TM2-SAMPLE-MEMBER-ANNUAL';
     SELECT id INTO STRICT renewal_cycle FROM tm2.membership_cycles WHERE starts_on = '2027-10-01';
-    test_purchase := tm2.prepare_membership_purchase(
-        1, renewal_cycle, standard_variant, 6000, '2027-10-01', '2028-10-01', '2026-12-04 09:00:00+13'
+    SELECT id INTO test_purchase FROM tm2.start_membership_checkout(
+        1, renewal_cycle, standard_variant, 6000, 'NZD', '2027-10-01', '2028-10-01', '2026-12-04 09:00:00+13'
     );
     IF test_purchase IS NULL THEN
         RAISE EXCEPTION 'Eligible renewal was not prepared';
+    END IF;
+    SELECT id INTO repeated_purchase FROM tm2.start_membership_checkout(
+        1, renewal_cycle, standard_variant, 6000, 'NZD', '2027-10-01', '2028-10-01', '2026-12-04 09:01:00+13'
+    );
+    IF repeated_purchase IS DISTINCT FROM test_purchase THEN
+        RAISE EXCEPTION 'Checkout retry did not reuse the frozen purchase';
     END IF;
     IF tm2.prepare_membership_purchase(
         1, renewal_cycle, standard_variant, 6000, '2027-10-01', '2028-10-01', '2026-12-04 09:01:00+13'
@@ -139,6 +146,23 @@ BEGIN
     IF coverage IS DISTINCT FROM '[2026-10-01,2028-10-01)'::daterange
         OR (SELECT count(*) FROM tm2.membership_terms WHERE purchase_id = test_purchase) <> 1 THEN
         RAISE EXCEPTION 'Expected exactly one paid term and contiguous coverage';
+    END IF;
+    IF EXISTS (SELECT 1 FROM tm2.start_membership_checkout(
+        2, renewal_cycle, standard_variant, 6000, 'USD', '2027-10-01', '2028-10-01', '2026-12-04 09:00:00+13'
+    )) THEN
+        RAISE EXCEPTION 'Stale currency was accepted';
+    END IF;
+    SELECT id INTO STRICT test_purchase FROM tm2.start_membership_checkout(
+        2, renewal_cycle, standard_variant, 6000, 'NZD', '2027-10-01', '2028-10-01', '2026-12-04 09:00:00+13'
+    );
+    IF tm2.expire_membership_checkout(test_purchase, '2026-12-05 00:00:00+13') IS DISTINCT FROM true THEN
+        RAISE EXCEPTION 'Verified expiry did not release the purchase';
+    END IF;
+    SELECT id INTO STRICT repeated_purchase FROM tm2.start_membership_checkout(
+        2, renewal_cycle, standard_variant, 6000, 'NZD', '2027-10-01', '2028-10-01', '2026-12-05 09:00:00+13'
+    );
+    IF repeated_purchase = test_purchase THEN
+        RAISE EXCEPTION 'Checkout reused an expired purchase';
     END IF;
     RAISE SQLSTATE 'TM002';
 EXCEPTION WHEN SQLSTATE 'TM002' THEN
