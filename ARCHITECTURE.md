@@ -621,6 +621,11 @@ edit and booking flows, status announcements, keyboard navigation, and mobile ov
 The [Chromium booking smoke test](scripts/release-smoke.mjs) exercises Add Person
 by typing a name, selecting a match with the keyboard, editing the text to clear
 the selection, and selecting again before saving the participant.
+The same test uses a longer deadline for browser navigation, waits through
+transient context replacement during a reload, and reports unexpected browser
+protocol errors with their messages.
+The runtime verifier gives its disposable database a bounded startup period
+and reports database startup logs if readiness fails.
 
 The same revision was deployed to the local Compose stack after a database
 backup and grant check. Migration 0032 was recorded, the API passed readiness,

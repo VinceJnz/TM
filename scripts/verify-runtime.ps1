@@ -17,12 +17,15 @@ try {
     Invoke-TestDocker @("network","create",$network)
     Invoke-TestDocker @("run","-d","--name",$database,"--network",$network,"--network-alias","database","-e","POSTGRES_USER=tm_test","-e","POSTGRES_PASSWORD=synthetic-test-only","-e","POSTGRES_DB=tm_test","postgres:17@sha256:b60e90042aa6b8dbecd58e224b3e36114dbf8ad754465264c2476ad58a86e45c")
     $ready = $false
-    for ($attempt=0;$attempt -lt 60;$attempt++) {
+    for ($attempt=0;$attempt -lt 120;$attempt++) {
         & docker exec $database pg_isready -h 127.0.0.1 -U tm_test -d tm_test *> $null
         if ($LASTEXITCODE -eq 0) { $ready=$true;break }
-        Start-Sleep -Milliseconds 250
+        Start-Sleep -Milliseconds 500
     }
-    if (!$ready) { throw "Disposable database did not become ready" }
+    if (!$ready) {
+        & docker logs --tail 30 $database
+        throw "Disposable database did not become ready"
+    }
     if (!$SkipAPITests) {
         Write-Host "Running Linux API and PostgreSQL integration tests..."
         $apiPath = (Resolve-Path (Join-Path $repositoryRoot "api-server")).Path

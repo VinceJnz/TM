@@ -187,6 +187,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - For API changes, run relevant package tests, then `go test ./...` from `api-server/` when feasible. Use `go vet ./...` when appropriate for the change.
 - Add meaningful regression tests for authorization, financial transitions, validation, and failures. Ownership tests should include another user's records and nested endpoints.
 - Frontend packages depend on `syscall/js`; a host-native `go test ./...` is not a substitute for a WASM build and browser verification.
+- In the Chromium release checks, retry a read-only UI poll when navigation replaces the execution context. Surface other browser protocol failures.
 - Current release verification from the repository root on PowerShell is:
 
   ```powershell

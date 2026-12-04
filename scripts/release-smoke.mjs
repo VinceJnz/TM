@@ -134,10 +134,20 @@ try {
   async function send(method, params = {}) {
     const id = ++sequence;
     const result = new Promise(resolve => pending.set(id, resolve));
-    socket.send(JSON.stringify({id, method, params}));
-    const response = await Promise.race([result, delay(10000).then(() => {throw new Error(`browser command timed out: ${method}`);})]);
-    assert(!response.error, `browser command failed: ${method}`);
-    return response.result;
+    let timer;
+    try {
+      const timeout = method === 'Page.navigate' ? 30000 : 10000;
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`browser command timed out: ${method}`)), timeout);
+      });
+      socket.send(JSON.stringify({id, method, params}));
+      const response = await Promise.race([result, deadline]);
+      assert(!response.error, `browser command failed: ${method}: ${response.error?.message}`);
+      return response.result;
+    } finally {
+      clearTimeout(timer);
+      pending.delete(id);
+    }
   }
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
   await send('Network.setCookie', {name: 'session', value: cookie.slice('session='.length), url: origin, secure: true, httpOnly: true, sameSite: 'Lax'});
@@ -554,7 +564,20 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   }
   await send('Network.setCookie',{name:'session',value:adminCookie.slice('session='.length),url:origin,secure:true,httpOnly:true,sameSite:'Lax'});
   await send('Page.navigate',{url:`${origin}/`});
-  async function waitUI(expression,message){for(let i=0;i<120;i++){const value=await send('Runtime.evaluate',{expression,returnByValue:true});if(value.result?.value===true)return;await delay(100);}const diagnostic=await send('Runtime.evaluate',{expression:"JSON.stringify({active:document.activeElement.outerHTML,disclosures:Array.from(document.querySelectorAll('.tm-disclosure')).map(e=>({html:e.outerHTML,visible:!!e.getClientRects().length,disabled:e.disabled})),writes:window.__accountWrites,invalid:Array.from(document.querySelectorAll('input,select,textarea')).filter(e=>e.getClientRects().length&&!e.validity.valid).map(e=>({id:e.id,message:e.validationMessage})),feedback:Array.from(document.querySelectorAll('.tm-feedback')).map(e=>e.textContent)})",returnByValue:true});assert.fail(message+' '+diagnostic.result?.value+' exceptions='+exceptions.join(',')+' console='+browserConsole.slice(-24).join(' | '));}
+  async function waitUI(expression,message) {
+    for (let i=0;i<120;i++) {
+      try {
+        const value=await send('Runtime.evaluate',{expression,returnByValue:true});
+        if (value.result?.value===true) return;
+      } catch (error) {
+        // A page reload can replace the context between read-only probes.
+        if (!/execution context was destroyed|cannot find (?:default )?(?:execution )?context|inspected target navigated or closed/i.test(error.message)) throw error;
+      }
+      await delay(100);
+    }
+    const diagnostic=await send('Runtime.evaluate',{expression:"JSON.stringify({active:document.activeElement.outerHTML,disclosures:Array.from(document.querySelectorAll('.tm-disclosure')).map(e=>({html:e.outerHTML,visible:!!e.getClientRects().length,disabled:e.disabled})),writes:window.__accountWrites,invalid:Array.from(document.querySelectorAll('input,select,textarea')).filter(e=>e.getClientRects().length&&!e.validity.valid).map(e=>({id:e.id,message:e.validationMessage})),feedback:Array.from(document.querySelectorAll('.tm-feedback')).map(e=>e.textContent)})",returnByValue:true});
+    assert.fail(message+' '+diagnostic.result?.value+' exceptions='+exceptions.join(',')+' console='+browserConsole.slice(-24).join(' | '));
+  }
   await waitUI("document.querySelector('#userDisplay')?.textContent.includes('Smoke Administrator')",'admin UI did not load');
   const offers = await request(`${prefix}/tm2/membership-offers`, 'GET', undefined, adminCookie);
   assert.equal(offers.status, 200, 'signed-in user could not request own membership offers');
