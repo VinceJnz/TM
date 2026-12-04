@@ -773,6 +773,24 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
     form.requestSubmit();
   })()`});
   await waitUI("Array.from(document.querySelectorAll('.tm-admin-record-summary')).some(row=>row.textContent.includes('Browser questionnaire')&&row.getClientRects().length)",'standalone questionnaire did not publish');
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2questionnaires'"});
+  await waitUI(`!!(${addQuestionnaire}) && document.querySelector('#pageTitle').textContent==='TM2 Questionnaires'`,'TM2 questionnaire library did not load');
+  await send('Runtime.evaluate',{expression:`(${addQuestionnaire}).click()`});
+  await waitUI("!!document.querySelector('#questionnaire-name')",'TM2 questionnaire editor did not open');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const name = document.querySelector('#questionnaire-name');
+    name.value = 'TM2 browser questionnaire';
+    const form = name.form;
+    Array.from(form.querySelectorAll('button')).find(b=>b.textContent==='Add question').click();
+    form.querySelector('[name=key]').value = 'tm2_emergency_contact';
+    form.querySelector('[name=label]').value = 'Who should we contact in an emergency?';
+    form.querySelector('[name=required]').checked = true;
+    form.requestSubmit();
+  })()`});
+  await waitUI("Array.from(document.querySelectorAll('.tm-admin-record-summary')).some(row=>row.textContent.includes('TM2 browser questionnaire')&&row.getClientRects().length)",'TM2 questionnaire did not publish');
+  const tm2Library = await request(`${prefix}/tm2/questionnaires`, 'GET', undefined, adminCookie);
+  assert(JSON.parse(tm2Library.body).some(item=>item.name==='TM2 browser questionnaire'&&item.version===1), 'TM2 published revision is missing');
+  assert.equal((await request(`${prefix}/tm2/questionnaires`, 'GET', undefined, limitedCookie)).status,403,'member accessed the TM2 questionnaire library');
   for (const [route, view, detail] of flatRecordCases) {
     const row = `Array.from(document.getElementById(${JSON.stringify(view+'View.Div')})?.querySelectorAll('.tm-admin-record') || []).find(row=>row.getClientRects().length>0)`;
     await send('Runtime.evaluate',{expression:`location.hash='/${route}'`});

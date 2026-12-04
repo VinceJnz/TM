@@ -113,6 +113,7 @@ func (v *View) buildAdminMenuItems() []menuItemSpec {
 		{title: "Booking Vouchers", apiURL: bookingVoucherView.ApiURL, element: bookingVoucherView.New(v.document, v.events, v.appCore)},
 		{title: "TM2 Catalogue", apiURL: "/" + tm2CatalogueView.Resource, element: tm2CatalogueView.New(v.document, v.appCore)},
 		{title: "TM2 Membership Cycles", apiURL: "/" + tm2CycleView.Resource, element: tm2CycleView.New(v.document, v.appCore)},
+		{title: "TM2 Questionnaires", apiURL: "/" + questionnaireView.TM2Resource, element: questionnaireView.NewTM2(v.document, v.appCore)},
 		{title: "Payments", apiURL: paymentsView.ApiURL, element: paymentsView.New(v.document, v.events, v.appCore)},
 		{title: "Questionnaires", apiURL: questionnaireView.ApiURL, element: questionnaireView.New(v.document, v.appCore)},
 		{title: "Refunds", apiURL: refundsView.ApiURL, element: refundsView.New(v.document, v.events, v.appCore)},

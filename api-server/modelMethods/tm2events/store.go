@@ -29,7 +29,9 @@ type Draft struct {
 type Event struct {
 	ID int64 `json:"id" db:"id"`
 	Draft
-	State string `json:"state" db:"state"`
+	State                   string `json:"state" db:"state"`
+	Version                 int64  `json:"version" db:"version"`
+	QuestionnaireRevisionID *int64 `json:"questionnaire_revision_id" db:"questionnaire_revision_id"`
 }
 
 type Store struct{ DB *sqlx.DB }
@@ -48,7 +50,16 @@ func (s Store) List(ctx context.Context, page resourcequery.Page) ([]Event, reso
 	return resourcequery.SelectPage[Event](ctx, s.DB, page, `SELECT id, name, description,
 		leader_user_id, committee_group_id, starts_at, ends_at, time_zone,
 		booking_opens_at, booking_closes_at, cancellation_cutoff_at, cancellation_penalty_bps,
-		response_retention_months, state FROM `+ns+`.events`)
+		response_retention_months, state, version, questionnaire_revision_id FROM `+ns+`.events`)
+}
+
+func (s Store) Publish(ctx context.Context, id int, revision, version int64) (string, error) {
+	var result string
+	ns, err := s.namespace(ctx)
+	if err == nil {
+		err = s.DB.GetContext(ctx, &result, "SELECT "+ns+".publish_event($1,$2,$3)", id, revision, version)
+	}
+	return result, err
 }
 
 func (s Store) CreateDraft(ctx context.Context, draft Draft) (sql.NullInt64, error) {

@@ -26,6 +26,7 @@ import (
 	"api-server/v2/localHandlers/handlerTM2Catalogue"
 	"api-server/v2/localHandlers/handlerTM2Cycles"
 	"api-server/v2/localHandlers/handlerTM2Events"
+	"api-server/v2/localHandlers/handlerTM2Questionnaires"
 	"api-server/v2/localHandlers/handlerTrip"
 	"api-server/v2/localHandlers/handlerTripCost"
 	"api-server/v2/localHandlers/handlerTripCostGroup"
@@ -192,6 +193,7 @@ func buildRouter(app *appCore.Config) *mux.Router {
 	handlerTM2Cycles.Register(app, protected)
 	handlerTM2Events.Register(app, protected)
 	handlerTM2Catalogue.Register(app, protected)
+	handlerTM2Questionnaires.Register(app, protected)
 
 	// Static handlers
 	r.PathPrefix("/").Handler(httpserver.Static("./static"))

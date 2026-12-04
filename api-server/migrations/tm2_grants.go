@@ -18,7 +18,12 @@ var tm2RuntimeFunctions = []string{
 	"reserve_event_product(bigint,bigint,bigint[],boolean)",
 	"create_catalogue_product(jsonb)",
 	"list_catalogue_products(bigint,integer,integer)",
+	"publish_questionnaire(bigint,integer,text,jsonb,integer)",
+	"retire_questionnaire(bigint)",
+	"publish_event(bigint,bigint,bigint)",
 }
+
+var tm2ReadTables = []string{"events", "questionnaires", "questionnaire_revisions"}
 
 func grantTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 	var namespace string
@@ -30,10 +35,15 @@ func grantTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 	if _, err := tx.ExecContext(ctx, "REVOKE ALL ON SCHEMA "+schema+" FROM "+name+
 		"; REVOKE ALL ON "+table+" FROM "+name+
 		"; GRANT USAGE ON SCHEMA "+schema+" TO "+name+
-		"; GRANT SELECT, INSERT ON "+table+" TO "+name+
-		"; REVOKE ALL ON "+schema+".events FROM "+name+
-		"; GRANT SELECT ON "+schema+".events TO "+name); err != nil {
+		"; GRANT SELECT, INSERT ON "+table+" TO "+name); err != nil {
 		return err
+	}
+	for _, table := range tm2ReadTables {
+		object := schema + "." + pq.QuoteIdentifier(table)
+		if _, err := tx.ExecContext(ctx, "REVOKE ALL ON "+object+" FROM "+name+
+			"; GRANT SELECT ON "+object+" TO "+name); err != nil {
+			return err
+		}
 	}
 	for _, function := range tm2RuntimeFunctions {
 		if _, err := tx.ExecContext(ctx, "GRANT EXECUTE ON FUNCTION "+schema+"."+function+" TO "+name); err != nil {
@@ -64,15 +74,17 @@ func checkTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
 	if !allowed {
 		return errors.New("unexpected effective privileges for TM2 membership cycles")
 	}
-	err = tx.GetContext(ctx, &allowed, `SELECT has_table_privilege($1,$2,'SELECT')
-		AND NOT has_table_privilege($1,$2,'DELETE,TRUNCATE,TRIGGER,SELECT WITH GRANT OPTION')
-		AND NOT has_any_column_privilege($1,$2,'INSERT,UPDATE,REFERENCES')`,
-		role, pq.QuoteIdentifier(namespace)+".events")
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return errors.New("unexpected effective privileges for TM2 events")
+	for _, table := range tm2ReadTables {
+		err = tx.GetContext(ctx, &allowed, `SELECT has_table_privilege($1,$2,'SELECT')
+			AND NOT has_table_privilege($1,$2,'DELETE,TRUNCATE,TRIGGER,SELECT WITH GRANT OPTION')
+			AND NOT has_any_column_privilege($1,$2,'INSERT,UPDATE,REFERENCES')`,
+			role, pq.QuoteIdentifier(namespace)+"."+pq.QuoteIdentifier(table))
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return errors.New("unexpected effective privileges for TM2 read tables")
+		}
 	}
 	for _, function := range tm2RuntimeFunctions {
 		err := tx.GetContext(ctx, &allowed, `SELECT has_function_privilege($1,$2,'EXECUTE')

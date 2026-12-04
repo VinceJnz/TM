@@ -743,6 +743,13 @@ Administrator menu lists products and publishes new products from a form with
 stock pools and variants. The catalogue read grant also supplies visibility
 groups and configured age bands. Existing product edits are pending.
 
+Migration 0074 gives Admin and SysAdmin access to a separate TM2 questionnaire
+library. The browser reuses the question editor and the server reuses the
+question validation model. Publishing appends a revision and detects stale
+edits. Events can be published through the event API after assigning a
+required product and an active questionnaire revision. The event pins that
+revision even after the library is edited or retired.
+
 The schema migrations require an API cutover and runtime grant refresh.
 The remaining booking services and browser workflows are pending. Booking transactions
 must enforce availability and refund limits. Questionnaire response access

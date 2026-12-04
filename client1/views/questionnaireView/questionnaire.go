@@ -14,18 +14,29 @@ import (
 )
 
 const ApiURL = "/questionnaires"
+const TM2Resource = "tm2Questionnaires"
 
 type Editor struct {
 	document                      js.Value
 	root, list, EditDiv, feedback js.Value
 	client                        *httpProcessor.Client
 	app                           *appCore.AppCore
+	path                          string
+	resource                      string
 	questionLoad                  httpProcessor.LoadScope
 	rowEditor                     viewHelpers.RowEditor
 }
 
 func New(document js.Value, app *appCore.AppCore) *Editor {
-	e := &Editor{document: document, client: app.HttpClient, app: app}
+	return newEditor(document, app, ApiURL, "questionnaires")
+}
+
+func NewTM2(document js.Value, app *appCore.AppCore) *Editor {
+	return newEditor(document, app, "/tm2/questionnaires", TM2Resource)
+}
+
+func newEditor(document js.Value, app *appCore.AppCore, path, resource string) *Editor {
+	e := &Editor{document: document, client: app.HttpClient, app: app, path: path, resource: resource}
 	e.root = document.Call("createElement", "section")
 	return e
 }
@@ -50,7 +61,7 @@ func (e *Editor) FetchItems() {
 	ticket := e.questionLoad.Start()
 	go func() {
 		var items []api.PublishedQuestionnaire
-		err := e.client.RequestContext(ticket.Context, http.MethodGet, ApiURL, &items, nil)
+		err := e.client.RequestContext(ticket.Context, http.MethodGet, e.path, &items, nil)
 		if !ticket.Finish(err) {
 			return
 		}
@@ -116,7 +127,7 @@ func (e *Editor) renderList(items []api.PublishedQuestionnaire) {
 				}
 				ticket := e.questionLoad.Start()
 				go func() {
-					err := e.client.RequestContext(ticket.Context, http.MethodDelete, ApiURL+"/"+strconv.Itoa(item.QuestionnaireID), nil, nil)
+					err := e.client.RequestContext(ticket.Context, http.MethodDelete, e.path+"/"+strconv.Itoa(item.QuestionnaireID), nil, nil)
 					if !ticket.Finish(err) {
 						return
 					}
@@ -139,7 +150,7 @@ func (e *Editor) renderList(items []api.PublishedQuestionnaire) {
 }
 
 func (e *Editor) can(method string) bool {
-	return e.app.HasAccess("questionnaires", []string{method}, []string{"any"})
+	return e.app.HasAccess(e.resource, []string{method}, []string{"any"})
 }
 
 func (e *Editor) closeEditor() bool {
@@ -159,7 +170,7 @@ func (e *Editor) openVersion(item api.PublishedQuestionnaire, edit bool) {
 	ticket := e.questionLoad.Start()
 	go func() {
 		var questionnaire api.Questionnaire
-		err := e.client.RequestContext(ticket.Context, http.MethodGet, ApiURL+"/revisions/"+strconv.Itoa(item.ID), &questionnaire, nil)
+		err := e.client.RequestContext(ticket.Context, http.MethodGet, e.path+"/revisions/"+strconv.Itoa(item.ID), &questionnaire, nil)
 		if !ticket.Finish(err) {
 			return
 		}
@@ -329,9 +340,9 @@ func (e *Editor) renderQuestionnaire(item api.PublishedQuestionnaire, questionna
 	domEvents.Listen(form, "submit", func(_ js.Value, args []js.Value) any {
 		args[0].Call("preventDefault")
 		input := map[string]any{"name": strings.TrimSpace(name.Get("value").String()), "version": item.Version, "questions": readQuestions()}
-		method, path := http.MethodPost, ApiURL
+		method, path := http.MethodPost, e.path
 		if item.QuestionnaireID > 0 {
-			method, path = http.MethodPut, ApiURL+"/"+strconv.Itoa(item.QuestionnaireID)
+			method, path = http.MethodPut, e.path+"/"+strconv.Itoa(item.QuestionnaireID)
 		}
 		ticket := e.questionLoad.Start()
 		viewHelpers.Pending(form, true)

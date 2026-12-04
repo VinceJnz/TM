@@ -24,6 +24,51 @@ func Register(app *appCore.Config, router *mux.Router) {
 	helpers.CapabilityRoute(router, "/tm2/events/admin", resource, h.list).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, "/tm2/events/admin", resource, h.create).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/products", resource, h.reserveProduct).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/publish", resource, h.publish).Methods(http.MethodPost)
+}
+
+func (h handler) publish(w http.ResponseWriter, r *http.Request) {
+	if !h.authorize(w, r) {
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id == 0 {
+		return
+	}
+	var input struct {
+		Revision int64 `json:"questionnaire_revision_id"`
+		Version  int64 `json:"version"`
+	}
+	if err := helpers.DecodeJSONBody(r, &input); err != nil {
+		helpers.WriteError(w, http.StatusBadRequest, "invalid_request", "Invalid event publication request.")
+		return
+	}
+	if input.Version <= 0 {
+		helpers.WriteError(w, http.StatusConflict, "stale_record", "Reload the event before publishing.")
+		return
+	}
+	if input.Revision <= 0 {
+		helpers.WriteError(w, http.StatusUnprocessableEntity, "invalid_event_publication", "Select a published questionnaire revision.")
+		return
+	}
+	status, err := h.store.Publish(r.Context(), id, input.Revision, input.Version)
+	if err != nil {
+		helpers.WriteDataError(w, err)
+		return
+	}
+	switch status {
+	case "published":
+		w.WriteHeader(http.StatusNoContent)
+	case "missing":
+		helpers.WriteError(w, http.StatusNotFound, "not_found", "Event not found.")
+	case "stale":
+		helpers.WriteError(w, http.StatusConflict, "stale_record", "Reload the event before publishing.")
+	case "invalid":
+		helpers.WriteError(w, http.StatusUnprocessableEntity, "invalid_event_publication",
+			"Publication requires an eligible leader, a booking window that has not ended, a reserved product, and an active questionnaire.")
+	default:
+		helpers.WriteError(w, http.StatusInternalServerError, "internal_error", "Could not publish the event.")
+	}
 }
 
 func (h handler) authorize(w http.ResponseWriter, r *http.Request) bool {
