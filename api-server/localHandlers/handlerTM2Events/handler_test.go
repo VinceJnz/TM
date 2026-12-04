@@ -91,9 +91,15 @@ func TestEventAdminDraftAndProductReservation(t *testing.T) {
 	const path = "/tm2/events/admin"
 	request(http.MethodGet, path, "", "", http.StatusUnauthorized)
 	request(http.MethodPost, path, "own", draft(10, "Pacific/Auckland"), http.StatusForbidden)
+	request(http.MethodGet, path+"/choices", "own", "", http.StatusForbidden)
 	request(http.MethodPost, path, "any", draft(11, "Pacific/Auckland"), http.StatusUnprocessableEntity)
 	request(http.MethodPost, path, "any", draft(10, "Invalid/Zone"), http.StatusUnprocessableEntity)
-	created := request(http.MethodPost, path, "any", draft(10, "Pacific/Auckland"), http.StatusCreated)
+	choices := request(http.MethodGet, path+"/choices", "any", "", http.StatusOK)
+	if !strings.Contains(string(choices), "Lodge") {
+		t.Fatalf("published dated products missing from choices: %s", choices)
+	}
+	created := request(http.MethodPost, path, "any",
+		strings.ReplaceAll(draft(10, "Pacific/Auckland"), ":00+13:00", ""), http.StatusCreated)
 	var event struct{ ID int64 }
 	if err := json.Unmarshal(created, &event); err != nil || event.ID <= 0 {
 		t.Fatalf("draft creation returned %s: %v", created, err)
@@ -101,7 +107,8 @@ func TestEventAdminDraftAndProductReservation(t *testing.T) {
 	var events []tm2events.Event
 	list := request(http.MethodGet, path+"?limit=1", "any", "", http.StatusOK)
 	if err := json.Unmarshal(list, &events); err != nil || len(events) != 1 ||
-		events[0].State != "draft" || events[0].ResponseRetentionMonths != 6 {
+		events[0].State != "draft" || events[0].ResponseRetentionMonths != 6 ||
+		events[0].StartsAt.UTC().Format("2006-01-02T15:04") != "2026-12-03T23:00" {
 		t.Fatalf("expected one draft with six months' retention, got %s: %v", list, err)
 	}
 	products := fmt.Sprintf("%s/%d/products", path, event.ID)
@@ -113,4 +120,8 @@ func TestEventAdminDraftAndProductReservation(t *testing.T) {
 		t.Fatalf("wanted two reserved nights, got %s", result)
 	}
 	request(http.MethodPost, products, "any", product, http.StatusConflict)
+	assigned := request(http.MethodGet, products, "any", "", http.StatusOK)
+	if !strings.Contains(string(assigned), `"reserved_dates":2`) {
+		t.Fatalf("missing assigned product: %s", assigned)
+	}
 }

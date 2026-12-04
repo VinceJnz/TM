@@ -105,6 +105,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - Use the any-scope `tm2Catalogue` capability to administer products, pools, variants, visibility and rate assignments. Publish the initial catalogue record and its variants atomically.
 - Load catalogue visibility groups and configured age bands through the catalogue read capability before opening the product form.
 - Keep TM2's questionnaire definitions in its own revision library. Publish an event only once it has a required dated product, an eligible leader, an active questionnaire revision, and a booking window that has not ended.
+- Load event administration choices under the event read capability. Interpret local event editor times in the selected event time zone and require an explicit offset for ambiguous wall-clock times.
 - Give the built-in Admin and SysAdmin groups any-scope TM2 administration grants for supported routes. Keep post-event questionnaire access and negotiated cancellation exceptions under separate committee permissions.
 - At or after the event starts, charge the full fee for a cancelled participant unless an authorized committee member approves and records an exception. Default questionnaire-answer retention to six months after the event ends, make the period configurable, and pause deletion during an open dispute.
 - Explain migration ordering, compatibility, and data impact. Verify constraints and migrations against a disposable database when needed; never use production data as a test fixture.

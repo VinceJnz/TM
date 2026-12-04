@@ -14,6 +14,9 @@ WHERE (username, email) IN (
     ('other-member', 'other@example.test')
 );
 
+UPDATE st_users SET membership_validity = daterange(current_date - 30, current_date + 365, '[)')
+WHERE username = 'smoke-admin' AND email = 'admin@example.test';
+
 WITH membership AS (
     INSERT INTO tm2.products (name, description, visibility, state)
     VALUES ('Annual Club Membership (sample)', 'Twelve months of club membership.', 'authenticated', 'published')

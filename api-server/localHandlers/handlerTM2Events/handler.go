@@ -1,6 +1,7 @@
 package handlerTM2Events
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -23,8 +24,38 @@ func Register(app *appCore.Config, router *mux.Router) {
 	h := handler{app: app, store: tm2events.Store{DB: app.Db}}
 	helpers.CapabilityRoute(router, "/tm2/events/admin", resource, h.list).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, "/tm2/events/admin", resource, h.create).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/choices", resource, h.choices).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/products", resource, h.products).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/products", resource, h.reserveProduct).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/publish", resource, h.publish).Methods(http.MethodPost)
+}
+
+func (h handler) choices(w http.ResponseWriter, r *http.Request) {
+	if !h.authorize(w, r) {
+		return
+	}
+	choices, err := h.store.Choices(r.Context())
+	if err != nil {
+		helpers.WriteDataError(w, err)
+		return
+	}
+	helpers.WriteJSON(w, http.StatusOK, choices)
+}
+
+func (h handler) products(w http.ResponseWriter, r *http.Request) {
+	if !h.authorize(w, r) {
+		return
+	}
+	id := helpers.RouteID(w, r)
+	if id == 0 {
+		return
+	}
+	items, err := h.store.Products(r.Context(), id)
+	if err != nil {
+		helpers.WriteDataError(w, err)
+		return
+	}
+	helpers.WriteJSON(w, http.StatusOK, items)
 }
 
 func (h handler) publish(w http.ResponseWriter, r *http.Request) {
@@ -103,9 +134,14 @@ func (h handler) create(w http.ResponseWriter, r *http.Request) {
 	if !h.authorize(w, r) {
 		return
 	}
-	var draft tm2events.Draft
-	if err := helpers.DecodeJSONBody(r, &draft); err != nil {
+	var raw json.RawMessage
+	if err := helpers.DecodeJSONBody(r, &raw); err != nil {
 		helpers.WriteError(w, http.StatusBadRequest, "invalid_request", "Invalid event draft request.")
+		return
+	}
+	draft, err := decodeDraft(raw)
+	if err != nil {
+		helpers.WriteError(w, http.StatusUnprocessableEntity, "invalid_event_time", "Use valid event dates and an IANA time zone. Use an explicit offset for ambiguous local dates.")
 		return
 	}
 	draft.Name = strings.TrimSpace(draft.Name)

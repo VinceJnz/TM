@@ -750,6 +750,12 @@ edits. Events can be published through the event API after assigning a
 required product and an active questionnaire revision. The event pins that
 revision even after the library is edited or retired.
 
+Migration 0075 supplies event editor choices and reserved product summaries
+through restricted read functions. The Administrator menu can create an event
+draft, reserve a product inline, and publish the event with a questionnaire
+revision. Local form dates are interpreted in the event's time zone. The API
+also continues to accept RFC3339 dates with explicit offsets.
+
 The schema migrations require an API cutover and runtime grant refresh.
 The remaining booking services and browser workflows are pending. Booking transactions
 must enforce availability and refund limits. Questionnaire response access

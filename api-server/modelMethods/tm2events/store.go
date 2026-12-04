@@ -3,6 +3,7 @@ package tm2events
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"api-server/v2/modelMethods/resourcequery"
@@ -36,10 +37,42 @@ type Event struct {
 
 type Store struct{ DB *sqlx.DB }
 
+type Choices struct {
+	Leaders        json.RawMessage `json:"leaders" db:"leaders"`
+	Committees     json.RawMessage `json:"committees" db:"committees"`
+	Questionnaires json.RawMessage `json:"questionnaires" db:"questionnaires"`
+	Products       json.RawMessage `json:"products" db:"products"`
+}
+
+type ProductSummary struct {
+	ID       int64  `json:"id" db:"id"`
+	Name     string `json:"name" db:"name"`
+	Required bool   `json:"required_per_participant" db:"required_per_participant"`
+	Dates    int64  `json:"reserved_dates" db:"reserved_dates"`
+}
+
 func (s Store) namespace(ctx context.Context) (string, error) {
 	var namespace string
 	err := s.DB.GetContext(ctx, &namespace, tm2cycles.NamespaceQuery)
 	return pq.QuoteIdentifier(namespace), err
+}
+
+func (s Store) Choices(ctx context.Context) (Choices, error) {
+	var choices Choices
+	ns, err := s.namespace(ctx)
+	if err == nil {
+		err = s.DB.GetContext(ctx, &choices, "SELECT * FROM "+ns+".event_admin_choices()")
+	}
+	return choices, err
+}
+
+func (s Store) Products(ctx context.Context, eventID int) ([]ProductSummary, error) {
+	items := []ProductSummary{}
+	ns, err := s.namespace(ctx)
+	if err == nil {
+		err = s.DB.SelectContext(ctx, &items, "SELECT * FROM "+ns+".event_product_summaries($1)", eventID)
+	}
+	return items, err
 }
 
 func (s Store) List(ctx context.Context, page resourcequery.Page) ([]Event, resourcequery.PageInfo, error) {

@@ -791,6 +791,48 @@ const legacyLogout=await request(`${prefix}/auth/logout/`,'GET',undefined,cookie
   const tm2Library = await request(`${prefix}/tm2/questionnaires`, 'GET', undefined, adminCookie);
   assert(JSON.parse(tm2Library.body).some(item=>item.name==='TM2 browser questionnaire'&&item.version===1), 'TM2 published revision is missing');
   assert.equal((await request(`${prefix}/tm2/questionnaires`, 'GET', undefined, limitedCookie)).status,403,'member accessed the TM2 questionnaire library');
+  assert.equal((await request(groupsPath, 'POST', {name: 'Smoke Event Committee'}, adminCookie)).status,201,'event committee creation failed');
+  await send('Runtime.evaluate',{expression:"location.hash='/tm2events'"});
+  const addTM2Event = "Array.from(document.querySelectorAll('#mainContent button')).find(b=>b.textContent==='Add event'&&b.getClientRects().length>0)";
+  await waitUI(`!!(${addTM2Event})`,'TM2 events menu did not load');
+  await send('Runtime.evaluate',{expression:`(${addTM2Event}).click()`});
+  await waitUI("!!document.querySelector('#tm2-event-draft')",'event draft form did not load');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const form = document.querySelector('#tm2-event-draft');
+    const select = (id,label) => {
+      const field=document.getElementById(id);
+      field.value=Array.from(field.options).find(o=>o.textContent===label).value;
+    };
+    select('tm2-event-leader','Smoke Administrator');
+    select('tm2-event-committee','Smoke Event Committee');
+    document.querySelector('#tm2-event-name').value='Browser TM2 event';
+    for (const [name,offset] of [['start',15],['end',17],['opens',1],['closes',14],['cutoff',8]]) {
+      document.getElementById('tm2-event-'+name).value=new Date(Date.now()+offset*86400000).toISOString().slice(0,16);
+    }
+    form.requestSubmit();
+  })()`});
+  const eventRow = "Array.from(document.querySelectorAll('#mainContent .tm-admin-record')).find(r=>r.getClientRects().length>0&&r.textContent.includes('Browser TM2 event'))";
+  await waitUI(`!!(${eventRow})`,'event draft did not appear in the list');
+  await send('Runtime.evaluate',{expression:`Array.from((${eventRow}).querySelectorAll('button')).find(b=>b.textContent==='Reserve product').click()`});
+  await waitUI("!!document.querySelector('#tm2-event-reservation')",'product reservation editor did not load');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const product=document.querySelector('#tm2-event-product');
+    product.value=Array.from(product.options).find(o=>o.textContent==='Browser lodge').value;
+    product.dispatchEvent(new Event('change',{bubbles:true}));
+    const variants=document.querySelector('#tm2-event-variants');
+    Array.from(variants.options).find(o=>o.textContent==='Member bed').selected=true;
+    document.querySelector('#tm2-event-reservation').requestSubmit();
+  })()`});
+  await waitUI("Array.from(document.querySelectorAll('.tm-feedback')).some(p=>p.textContent==='Product reserved.'&&p.getClientRects().length>0)",'event product was not reserved');
+  await waitUI(`!!(${eventRow})`,'reserved event did not refresh');
+  await send('Runtime.evaluate',{expression:`Array.from((${eventRow}).querySelectorAll('button')).find(b=>b.textContent==='Publish event').click()`});
+  await waitUI("!!document.querySelector('#tm2-event-publication')",'event publication editor did not load');
+  await send('Runtime.evaluate',{expression:`(() => {
+    const questionnaire=document.querySelector('#tm2-event-questionnaire');
+    questionnaire.value=Array.from(questionnaire.options).find(o=>o.textContent.startsWith('TM2 browser questionnaire')).value;
+    document.querySelector('#tm2-event-publication').requestSubmit();
+  })()`});
+  await waitUI(`(${eventRow})?.textContent.includes('published')===true`,'published event did not appear in the list');
   for (const [route, view, detail] of flatRecordCases) {
     const row = `Array.from(document.getElementById(${JSON.stringify(view+'View.Div')})?.querySelectorAll('.tm-admin-record') || []).find(row=>row.getClientRects().length>0)`;
     await send('Runtime.evaluate',{expression:`location.hash='/${route}'`});

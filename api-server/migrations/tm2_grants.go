@@ -21,6 +21,8 @@ var tm2RuntimeFunctions = []string{
 	"publish_questionnaire(bigint,integer,text,jsonb,integer)",
 	"retire_questionnaire(bigint)",
 	"publish_event(bigint,bigint,bigint)",
+	"event_admin_choices()",
+	"event_product_summaries(bigint)",
 }
 
 var tm2ReadTables = []string{"events", "questionnaires", "questionnaire_revisions"}
