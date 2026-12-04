@@ -734,6 +734,13 @@ creation checks the leader's active account and membership on the local event
 start date. A draft records its retention period, defaulting to six months.
 This API increment precedes the event editor, publication and retention worker.
 
+Migration 0073 adds Admin and SysAdmin grants for the `tm2Catalogue`
+capability. The catalogue API publishes a new product, stock pools, variants,
+security groups and rates in one transaction. Variants with distinct prices can
+draw from the same pool. A conflicting rate rolls back the whole product. The
+runtime lists and creates products through narrowly granted functions. Existing
+product edits and the catalogue browser editor are pending.
+
 The schema migrations require an API cutover and runtime grant refresh.
 The remaining booking services and browser workflows are pending. Booking transactions
 must enforce availability and refund limits. Questionnaire response access

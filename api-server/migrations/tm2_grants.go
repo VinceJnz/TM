@@ -16,6 +16,8 @@ var tm2RuntimeFunctions = []string{
 	"expire_membership_checkout(bigint,timestamptz)",
 	"create_event_draft(text,text,integer,integer,timestamptz,timestamptz,text,timestamptz,timestamptz,timestamptz,integer,integer)",
 	"reserve_event_product(bigint,bigint,bigint[],boolean)",
+	"create_catalogue_product(jsonb)",
+	"list_catalogue_products(bigint,integer,integer)",
 }
 
 func grantTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
