@@ -1,0 +1,2412 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Manager · Design preview</title>
+</head>
+<body>
+<div id="tm-preview" aria-label="Trip Manager">
+<style>
+body:has(>#tm-preview){margin:0;color-scheme:light dark;background:light-dark(#f4f7f6,#101c1b)}
+#tm-preview{--brand:#096b60;--paper:light-dark(#fff,#192927);--base:light-dark(#f4f7f6,#101c1b);--ink:light-dark(#172e30,#edf5f2);--sub:light-dark(#526766,#b4c6c4);--line:light-dark(#dfe7e5,#354845);--action:light-dark(var(--brand),color-mix(in srgb,var(--brand),white 65%));--wash:color-mix(in srgb,var(--action) 11%,var(--paper));--curve:16px;container:tm / inline-size;background:var(--base);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left;isolation:isolate}
+#tm-preview *{box-sizing:border-box}
+#tm-preview :is(h1,h2,h3,p){margin:0;color:inherit;font-family:inherit;line-height:1.25}
+#tm-preview :is(button,select){font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:44px;background:transparent;border:0;margin:0;padding:0;letter-spacing:normal;text-transform:none}
+#tm-preview :is(button,select):focus-visible{outline:3px solid var(--action);outline-offset:2px}
+#tm-preview button:disabled{opacity:.4;cursor:default}
+#tm-preview button:hover:not(:disabled){background-color:var(--wash);color:var(--action)}
+#tm-preview .ico{width:20px;height:20px;display:inline-block;flex:none;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tm-preview .bar,#tm-preview .group,#tm-preview .identity,#tm-preview .navitem,#tm-preview .datepick,#tm-preview .pair,#tm-preview .tools,#tm-preview .toggle,#tm-preview .minor,#tm-preview .rowend{display:flex;align-items:center;gap:10px}
+#tm-preview .bar{background:var(--paper);border-bottom:1px solid var(--line);padding:0 22px;min-height:70px;gap:16px}
+#tm-preview .identity{font-size:19px;font-weight:730;letter-spacing:-.65px;gap:9px}
+#tm-preview .mark{width:41px;height:41px;flex:none;color:var(--brand)}
+#tm-preview .space{flex:1}
+#tm-preview .round{width:44px;border-radius:50%;display:grid;place-items:center;flex:none}
+#tm-preview .face{background:var(--wash);color:var(--action);border-radius:50%;display:grid;place-items:center;width:37px;height:37px;font-size:13px;font-weight:700}
+#tm-preview .who{border-radius:24px;padding:3px 10px 3px 4px;gap:9px;font-size:13px;font-weight:600}
+#tm-preview .who .ico{width:16px}
+#tm-preview .frame{display:grid;grid-template-columns:196px minmax(0,1fr);min-height:647px}
+#tm-preview .rail{padding:26px 12px 18px;background:var(--paper);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:5px}
+#tm-preview .label{font:700 10.5px/1.5 system-ui;letter-spacing:1.5px;text-transform:uppercase;color:var(--sub);margin:3px 14px 9px}
+#tm-preview .navitem{width:100%;text-align:left;border-radius:24px;gap:12px;padding:0 14px;font-size:13px;min-height:46px;color:var(--sub)}
+#tm-preview .navitem[aria-current=page]{color:var(--action);background:var(--wash);font-weight:700}
+#tm-preview .rule{height:1px;background:var(--line);margin:16px 12px}
+#tm-preview .content{min-width:0;padding:24px clamp(16px,3cqw,34px) 30px;width:100%;max-width:1230px;margin:auto auto 0;margin-top:0}
+#tm-preview .hero{isolation:isolate;overflow:hidden;position:relative;border-radius:var(--curve);background:#ddecdf;color:#113b38;min-height:162px;display:flex;align-items:center;padding:24px 28px}
+#tm-preview .view{display:block;width:100%;height:100%;position:absolute;inset:0;z-index:-2}
+#tm-preview .hero:after{position:absolute;content:"";inset:0;z-index:-1;background:linear-gradient(90deg,#e1f0e8 0%,#e1f0e8f5 21%,#e1f0e8af 38%,transparent 62%)}
+#tm-preview h1{font-size:clamp(25px,3.5cqw,35px);font-weight:730;letter-spacing:-1.25px}
+#tm-preview .hero h1{line-height:1.12}
+#tm-preview .hero .label{margin:0 0 8px;color:#285d52;letter-spacing:2px}
+#tm-preview .hero .datepick{margin:13px 0 -7px -10px;gap:2px;font-size:16px;font-weight:600}
+#tm-preview .hero .round{width:40px;min-height:40px}
+#tm-preview .hero .round:hover:not(:disabled){background:#ffffff98;color:#113b38}
+#tm-preview .datepick span{min-width:120px;text-align:center}
+#tm-preview .tools{margin:19px 0 16px;gap:9px;flex-wrap:wrap}
+#tm-preview .field,#tm-preview .toggle{position:relative;border-radius:12px;background:var(--paper);border:1px solid var(--line);display:flex;align-items:center;gap:0}
+#tm-preview .field select{appearance:none;font-size:13px;min-height:42px;padding:0 33px 0 13px;max-width:100%;border-radius:12px}
+#tm-preview .field option{background:var(--paper);color:var(--ink)}
+#tm-preview .field .ico{pointer-events:none;position:absolute;right:10px;width:16px}
+#tm-preview .toggle{overflow:hidden}
+#tm-preview .toggle button{min-height:42px;width:43px;display:grid;place-items:center;color:var(--sub);border-radius:0}
+#tm-preview .toggle button[aria-pressed=true]{color:var(--action);background:var(--wash);box-shadow:inset 0 -3px var(--action)}
+#tm-preview .toggle button:focus-visible{outline-offset:-4px}
+#tm-preview .total{color:var(--sub);font-size:13px;margin-right:5px}
+#tm-preview .sheet,#tm-preview .tile{border-radius:var(--curve);border:1px solid var(--line);background:var(--paper)}
+#tm-preview .trip{display:grid;grid-template-columns:52px minmax(0,1fr) 92px 102px 18px;align-items:center;gap:14px;text-align:left;width:100%;padding:17px 18px;min-height:94px;border-radius:0}
+#tm-preview .trip:first-child{border-radius:var(--curve) var(--curve) 0 0}
+#tm-preview .trip:last-child{border-radius:0 0 var(--curve) var(--curve)}
+#tm-preview .trip:only-child{border-radius:var(--curve)}
+#tm-preview .trip+.trip{border-top:1px solid var(--line)}
+#tm-preview .cal{display:grid;text-align:center;justify-content:center;align-content:center;background:var(--base);border-radius:12px;color:var(--action);width:51px;height:58px}
+#tm-preview .cal small{font-size:10px;letter-spacing:1px;text-transform:uppercase;font-weight:700}
+#tm-preview .cal b{font-size:23px;line-height:1.16;letter-spacing:-.75px;font-weight:680}
+#tm-preview .name{font-size:16px;line-height:1.35;letter-spacing:-.35px;font-weight:660;color:var(--ink);display:block}
+#tm-preview .minor{font-weight:400;font-size:12px;color:var(--sub);gap:6px;flex-wrap:wrap;margin-top:6px}
+#tm-preview .minor .ico{width:15px;height:15px}
+#tm-preview .dot{opacity:.7}
+#tm-preview .grade{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sub)}
+#tm-preview .bars{display:flex;align-items:flex-end;gap:2px;height:14px;color:var(--action)}
+#tm-preview .bars i{background:currentColor;border-radius:1px;width:3px}
+#tm-preview .status{display:inline-flex;gap:6px;font-size:11.5px;font-weight:650;color:var(--action);padding:5px 9px;background:var(--wash);border-radius:20px;justify-self:end;align-items:center;width:max-content}
+#tm-preview .status:before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+#tm-preview .low{color:light-dark(#8e500a,#ffd790);background:light-dark(#fff1d6,#493719)}
+#tm-preview .full{color:var(--sub);background:var(--base)}
+#tm-preview .go{color:var(--sub);display:flex;align-items:center}
+#tm-preview .go .ico{width:18px}
+#tm-preview .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#tm-preview .tile{text-align:left;padding:0 0 15px;overflow:hidden}
+#tm-preview .art{display:block;position:relative;isolation:isolate;height:102px;background:#e1efe9;overflow:hidden}
+#tm-preview .art .view{width:142%;left:-42%}
+#tm-preview .art .cal{position:absolute;top:12px;left:13px;background:var(--paper)}
+#tm-preview .tile .name{padding:14px 15px 0}
+#tm-preview .tile .minor,#tm-preview .tile .rowend{margin-left:15px;margin-right:15px}
+#tm-preview .rowend{justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:13px}
+#tm-preview .plain{padding:23px}
+#tm-preview .plain h2{font-size:19px;letter-spacing:-.5px;font-weight:650}
+#tm-preview .plain p{line-height:1.6;color:var(--sub);margin:10px 0;max-width:58ch}
+#tm-preview .plain .pair{gap:16px;flex-wrap:wrap}
+#tm-preview .back{font-size:13px;color:var(--action);margin:0 0 10px;display:flex;align-items:center;gap:6px;border-radius:8px}
+#tm-preview .primary{border-radius:24px;background:var(--brand);color:white;padding:0 20px;font-size:14px;font-weight:600}
+#tm-preview .primary:hover:not(:disabled){background:color-mix(in srgb,var(--brand),black 15%);color:white}
+#tm-preview .heading{margin:10px 0 22px}
+#tm-preview .heading p{margin-top:8px;color:var(--sub)}
+#tm-preview .detail{margin-top:18px}
+#tm-preview .fact{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:15px 0;border-bottom:1px solid var(--line);font-size:14px}
+#tm-preview .fact span{color:var(--sub)}
+#tm-preview .fact strong{font-weight:600}
+#tm-preview .minorbtn{padding:0 12px;color:var(--action);border:1px solid var(--line);border-radius:22px;font-size:13px}
+#tm-preview .hamb,#tm-preview .mobilebar{display:none}
+@container tm (max-width:920px){
+ #tm-preview .frame{grid-template-columns:170px minmax(0,1fr)}
+ #tm-preview .rail{padding-left:8px;padding-right:8px}
+ #tm-preview .navitem{gap:9px;padding:0 10px}
+ #tm-preview .trip{grid-template-columns:48px minmax(0,1fr) auto 18px;gap:5px 12px;padding:14px}
+ #tm-preview .trip .cal{grid-row:1/3;width:48px}
+ #tm-preview .trip .titlecol{grid-row:1/3}
+ #tm-preview .trip .grade{grid-column:3;grid-row:2;justify-self:end}
+ #tm-preview .trip .status{grid-column:3;grid-row:1}
+ #tm-preview .trip .go{grid-column:4;grid-row:1/3}
+ #tm-preview .total{display:none}
+}
+@container tm (max-width:760px){
+ #tm-preview .bar{padding:0 12px;gap:8px;min-height:62px}
+ #tm-preview .frame{display:block;min-height:610px}
+ #tm-preview .hamb{display:grid}
+ #tm-preview .rail{display:none}
+ #tm-preview .open .rail{display:flex;flex-direction:column;padding:10px 14px;border-bottom:1px solid var(--line)}
+ #tm-preview .open .rail :is(.label,.rule){display:none}
+ #tm-preview .open .rail .navitem{width:100%}
+ #tm-preview .content{padding:16px}
+ #tm-preview .hero{min-height:143px;padding:22px}
+ #tm-preview .hero h1{font-size:29px}
+ #tm-preview .mobilebar{display:flex;background:var(--paper);border-top:1px solid var(--line);justify-content:space-around;padding:8px 3px}
+ #tm-preview .mobilebar button{display:grid;justify-items:center;gap:4px;font-size:11px;color:var(--sub);min-width:58px}
+ #tm-preview .mobilebar .ico{width:22px;height:22px}
+ #tm-preview .mobilebar button[aria-current=page]{color:var(--action);font-weight:700}
+ #tm-preview .mobilebar button span{border-radius:18px;padding:4px 15px}
+ #tm-preview .mobilebar button[aria-current=page] span{background:var(--wash)}
+}
+@container tm (max-width:540px){
+ #tm-preview .bar{gap:4px;padding:0 8px}
+ #tm-preview .who :is(.ico,.person){display:none}
+ #tm-preview .who{padding:3px 6px}
+ #tm-preview .identity{font-size:17px;gap:6px}
+ #tm-preview .mark{width:34px;height:34px}
+ #tm-preview .hero{padding:17px;min-height:150px;align-items:flex-start}
+ #tm-preview .hero:after{background:linear-gradient(155deg,#e1f0e8 10%,#e1f0e8f5 36%,#e1f0e8ba 47%,transparent 66%)}
+ #tm-preview .hero h1{max-width:230px;text-wrap:balance}
+ #tm-preview .hero .view{width:145%;left:-40%;top:18%;height:84%;mask-image:linear-gradient(transparent,#000 30%)}
+ #tm-preview .hero h1{font-size:26px}
+ #tm-preview .hero .datepick{background:#edf6f1ed;border-radius:24px;margin:12px 0 0 -4px;font-size:14px;gap:0}
+ #tm-preview .hero .round{width:44px;min-height:44px}
+ #tm-preview .datepick span{min-width:100px}
+ #tm-preview .content{padding:12px}
+ #tm-preview .tools{display:grid;grid-template-columns:1fr 1fr auto;gap:7px;margin:13px 0}
+ #tm-preview .tools .space{display:none}
+ #tm-preview .field select{padding-left:9px;padding-right:22px;font-size:12px;min-width:0;width:100%}
+ #tm-preview .field .ico{right:5px;width:14px}
+ #tm-preview .toggle button{width:42px}
+ #tm-preview .trip{grid-template-columns:42px minmax(0,1fr) 15px;gap:8px 11px;padding:15px 12px;position:relative}
+ #tm-preview .trip .cal{grid-row:1;align-self:start;width:42px;height:51px}
+ #tm-preview .trip .titlecol{grid-column:2;grid-row:1}
+ #tm-preview .trip .grade{grid-row:2;grid-column:2;justify-self:start}
+ #tm-preview .trip .status{grid-row:2;grid-column:2/4;font-size:11px}
+ #tm-preview .trip .go{grid-column:3;grid-row:1}
+ #tm-preview .name{font-size:15px}
+ #tm-preview .minor{gap:4px;margin-top:4px}
+ #tm-preview .tiles{grid-template-columns:1fr}
+ #tm-preview .plain{padding:17px}
+ #tm-preview .detail .primary{width:100%}
+}
+@container tm (max-width:370px){
+ #tm-preview .tools{grid-template-columns:1fr 1fr}
+ #tm-preview .toggle{justify-self:end;grid-column:2}
+ #tm-preview .total{display:block;grid-row:2;grid-column:1}
+ #tm-preview .trip .grade{grid-column:1/3}
+ #tm-preview .trip .status{grid-column:2/4}
+}
+#tm-preview .bar{position:sticky;top:0;z-index:7;gap:8px;padding:0 18px}
+#tm-preview .hamb{display:grid}
+#tm-preview .bar .who{margin-left:6px}
+#tm-preview .bar .help{font-size:13px;gap:7px;border-radius:24px;padding:0 12px}
+#tm-preview .bell{position:relative}
+#tm-preview .bell.unread:after{content:"";width:8px;height:8px;border-radius:50%;position:absolute;top:9px;right:11px;background:#d47132;box-shadow:0 0 0 2px var(--paper)}
+#tm-preview .popover{position:absolute;top:calc(100% - 4px);right:14px;padding:10px;border-radius:16px;width:min(288px,92%);background:var(--paper);border:1px solid var(--line);box-shadow:0 12px 35px #081d2726;z-index:9}
+#tm-preview .popover .rule{margin:8px}
+#tm-preview .popover .pair{margin:10px}
+#tm-preview .popover p{line-height:1.55;font-size:13px;margin:8px}
+#tm-preview .popover .navitem{min-height:42px}
+#tm-preview .rail{padding-top:18px}
+#tm-preview .rail .label{margin-top:14px;margin-bottom:2px}
+#tm-preview .rail .rule{margin:10px}
+#tm-preview .navitem{min-height:43px}
+#tm-preview .navitem .ico:last-child:not(:first-child){margin-left:auto;width:16px}
+#tm-preview .navitem .txt{line-height:1.25}
+#tm-preview .rail .subnav{padding-left:15px}
+#tm-preview .rail .mobilehelp{display:none}
+#tm-preview .confirm{margin:auto;max-width:min(390px,92%);color:var(--ink)}
+#tm-preview .confirm::backdrop{background:#0b262e70}
+#tm-preview .bar .help{flex:none}
+#tm-preview .bar .who{flex:none}
+#tm-preview .adminpage .personrow .pair{min-width:0}
+#tm-preview .mobilebar{position:sticky;bottom:0;z-index:4}
+#tm-preview .review{display:flex;flex-direction:column;min-height:100dvh}
+#tm-preview .review .frame{flex:1}
+#tm-preview .review .rail{align-self:stretch}
+#tm-preview .publicframe{margin:auto;max-width:1040px;min-height:600px}
+#tm-preview .welcome{min-height:198px}
+#tm-preview .welcome h1{max-width:350px;text-wrap:balance}
+#tm-preview .welcome .primary{margin-top:18px;display:inline-flex;align-items:center;gap:12px}
+#tm-preview .welcome .primary .ico{width:17px}
+#tm-preview .sectiontitle{display:flex;justify-content:space-between;align-items:center;margin:20px 0 9px;flex-wrap:wrap;gap:6px}
+#tm-preview .sectiontitle h2,#tm-preview .formtitle{font-size:19px;font-weight:670;letter-spacing:-.45px}
+#tm-preview .link{color:var(--action);font-weight:600;font-size:13px;display:inline-flex;align-items:center;gap:5px;padding:0 6px;border-radius:10px}
+#tm-preview .link .ico{width:16px}
+#tm-preview .scenes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+#tm-preview .scene{background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:block;text-align:left;font-size:13px;font-weight:640}
+#tm-preview .scene svg{width:100%;display:block}
+#tm-preview .scene .caption{display:flex;justify-content:space-between;align-items:center;padding:10px;gap:3px}
+#tm-preview .scene .ico{width:15px;height:15px}
+#tm-preview .scene:hover .caption{color:var(--action)}
+#tm-preview .quiet{color:var(--sub);font-size:13px;line-height:1.6}
+#tm-preview .activityart{overflow:hidden;border-radius:var(--curve);max-width:370px;margin:0 auto 18px}
+#tm-preview .activityart svg{width:100%;display:block}
+#tm-preview .narrow{max-width:590px;margin:12px auto}
+#tm-preview .auth{max-width:430px;margin:32px auto;text-align:left}
+#tm-preview .auth h1{font-size:27px;margin:18px 0 8px}
+#tm-preview .auth button{width:100%;justify-content:center;margin-top:8px}
+#tm-preview .auth .rule{margin:14px 0}
+#tm-preview .auth .code{font-size:22px;letter-spacing:8px;font-variant-numeric:tabular-nums;text-align:center;background:var(--base);border-radius:10px;padding:14px}
+#tm-preview .crumb{display:flex;align-items:center;gap:7px;color:var(--sub);font-size:12px;margin-bottom:12px}
+#tm-preview .crumb .ico{width:14px}
+#tm-preview .adminpage h1{font-size:27px}
+#tm-preview .adminpage .rowend{margin:0 0 17px}
+#tm-preview .adminpage .tools{display:flex}
+#tm-preview .adminpage .sheet{overflow:hidden}
+#tm-preview .personrow{display:grid;grid-template-columns:minmax(0,1fr) 100px 94px 56px;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line);font-size:13px}
+#tm-preview .personrow:last-child{border:0}
+#tm-preview .personrow .membertext{min-width:0;overflow-wrap:anywhere}
+#tm-preview .personrow .status{justify-self:start}
+#tm-preview .personrow .face{width:34px;height:34px;flex:none;font-size:12px}
+#tm-preview .personrow .minor{margin-top:2px}
+#tm-preview .personrow .link{justify-self:end}
+#tm-preview .labels{background:var(--base);font-weight:650;color:var(--sub);font-size:12px;padding-block:12px}
+#tm-preview .editor{background:var(--base);border-bottom:1px solid var(--line);padding:18px}
+#tm-preview .editor .rowend{margin:18px 0 0;justify-content:flex-end}
+#tm-preview .accessgroups{margin:20px 0 0;padding:0;border:0;min-width:0}
+#tm-preview .accessgroups legend{font-weight:650;font-size:15px;padding:0}
+#tm-preview .groupgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:8px;margin-top:10px}
+#tm-preview .groupchoice{display:flex;align-items:center;gap:9px;background:var(--paper);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:8px 10px;cursor:pointer;font-size:14px}
+#tm-preview .groupchoice:has(:checked){background:var(--wash);border-color:var(--action)}
+#tm-preview .groupchoice input{margin:0;width:18px;height:18px;accent-color:var(--brand);flex:none}
+#tm-preview .groupchoice small{margin-left:auto;color:var(--action);font-weight:600}
+#tm-preview .groupchoice input:not(:checked)+span+small{color:var(--sub)}
+#tm-preview .accessgroups .quiet{margin-top:4px}
+#tm-preview .editor .groupwarning{color:light-dark(#9b321b,#ffc0ac);margin-top:12px}
+#tm-preview .editor :is(input,select){scroll-margin-block:90px}
+#tm-preview .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+#tm-preview .entry{display:grid;gap:6px;font-size:13px;color:var(--sub);font-weight:600;min-width:0}
+#tm-preview .entry :is(input,select),#tm-preview .search{font:400 14px system-ui;width:100%;min-width:0;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px}
+#tm-preview .search{width:auto;flex:1;min-width:120px}
+#tm-preview .feedback{margin:14px 0;border-radius:12px;padding:12px 16px;background:var(--wash);color:var(--action);font-weight:550;line-height:1.5}
+#tm-preview .steps{list-style:none;display:flex;align-items:center;padding:0;gap:12px;margin:22px 0}
+#tm-preview .steps li{display:flex;align-items:center;gap:7px;flex:1;color:var(--sub);font-weight:550;font-size:13px}
+#tm-preview .steps li:not(:last-child):after{content:"";height:1px;flex:1;background:var(--line)}
+#tm-preview .steps b{display:grid;place-items:center;border-radius:50%;width:28px;height:28px;background:var(--paper);border:1px solid var(--line)}
+#tm-preview .steps [aria-current]{color:var(--action);font-weight:700}
+#tm-preview .steps [aria-current] b{background:var(--brand);color:white}
+#tm-preview .choice{display:flex;gap:10px;align-items:center;min-height:52px;border-bottom:1px solid var(--line)}
+#tm-preview .choice input{accent-color:var(--brand);height:18px;width:18px}
+#tm-preview .swatches{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}
+#tm-preview .swatches button{border:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:22px}
+#tm-preview .swatches button[aria-pressed=true]{outline:2px solid var(--action)}
+#tm-preview .swatches i{display:grid;place-items:center;width:23px;height:23px;color:white;border-radius:50%}
+#tm-preview .screenreader{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@container tm (min-width:761px){
+ #tm-preview .compact .frame{grid-template-columns:76px minmax(0,1fr)}
+ #tm-preview .compact .rail{padding-inline:10px}
+ #tm-preview .compact .navitem{position:relative;justify-content:center;padding:0}
+ #tm-preview .compact .rail :is(.label,.extra){display:none}
+ #tm-preview .compact .rail .txt{display:none}
+ #tm-preview .compact .rail .navitem:is(:hover,:focus-visible) .txt{display:block;position:absolute;left:100%;z-index:5;width:max-content;background:var(--ink);color:var(--paper);border-radius:7px;padding:8px 12px}
+ #tm-preview .compact .subnav{padding-left:0}
+}
+@container tm (max-width:920px){
+ #tm-preview .scenes{gap:8px}
+ #tm-preview .scene .caption{padding:10px 6px;justify-content:center}
+ #tm-preview .scene .ico{display:none}
+ #tm-preview .personrow{grid-template-columns:minmax(0,1fr) 85px 78px 45px;gap:6px;padding-inline:12px}
+}
+@container tm (max-width:760px){
+ #tm-preview .bar{padding:0 8px;gap:3px}
+ #tm-preview .bar .help{padding:0;justify-content:center;width:44px}
+ #tm-preview .bar .help span{display:none}
+ #tm-preview .bar .who{margin:0}
+ #tm-preview .open .rail{position:absolute;left:0;top:0;width:min(284px,90%);z-index:6;border-radius:0 0 18px 0;box-shadow:0 18px 38px #001e2830}
+ #tm-preview .review.open .rail{max-height:calc(100dvh - 64px);overflow:auto}
+ #tm-preview .frame{position:relative;min-height:565px}
+ #tm-preview .open .frame:before{content:"";position:absolute;inset:0;background:#0b272855;z-index:5}
+ #tm-preview .open .rail .rule{display:block}
+ #tm-preview .adminpage .fields{grid-template-columns:1fr}
+ #tm-preview .entry :is(input,select),#tm-preview .search{font-size:16px}
+}
+@container tm (max-width:570px){
+ #tm-preview .scenes{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #tm-preview .welcome h1{max-width:200px}
+ #tm-preview .welcome{min-height:178px}
+ #tm-preview .welcome .primary{padding:0 15px;font-size:13px}
+ #tm-preview .sectiontitle{margin-top:14px}
+ #tm-preview .sectiontitle h2{font-size:17px}
+ #tm-preview .personrow{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:12px}
+ #tm-preview .personrow .pair{grid-column:1}
+ #tm-preview .personrow .kind{grid-row:2;grid-column:1;padding-left:44px;color:var(--sub);font-size:12px}
+ #tm-preview .personrow .status{grid-column:2;grid-row:1;justify-self:end}
+ #tm-preview .personrow .link{grid-column:2;grid-row:2}
+ #tm-preview .labels{display:none}
+ #tm-preview .steps{gap:5px}
+ #tm-preview .steps li{flex-direction:column;font-size:12px;text-align:center}
+ #tm-preview .steps li:after{display:none}
+ #tm-preview .auth{margin:12px auto}
+ #tm-preview .adminpage .tools{flex-wrap:wrap}
+}
+@container tm (max-width:380px){
+ #tm-preview .bar .help{display:none}
+ #tm-preview .rail .mobilehelp{display:block}
+ #tm-preview .adminpage .search{flex-basis:100%}
+ #tm-preview .bar .identity{font-size:15px}
+ #tm-preview .scenes{grid-template-columns:1fr 1fr}
+ #tm-preview .personrow .face{display:none}
+ #tm-preview .personrow .kind{padding-left:0}
+}
+#tm-preview :is(.trip,.tile){position:relative}
+#tm-preview .quick{display:block;text-align:left;min-height:0;font:inherit}
+#tm-preview .quick:after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit}
+#tm-preview .quick:hover .name{color:var(--action);text-decoration:underline}
+#tm-preview .fulltrip{display:inline-flex;position:relative;z-index:2;align-items:center;gap:5px;font-size:13px;color:var(--action);font-weight:600;text-decoration:underline;text-underline-offset:3px;min-height:28px}
+#tm-preview .fulltrip .ico{height:15px;width:15px}
+#tm-preview .fulltrip:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+#tm-preview .tile .fulltrip{margin-left:15px}
+#tm-preview .tile .rowend{margin-top:4px}
+#tm-preview .trip{padding-block:12px}
+#tm-preview .detailnav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+#tm-preview .detailnav .back{margin:0}
+#tm-preview .tripinfo{max-width:950px;margin:auto;padding:24px}
+#tm-preview .tripinfo .hero h1{max-width:15ch;text-wrap:balance}
+#tm-preview .tripinfo .plain p{max-width:none;line-height:1.65}
+#tm-preview .tripinfo .plain h2:not(:first-child){margin-top:22px}
+#tm-preview .tripinfo ul{padding-left:20px;margin:10px 0;color:var(--sub);line-height:1.65}
+#tm-preview .infogrid{display:grid;grid-template-columns:1.45fr 1fr;gap:18px;align-items:start;margin-top:18px}
+#tm-preview .tripinfo .fact:last-child{border:0;padding-bottom:0}
+#tm-preview .tripinfo .fact{gap:6px;padding:11px 0}
+#tm-preview .tripinfo .fact strong{text-align:right}
+#tm-preview .tripinfo .quiet{margin-top:16px}
+@media(pointer:coarse){#tm-preview .fulltrip{min-height:44px}}
+@container tm (max-width:740px){
+ #tm-preview .tripinfo{padding:12px}
+ #tm-preview .infogrid{grid-template-columns:1fr;gap:12px;margin-top:12px}
+ #tm-preview .tripinfo aside{grid-row:1}
+ #tm-preview .tripinfo .hero h1{font-size:25px}
+}
+@media print{
+ #tm-preview{color-scheme:light}
+ #tm-preview .bar{position:static}
+ #tm-preview .bar .minorbtn{display:none}
+ #tm-preview .tripinfo{padding:0}
+ #tm-preview .tripinfo .hero{min-height:112px}
+ #tm-preview .tripinfo .view{display:none}
+ #tm-preview .tripinfo .plain{break-inside:avoid}
+}
+#tm-preview .hire{max-width:850px;margin:auto}
+#tm-preview .hire .fields{margin:0 0 10px}
+#tm-preview .hire .entry input{min-width:0;max-width:100%}
+#tm-preview .hire .plain{padding:18px 20px}
+#tm-preview .kitrow{display:flex;gap:14px;align-items:center;padding:15px 18px;border-bottom:1px solid var(--line)}
+#tm-preview .kitpic{display:grid;place-items:center;width:56px;height:56px;flex:none;border-radius:14px;background:var(--wash);color:var(--action)}
+#tm-preview .kitpic svg{width:42px;height:42px}
+#tm-preview .kittext{flex:1;min-width:0}
+#tm-preview .kittext .minor{margin-top:4px}
+#tm-preview .quantity{display:flex;align-items:center;gap:4px;border-radius:24px;border:1px solid var(--line);color:var(--action)}
+#tm-preview .quantity button{font-size:22px;font-weight:400}
+#tm-preview .quantity output{min-width:20px;text-align:center;font-size:16px;font-weight:650}
+#tm-preview .hiretotal{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:16px 18px}
+#tm-preview .hiretotal strong{display:block;font-size:19px}
+#tm-preview .hire .primary:disabled{opacity:.65}
+#tm-preview .hire .entry input:invalid,#tm-preview .shortage{color:light-dark(#a82d1d,#ffb5a6)}
+#tm-preview .hire .formtitle{font-size:18px}
+#tm-preview .hirecard{margin-bottom:12px}
+#tm-preview .hirecard .rowend{margin-top:0}
+#tm-preview .hirecard summary{cursor:pointer;min-height:44px;line-height:44px;color:var(--action);font-weight:600}
+@container tm (max-width:625px){
+ #tm-preview .kitrow{gap:10px;padding:13px;display:grid;grid-template-columns:46px minmax(0,1fr)}
+ #tm-preview .kitpic{width:46px;height:46px}
+ #tm-preview .quantity{grid-column:2;justify-self:start}
+ #tm-preview .hire .plain{padding:15px}
+ #tm-preview .hiretotal{padding:14px}
+ #tm-preview .hiretotal button{width:100%}
+}
+@container tm (max-width:465px){
+ #tm-preview .hire .fields{grid-template-columns:1fr;gap:10px}
+}
+#tm-preview .bookflow{max-width:700px}
+#tm-preview .roster{margin-top:16px}
+#tm-preview .roster .rowend{margin:0}
+#tm-preview .roster .rosterhead{margin-bottom:10px}
+#tm-preview .attendee{border-top:1px solid var(--line);padding:14px 0 8px}
+#tm-preview .attendee .personline{display:flex;align-items:center;gap:11px}
+#tm-preview .attendee .face{flex:none}
+#tm-preview .attendee .identitytext{flex:1;min-width:0;overflow-wrap:anywhere}
+#tm-preview .attendee .fee,#tm-preview .booktotal{font-variant-numeric:tabular-nums}
+#tm-preview .attendee .rowend{margin:5px 0 0 48px}
+#tm-preview .attendee .pair{gap:6px;flex-wrap:wrap}
+#tm-preview .attendee .remove{color:var(--sub)}
+#tm-preview .booktotal{background:var(--wash);padding:14px;border-radius:12px;font-weight:600}
+#tm-preview .booktotal b{font-size:19px}
+#tm-preview .personpicker{color:var(--ink);margin:auto;width:min(485px,95%);max-width:95%;max-height:92dvh;padding:20px;overscroll-behavior:contain}
+#tm-preview .personpicker::backdrop{background:#0b262e80}
+#tm-preview .personpicker .rowend:first-child{margin:0}
+#tm-preview .personpicker .entry{margin:14px 0 0}
+#tm-preview .personpicker h2{overflow-wrap:anywhere;flex:1;min-width:0}
+#tm-preview .personpicker .switcher{display:flex;gap:4px;background:var(--base);border-radius:28px;padding:4px;margin:10px 0}
+#tm-preview .switcher button{border-radius:24px;flex:1;font-size:14px}
+#tm-preview .switcher button[aria-pressed=true]{background:var(--brand);color:white}
+#tm-preview .personpicker .hint{font-size:13px;color:var(--sub);margin:9px 0}
+#tm-preview .personpicker .matchlist{max-height:min(255px,36dvh);overflow:auto;overscroll-behavior:contain}
+#tm-preview .personpicker .match{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:9px 8px;cursor:pointer}
+#tm-preview .match[aria-selected=true],#tm-preview .match:hover{background:var(--wash);color:var(--action)}
+#tm-preview .match .face{flex:none}
+#tm-preview .match b{flex:1;overflow-wrap:anywhere}
+#tm-preview .personpicker .choice{line-height:1.4;font-size:13px;padding:10px 0}
+#tm-preview .personpicker .choice input{flex:none}
+#tm-preview .personpicker .feedback{margin-bottom:4px}
+#tm-preview .personpicker .guesterror{color:light-dark(#922b19,#ffb6a6)}
+#tm-preview .personpicker [hidden]{display:none}
+#tm-preview .personpicker .ratepreview{margin:12px 0 0;font-weight:600;color:var(--action)}
+#tm-preview .personpicker input{max-width:100%}
+@container tm (max-width:520px){
+ #tm-preview .personpicker{padding:14px}
+ #tm-preview .attendee .rowend{margin-left:0}
+ #tm-preview .attendee .personline{gap:6px}
+ #tm-preview .attendee .face{display:none}
+ #tm-preview .rosterhead .minorbtn{width:100%}
+ #tm-preview .personpicker .rowend .primary{padding:0 13px}
+ #tm-preview .attendee .fee{font-size:13px}
+ #tm-preview .bookflow .plain{padding:14px}
+}
+#tm-preview .sysgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#tm-preview .syscolumn{display:flex;flex-direction:column;gap:16px}
+#tm-preview .syssection h2{display:flex;align-items:center;gap:10px;padding:15px 17px;background:var(--wash);font-size:16px;font-weight:650}
+#tm-preview .syssection h2 .ico{color:var(--action)}
+#tm-preview .sysoption{width:100%;min-height:51px;padding:11px 16px;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);font-size:14px}
+#tm-preview .sysoption .ico{color:var(--sub);width:16px}
+#tm-preview .sysoption:focus-visible{outline-offset:-4px}
+#tm-preview .sysintro{color:var(--sub);line-height:1.6;margin:8px 0 20px}
+#tm-preview .sysdetails{padding:0 17px}
+#tm-preview .sysdetails summary{cursor:pointer;padding:15px 0;font-weight:600}
+#tm-preview .sysdetails+.sysdetails{border-top:1px solid var(--line)}
+#tm-preview .sysdetails .fact:last-child{border-bottom:0}
+#tm-preview .sysdetails .quiet{margin:0 0 12px;overflow-wrap:anywhere}
+#tm-preview .syslist .fact{padding:16px 18px}
+#tm-preview .syslist .fact:last-child{border:0}
+#tm-preview .syslist .fact strong{font-weight:550}
+#tm-preview .syslist .fact span{overflow-wrap:anywhere}
+#tm-preview .rail .sysactive{background:var(--wash);color:var(--action);font-weight:700}
+@container tm (max-width:720px){
+ #tm-preview .sysgrid{grid-template-columns:1fr}
+}
+#tm-preview .payroll{display:grid;grid-template-columns:40px minmax(0,1fr) auto 18px;align-items:center;text-align:left;gap:13px;width:100%;padding:17px;border-bottom:1px solid var(--line)}
+#tm-preview .payroll:last-child{border-bottom:none}
+#tm-preview .payroll .name{font-size:15px}
+#tm-preview .payroll .minor{margin-top:4px}
+#tm-preview .payvalue{display:grid;text-align:right;justify-items:end;gap:5px;font-variant-numeric:tabular-nums}
+#tm-preview .paylist{overflow:hidden}
+#tm-preview .paylist button:focus-visible{outline-offset:-4px}
+#tm-preview .payoffer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:var(--wash);border-radius:var(--curve);padding:17px 20px;margin:16px 0}
+#tm-preview .payoffer h2{font-size:17px;letter-spacing:-.35px;margin-bottom:4px}
+#tm-preview .paytools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0}
+#tm-preview .paytools .field{max-width:100%}
+#tm-preview .paytools .search{width:auto;min-width:130px;flex:1}
+#tm-preview .receipt{max-width:570px;margin:auto}
+#tm-preview .receipt .fact strong{max-width:100%;overflow-wrap:anywhere}
+#tm-preview .receipt .fact span{overflow-wrap:anywhere}
+#tm-preview .paymentbox{margin:auto;color:var(--ink);width:min(460px,94%);max-width:94%;max-height:92dvh;overscroll-behavior:contain}
+#tm-preview .paymentbox::backdrop{background:#0c252d88}
+#tm-preview .paymentbox .entry,#tm-preview .manualform .entry{margin-top:15px}
+#tm-preview .paymentbox .booktotal{margin:12px 0}
+#tm-preview .paylabel{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--action);font-weight:700;margin-bottom:7px}
+#tm-preview .paymentbox .payerror,#tm-preview .manualform .payerror{color:light-dark(#942910,#ffbead);font-size:14px}
+#tm-preview .payroll .ico{width:18px}
+#tm-preview .receipt .rowend{gap:10px}
+#tm-preview .receipt .pair{flex-wrap:wrap}
+#tm-preview .payroll .face{width:40px;height:40px}
+#tm-preview .payroll .face .ico{width:21px;height:21px}
+@container tm (max-width:540px){
+ #tm-preview .payroll{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:14px 12px}
+ #tm-preview .payroll .face,#tm-preview .payroll>.ico{display:none}
+ #tm-preview .payroll .name,#tm-preview .payvalue{font-size:14px}
+ #tm-preview .payoffer{padding:15px}
+ #tm-preview .payoffer .primary,#tm-preview .paytools .search{width:100%;flex-basis:100%}
+ #tm-preview .paymentbox .rowend button{width:100%}
+ #tm-preview .payvalue .status{font-size:10.5px}
+}
+@media print{
+ #tm-preview .app:has(.receipt) :is(.rail,.bar,.mobilebar,.back,button,.feedback){display:none}
+ #tm-preview .app:has(.receipt) .frame{display:block}
+}
+#tm-preview .deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:14px;margin:16px 0;align-items:start}
+#tm-preview .block{padding:19px;margin:14px 0;min-width:0;overflow-wrap:anywhere}
+#tm-preview .deck .block{margin:0}
+#tm-preview .block h2{font-size:18px;letter-spacing:-.35px;margin-bottom:10px}
+#tm-preview .block h3{font-size:15px;margin:12px 0 4px}
+#tm-preview .block p,#tm-preview .hintline{color:var(--sub);margin:8px 0;line-height:1.55}
+#tm-preview .strip{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+#tm-preview .strip .entry{flex:1;min-width:min(160px,100%)}
+#tm-preview .strip .entry:has(input[type=search]){flex:2}
+#tm-preview .strip .minorbtn[aria-pressed=true],#tm-preview .daycell[aria-pressed=true]{background:var(--brand);color:white;border-color:var(--brand);font-weight:650}
+#tm-preview .entry textarea{width:100%;padding:12px;min-height:96px;color:var(--ink);background:var(--paper);border:1px solid var(--line);font:inherit;border-radius:10px;resize:vertical}
+#tm-preview .entry{overflow-wrap:anywhere}
+#tm-preview .block .entry{margin:10px 0}
+#tm-preview .block .fact{gap:7px}
+#tm-preview .block .fact strong{text-align:right}
+#tm-preview .block .choice{gap:10px;min-height:48px;padding-block:8px}
+#tm-preview .block .choice input{flex:none}
+#tm-preview .block :is(a,.download){color:var(--action);font-weight:600;text-decoration:underline;display:inline-flex;align-items:center;min-height:44px}
+#tm-preview .actionrow{display:flex;align-items:center;text-align:left;width:100%;padding:12px 0;gap:10px;border-top:1px solid var(--line);min-height:54px}
+#tm-preview .actionrow>span:first-child{flex:1;min-width:0}
+#tm-preview .actionrow small{font-weight:400;color:var(--sub);display:block;margin-top:3px;font-size:12px}
+#tm-preview .actionrow>.ico{color:var(--action);width:17px}
+#tm-preview .actionrow>b{font-size:19px;color:var(--action)}
+#tm-preview .keynum{font-size:25px;font-weight:700;color:var(--action)}
+#tm-preview .gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px}
+#tm-preview .gallery .scene[aria-pressed=true]{outline:3px solid var(--action)}
+#tm-preview .week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+#tm-preview .week>small{padding:9px 0;color:var(--sub);font-weight:650}
+#tm-preview .daycell{border-radius:9px;min-height:64px;background:var(--base);padding:6px;font-size:13px;text-align:left;display:flex;flex-direction:column;gap:4px}
+#tm-preview .daycell.has{background:var(--wash);color:var(--action);font-weight:700}
+#tm-preview .daycell small{line-height:1.25;font-size:11px;overflow-wrap:anywhere}
+#tm-preview .daycell.has:after{content:"";height:5px;width:5px;border-radius:50%;background:currentColor}
+#tm-preview .daycell[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--action)}
+#tm-preview .routeart{width:100%;height:auto;border-radius:12px;display:block}
+#tm-preview .cartbutton{position:relative}
+#tm-preview .cartbutton small{position:absolute;top:0;right:0;font-size:11px;font-weight:bold;border-radius:50%;background:var(--brand);color:white;line-height:18px;width:18px}
+#tm-preview .routebox{max-width:820px;margin:auto}
+#tm-preview .rail{padding-bottom:30px}
+#tm-preview .compactview :is(.personrow,.trip,.payroll,.kitrow,.actionrow){padding-block:7px}
+#tm-preview .morecontrast{--line:var(--sub);--sub:var(--ink)}
+#tm-preview .morecontrast :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#tm-preview .bigger :is(.content,.navitem,.minor,.quiet,.entry,.link,.name,.actionrow){font-size:17px}
+#tm-preview .block summary{font-weight:600;cursor:pointer;line-height:1.6;padding-block:10px}
+#tm-preview .block [role=alert]{color:light-dark(#922b19,#ffb6a6)}
+#tm-preview .subnav .navitem{min-height:41px;margin-bottom:2px}
+#tm-preview .bar .identity{white-space:nowrap}
+#tm-preview .content :is(input,button,select,textarea,a){scroll-margin-block:90px}
+#tm-preview .block :is(select,input){min-width:0;max-width:100%}
+#tm-preview .blankline{border-radius:10px;background:var(--wash);height:45px;margin:10px 0}
+#tm-preview .recordnav{padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#tm-preview .recordnav span{flex:1;font-size:13px}
+#tm-preview .hiddenkind :is(.kind,.labels span:nth-child(2)){display:none}
+@media(min-width:761px){#tm-preview .hiddenkind .personrow{grid-template-columns:minmax(0,1fr) 94px 56px}}
+#tm-preview .seriescount{background:var(--wash);color:var(--action);padding:13px 15px;border-radius:10px;font-weight:600;margin:12px 0}
+#tm-preview .departures{max-height:400px;overflow:auto;scrollbar-gutter:stable}
+#tm-preview .seriesrow{border-top:1px solid var(--line);padding:16px 0 0}
+#tm-preview .serieshead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#tm-preview .serieshead small{display:block;color:var(--sub);margin-top:4px;font-size:13px}
+#tm-preview .seriesrow .strip{margin:8px 0 12px}
+#tm-preview .seriesrow .entry{max-width:330px}
+#tm-preview .seriesrow .status{flex-shrink:0}
+#tm-preview .block .eta>div{min-width:0;overflow-wrap:anywhere}
+#tm-preview .singletrip{padding:14px;background:var(--base);border-radius:12px;margin:14px 0}
+#tm-preview .serieshead>div,#tm-preview .departures .fact>*{min-width:0;overflow-wrap:anywhere}
+#tm-preview .block input[type=file]{width:100%;padding:10px 0}
+#tm-preview .departures .choice{padding-left:4px}
+#tm-preview .departures .choice:has(input:not(:checked)){text-decoration:line-through;color:var(--sub)}
+#tm-preview .block .eta{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+#tm-preview .eta svg{width:78px;border-radius:9px}
+#tm-preview .noprint[hidden]{display:none}
+@container tm (min-width:761px){
+ #tm-preview .review .rail{position:sticky;top:70px;max-height:calc(100dvh - 70px);overflow-y:auto;align-self:start;min-height:calc(100dvh - 70px)}
+ #tm-preview .review.compact .rail{position:static;overflow:visible;max-height:none;align-self:stretch}
+}
+@container tm (max-width:650px){
+ #tm-preview .block{padding:14px}
+ #tm-preview .week{gap:2px}
+ #tm-preview .week .daycell{min-height:45px;align-items:center;padding:5px 1px}
+ #tm-preview .daycell small{display:none}
+ #tm-preview .strip .field{min-width:0;max-width:100%}
+ #tm-preview .bar .help{display:none}
+ #tm-preview .rail .mobilehelp{display:block}
+ #tm-preview .bar .who .person,#tm-preview .bar .who .ico{display:none}
+ #tm-preview .adminpage .strip button{min-height:44px}
+}
+@container tm (max-width:365px){
+ #tm-preview .identity .mark{display:none}
+ #tm-preview .bar{padding-inline:3px;gap:1px}
+ #tm-preview .block .primary{padding-inline:13px}
+ #tm-preview .strip .entry{min-width:100%}
+}
+@media print{
+ #tm-preview .app:has(.leaderprint) :is(.rail,.bar,.mobilebar,.noprint,button,.feedback){display:none}
+ #tm-preview .app:has(.leaderprint) .frame{display:block}
+}
+</style>
+<div class="app"></div>
+</div>
+<script>
+(()=>{
+const root=document.getElementById('tm-preview'), app=root.querySelector('.app')
+const paths={
+ basket:'M2 4h3l3 12h11l3-9H6M8 20h1m9 0h1',
+ star:'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+ calendar:'M3 5h18v16H3zM3 10h18M8 3v4m8-4v4M7 14h1m4 0h1m4 0h1M7 17h1m4 0h1',
+ report:'M4 20V4h16v16zM8 9h8m-8 4h8m-8 4h4',
+ sort:'M4 6h16M4 12h12M4 18h8',
+ card:'M2 5h20v14H2zM2 10h20M6 15h4',
+ refund:'M9 5 4 10l5 5M4 10h11a5 5 0 0 1 0 10h-3',
+ bank:'M2 8l10-5 10 5H2zm3 3v7m5-7v7m4-7v7m5-7v7M3 21h18',
+ system:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0m-5 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+ external:'M14 4h6v6m0-6L10 14m0-9H4v15h15v-6',
+ home:'M3 11l9-8 9 8v10h-6v-7H9v7H3z',
+ help:'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.2',
+ bell:'M5 11q0-7 7-7t7 7v4l2 3H3l2-3zM10 21h4M12 2v2',
+ logout:'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
+ users:'M5 8a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 20a6 6 0 0 1 12 0M15 5a3 3 0 1 1 0 6m2 3q5 0 5 6',
+ appearance:'M12 2a10 10 0 1 0 0 20c5 0-2-7 5-7s7-13-5-13M7 10h.5M11 6h.5M16 8h.5M7 15h.5',
+ more:'M4 12h.8M12 12h.8M20 12h.8',
+ menu:'M3 6h18M3 12h18M3 18h18',close:'M6 6l12 12M6 18L18 6',
+ trips:'M3 6h18v15H3zM7 3v6m10-6v6M3 11h18M7 15h2m3 0h2m-7 3h2',
+ bookings:'M4 4h16v6a2 2 0 0 0 0 4v6H4v-6a2 2 0 0 0 0-4zM9 12l2 2 4-4',
+ membership:'M2 5h20v14H2zM6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0M5 16q3-5 6 0m3-6h5m-5 4h4',
+ gear:'M9 6V3h6v3M5 20V11a7 6 0 0 1 14 0v9q0 1-1 1H6q-1 0-1-1M8 21v-7h8v7M5 13H3v6h2m14-6h2v6h-2M10 10h4',
+ admin:'M12 3l9 4v5q0 6-9 10-9-4-9-10V7zM8 12l3 3 5-6',
+ profile:'M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21a8 7 0 0 1 16 0',
+ right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',down:'M6 9l6 6 6-6',
+ list:'M4 6h1m3 0h12M4 12h1m3 0h12M4 18h1m3 0h12',
+ grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+ pin:'M20 10q0 5-8 12-8-7-8-12a8 8 0 0 1 16 0M9 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+ arrow:'M20 12H4m7-7-7 7 7 7',check:'M5 12l4 4 10-10'
+}
+const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>'
+const mark='<svg class="mark" aria-hidden="true" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="currentColor"/><circle cx="30" cy="12" r="4" fill="#ffca78"/><path d="M4 31 18 10l8 13 4-6 10 14H29L18 16 9 31Z" fill="#fff"/><path d="m13 31 6-9 6 9Z" fill="#9ee1c6"/></svg>'
+let serial=0
+function art(n=0){
+ const id='tm-art'+serial++
+ const [sky,haze,far,mid,near,lake,pine]=[
+ ['#a5d6de','#ffebc0','#89afba','#537f8a','#276468','#67b9b4','#114e4c'],
+ ['#ffca94','#ffefc0','#bc9182','#956561','#624a52','#dd9977','#443945'],
+ ['#abbfdc','#f9e2cc','#96a2c2','#5e759c','#36567c','#7cabc3','#173a52'],
+ ['#b6d8cb','#fff2bf','#87a890','#4c836f','#28625c','#7cbeb1','#153f38']
+ ][n%4]
+ const trees=(x,y,h)=>'<path transform="translate('+x+' '+y+') scale('+h/100+')" d="M0-100 -10-70 -5-72 -17-50 -10-53 -22-28 -14-32 -28-7 -3-13 -3 0 3 0 3-13 28-7 14-32 22-28 10-53 17-50 5-72 10-70Z"/>'
+ return '<svg class="view" aria-hidden="true" viewBox="0 0 800 190" preserveAspectRatio="none"><defs><linearGradient id="'+id+'" x2="0" y2="1"><stop stop-color="'+sky+'"/><stop offset=".66" stop-color="'+haze+'"/></linearGradient></defs>'+
+ '<rect width="800" height="190" fill="url(#'+id+')"/><circle cx="498" cy="60" r="32" fill="#fff4c4"/>'+
+ '<path fill="#fff" opacity=".52" d="M340 43q31-5 49-5 18-14 41-3 17-1 29 5l-43 3Zm225-13 29-4q19-11 42 0l37 4Zm-184 29 44-5 59 4Z"/>'+
+ '<path fill="'+far+'" d="M0 115 244 69 297 92 382 52 426 88 472 69 509 84 548 54 574 67 654 26 706 63 777 32 800 54V145H0Z"/>'+
+ '<path fill="'+mid+'" d="M130 125 343 80 417 113 456 101 509 74 530 82 589 32 612 51 627 48 697 101 759 63 800 83V142H130Z"/>'+
+ '<path fill="'+near+'" opacity=".64" d="m589 32 23 19 15-3 70 53-35-8-26-19-9 3-20-18 5 28-17-24-17 5Z"/>'+
+ '<path fill="#f8f8ea" d="m548 67 41-35 23 19 15-3 29 22-28-13-6 4-13-5-7 6-12-15-11 12-3-5-17 14 4-8Zm78-26 28-15 30 22-24-10-7 4-3-8Zm-142 45 25-12 21 8-19-2-6 6-3-4Z"/>'+
+ '<path fill="'+near+'" d="M202 121 340 83l23 4 36 12 31 3 50 16 56 3 34 10H202Zm598-66-44 13-40 23-53 6-40 18-66 9-24 9h267Z"/>'+
+ '<path fill="'+lake+'" d="M215 125H647L800 190H115Z"/><path fill="#fff7d7" opacity=".7" d="M372 128h185l-76 3Zm55 8h103l-30 2Zm75 8h70l-42 2Zm-75 9 85-1-64 3Zm41 9h39l-41 2Z"/>'+
+ '<path fill="'+pine+'" d="M800 89q-60 16-110 19l-38 14-49 5-33 8 42 3 39 8 149 7Z"/>'+
+ '<path fill="#98b779" d="M800 130q-68-4-126 9l-74 12-15 11-52 3-59 25h326Z"/>'+
+ '<path fill="#eaca8c" d="m672 138-70 18 48 1q28 1-4 9l-81 24h-43l107-26q16-4-6-4l-34-1q-12-1 1-5Z"/>'+
+ '<g transform="translate(664 119)"><path fill="#fbecd2" d="M0 8 11 0l12 8v12H0Z"/><path fill="#af6847" d="M23 8h23v12H23Z"/><path fill="#de6336" d="M-3 9 11-2h24L49 9H22L11 1 1 9Z"/><path fill="#234345" d="M9 10h6v10H9Zm20 1h5v4h-5Zm9 0h5v4h-5ZM29-4h3v6h-3Z"/></g>'+
+ '<g fill="'+pine+'">'+[[715,137,45],[727,139,62],[749,145,46],[773,145,89],[792,148,68],[646,132,23],[639,133,17],[613,134,13],[342,157,42],[361,159,54],[380,159,35],[396,163,19]].map(t=>trees(...t)).join('')+
+ '<path d="M0 118 310 143l78 12 44 15 66 20H0Zm800 21-43-3-28 6-29 14-15 2-35 22-35 9h185Z"/></g>'+
+ '<g fill="'+pine+'" opacity=".95">'+[[750,189,53],[783,196,79],[700,195,42],[414,190,43],[437,191,26],[389,190,62]].map(t=>trees(...t)).join('')+'</g>'+
+ '<path d="M429 29q6-1 9 4 2-6 9-6m-37 14q5 0 7 3 3-4 7-4" fill="none" stroke="'+pine+'" stroke-width="1.6" stroke-linecap="round"/></svg>'
+}
+const trips=[
+ ['Godley Head Loop','Port Hills','Day trip',0,8,9,'Follow the coastal track from Taylors Mistake to the headland, with a lunch stop overlooking the Pacific.','8:30 am','9 km','3–4 hours'],
+ ['Avalanche Peak','Arthur’s Pass','Day trip',2,2,16,'A steep climb above the bush line to the summit ridge. Bring warm layers and be ready for exposed terrain.','6:00 am','7 km','6–8 hours'],
+ ['Woolshed Creek Hut','Mount Somers','Overnight',1,5,23,'Walk through the old mine workings and spend a night at the hut before returning via the ridge.','7:00 am','14 km','2 days'],
+ ['Ryde Falls','Oxford Forest','Day trip',0,0,31,'A shaded forest walk to a series of waterfalls, returning along the same track.','9:00 am','12 km','4–5 hours'],
+ ['Packhorse Hut','Banks Peninsula','Overnight',1,6,6,'Follow the valley up to the stone hut for sunset views over the harbour.','10:00 am','11 km','2 days'],
+ ['Bealey Spur','Arthur’s Pass','Day trip',1,4,14,'Climb through mountain beech to the old musterers’ hut above the Waimakariri valley.','7:30 am','12 km','5–6 hours']
+]
+// The February Bealey Spur outing illustrates a zero-cost booking.
+const freeTrip=5
+const freeBookings=new Set()
+const nav=[['home','Home'],['trips','Events'],['gear','Equipment'],['bookings','My bookings'],['membership','My membership'],['admin','Users'],['appearance','Appearance'],['profile','My profile']]
+const grades=['Easy','Moderate','Hard'],months=['January','February']
+const design={brand:'#096b60',collapsed:false,phone:false,curve:16,admin:true}
+let page='home',menu=false,month=0,type='All types',grade='All grades',cards=false,detail=-1
+let pop='',unread=true,stage=0,people=[],editing=-1,filter='',notice='',activity=-1,previousStart='',adminOpen=false
+const samples=[
+ ['Alex Morgan','1042','Adult','Active'],['Anika Patel','1083','Adult','Pending'],['Ben Wilson','0762','Family','Active'],
+ ['Ella Thompson','0973','Student','Active'],['Jordan Chen','0819','Adult','Active'],['Maia Scott','1047','Family','Pending'],['Sam Lee','0988','Adult','Inactive']
+]
+let users=samples.map(x=>x.slice()),drafts=new Map()
+// Sample grants and group IDs only. The access selector is independent of edited accounts.
+const groups=[
+ {id:'admin',label:'Admin'},
+ {id:'committee',label:'Committee'},
+ {id:'gear',label:'Equipment team'},
+ {id:'sysadmin',label:'SysAdmin',managesSecurity:true},
+ {id:'leaders',label:'Trip leaders'},
+ {id:'user',label:'User'}
+]
+const memberships=[['sysadmin','user'],['user'],['admin','user'],['user'],['leaders','user'],['committee','user'],['gear','user']]
+// Keep the preview's system menu separate from the day-to-day administration pages.
+const systemSections=[
+ ['Security and access','admin',[
+  ['securityGroups','Security groups'],['resources','Resources'],['levels','Access levels'],['scopes','Access scopes']
+ ]],
+ ['Accounts and membership','users',[
+  ['ageGroups','Age groups'],['memberStatus','Membership statuses']
+ ]],
+ ['Site and integrations','system',[
+  ['appearance','Appearance'],['gateways','Gateway credentials']
+ ]],
+ ['Trips and bookings','trips',[
+  ['bookingStatus','Booking statuses'],['seasons','Seasons'],['costGroups','Trip cost groups'],
+  ['difficulty','Trip difficulties'],['tripStatus','Trip statuses'],['tripType','Trip types']
+ ]]
+]
+const systemOptions=new Map(systemSections.flatMap(section=>section[2]))
+const isSystem=(key=page)=>key==='system'||systemOptions.has(key)
+const financePages=['payments','refunds','manual']
+const isAdmin=()=>['admin','manage',...financePages,...reviewAdmin].includes(page)&&!(page==='communications'&&design.leader)||isSystem()
+const canViewSystem=()=>design.admin&&design.systemAccess
+const publicPage=()=>['public','login','password','otp'].includes(page)
+function navigate(p){
+ if(p==='calendar'){model.calendar=true;model.calendarDay=0;p='trips'}
+ model.showAnswers=false
+ receiptId=null;payFilter='All statuses';paySearch=''
+ page=p;detail=-1;stage=0;activity=-1;editing=-1;notice='';pop='';menu=false;dirty=false
+ people=[]
+ reviewHire=false
+ adminOpen=isAdmin()&&!isSystem()
+ if(p==='booking'||p==='people'){page='trips';detail=0;beginBooking(p==='people'?2:1)}
+}
+function configure(){
+ const args=new URLSearchParams(location.hash.slice(1))
+ design.review=args.has('start')
+ design.brand=args.get('brand')==='blue'?'#2563eb':args.get('brand')==='forest'?'#285334':'#096b60'
+ design.trip=args.get('trip')
+ design.leader=args.get('role')==='leader'
+ design.admin=!design.leader&&args.get('role')!=='member'
+ design.manageGroups=design.admin&&args.get('role')!=='admin'
+ design.systemAccess=args.get('role')==='sysadmin'||!args.has('role')
+ const start=args.get('start')||'home'
+ if(start!==previousStart&&['home','public','login','trips','booking','people','gear','bookings','myPayments','membership','admin','system','appearance','manage',...financePages,...reviewAdmin,...reviewMember].includes(start))navigate(start)
+ previousStart=start
+ root.style.colorScheme=args.get('mode')==='dark'?'dark':args.get('mode')==='light'?'light':'inherit'
+ if(root.parentElement===document.body)document.body.style.colorScheme=root.style.colorScheme==='inherit'?'light dark':root.style.colorScheme
+}
+const stored=window.openai?.widgetState?.privateContent
+function restore(v){
+ if(!v)return
+ if(typeof v.cards==='boolean')cards=v.cards
+ if([0,1].includes(v.month))month=v.month
+ if(['All types','Day trip','Overnight'].includes(v.type))type=v.type
+ if(['All grades',...grades].includes(v.grade))grade=v.grade
+}
+restore(stored)
+const save=()=>window.openai?.setWidgetState?.({modelContent:{tripView:cards?'Cards':'List'},privateContent:{cards,month,type,grade}})?.catch(()=>{})
+const btn=(action,content,cls='',attrs='')=>'<button type="button" data-act="'+action+'" class="'+cls+'" '+attrs+'>'+content+'</button>'
+const round=(name,label,disabled=false)=>btn(name,icon(name),'round','aria-label="'+label+'" '+(disabled?'disabled':''))
+const day=i=>new Date(2027,i<4?0:1,trips[i][5]).toLocaleDateString('en-NZ',{weekday:'short'})
+const date=i=>rangeLabel(tripDates(i))
+const status=(i,own)=>'<span class="status '+(own?(drafts.has(i)||tripPayment(i)?.state==='Pending'?'low':''):trips[i][4]===0?'full':trips[i][4]<3?'low':'')+'">'+(own?(model.cancelled.has(i)?'Cancelled':tripPayment(i)?.state==='Pending'?'Pending':drafts.has(i)?'Draft':'Confirmed'):trips[i][4]?trips[i][4]+' spaces':'Full')+'</span>'
+function level(v){
+ return '<span class="grade"><span class="bars" aria-hidden="true">'+[0,1,2].map(k=>'<i style="height:'+(6+k*4)+'px;opacity:'+(k<=v?1:.23)+'"></i>').join('')+'</span>'+grades[v]+'</span>'
+}
+function item(i,tile=false,own=false){
+ const [name,loc,kind,g,,num]=trips[i]
+ const cal='<span class="cal"><small>'+day(i)+'</small><b>'+num+'</b></span>'
+ const quick=btn('detail'+i,'<span class="name">'+name+'</span>','quick','aria-label="Preview '+name+'"')
+ const title='<span class="titlecol">'+quick+'<span class="minor">'+icon('pin')+loc+' <span class="dot">·</span> '+(own?date(i):kind)+(i===freeTrip?' · Free':'')+'</span>'+fullLink(i)+'</span>'
+ const contents=tile?'<span class="art">'+art(i)+cal+'</span>'+title+'<span class="rowend">'+level(g)+status(i,own)+'</span>':cal+title+level(g)+status(i,own)+'<span class="go">'+icon('right')+'</span>'
+ return '<article class="'+(tile?'tile':'trip')+'">'+contents+'</article>'
+}
+const field=(name,label,options,val)=>'<label class="field"><select data-select="'+name+'" aria-label="'+label+'">'+options.map(o=>'<option '+(o===val?'selected':'')+'>'+o+'</option>').join('')+'</select>'+icon('down')+'</label>'
+const intro=(title,description)=>'<div class="heading"><h1>'+title+'</h1><p>'+description+'</p></div>'
+const facts=items=>items.map(([key,value])=>'<div class="fact"><span>'+key+'</span><strong>'+value+'</strong></div>').join('')
+// Fictional trip sheets for the design review. No live route or booking data.
+const tripSheets=[
+ ['godley-head-loop','Maia Scott','Clubrooms · East entrance','3:00 pm','Coastal paths and open hillside, with short climbs and exposed sections.','Follow the headland track to the historic gun emplacements. Stop for lunch above the bay, then return along the coast.','Sun hat, windproof jacket and sturdy walking shoes'],
+ ['avalanche-peak','Jordan Chen','Clubrooms · Main car park','7:00 pm','Steep, sustained climbing on rocky ground with an exposed ridge.','Start in the beech forest and regroup at the bush line. The leader will review conditions before deciding whether to continue to the summit.','Warm layers, gloves, boots and a waterproof shell'],
+ ['woolshed-creek-hut','Anika Patel','Clubrooms · West entrance','5:00 pm Sunday','Forest track and rocky high country with an overnight pack.','Day one takes us past the old mine workings to the hut. On day two we’ll cross the ridge and return to the car park after lunch.','Sleeping bag, head torch, hut supplies and overnight meals'],
+ ['ryde-falls','Sam Lee','Clubrooms · East entrance','4:30 pm','Undulating forest tracks with muddy patches and slippery roots.','Walk through the forest to the falls, stop for lunch near the stream and return together.','Grippy walking shoes and a spare dry layer'],
+ ['packhorse-hut','Ella Thompson','Clubrooms · West entrance','2:00 pm Sunday','A gradual valley climb followed by a steeper section near the saddle.','Walk up the valley in the afternoon and stay overnight in the stone hut. Return after breakfast the next day.','Sleeping bag, evening meal, breakfast and a head torch'],
+ ['bealey-spur','Ben Wilson','Clubrooms · Main car park','6:00 pm','A steady climb through beech forest and open tussock.','Regroup at the tarns and follow the spur to the historic hut. Return the same way after lunch.','Warm mid-layer, windproof jacket and walking boots']
+]
+function tripSheet(i){
+ const [name,loc,kind,g,,num,copy,time,km,duration]=trips[i]
+ const [,leader,meeting,returnTime,terrain,route,gear]=tripSheets[i]
+ const dates=date(i)
+ return '<header class="bar"><div class="identity">'+mark+'Trip Manager</div><div class="space"></div>'+btn('print','Print','minorbtn')+btn('closeTrip','Close','minorbtn')+'</header>'+
+ '<div role="status" class="feedback" hidden>Use your browser’s close tab button to close this page.</div>'+
+ '<main class="tripinfo"><div class="hero">'+art(i)+'<div><div class="label">'+loc+'</div><h1>'+name+'</h1></div></div>'+
+ '<div class="infogrid"><section class="sheet plain"><h2>About the trip</h2><p>'+copy+'</p><h2>Route and terrain</h2><p>'+terrain+'</p><p>'+route+'</p>'+
+ '<h2>What to bring</h2><ul><li>'+gear+'</li><li>Water, lunch and snacks</li><li>Rain jacket and personal first aid kit</li></ul></section>'+
+ '<aside class="sheet plain"><div class="pair"><h2>'+kind+'</h2>'+status(i,false)+'</div>'+
+  facts([['Date',dates],['Grade',grades[g]],['Distance',km],['Duration',duration],['Trip leader',leader],['Meet at',meeting],['Departure',time],['Expected return',returnTime],['Price',i===freeTrip?'Free':'See participant rates']])+
+ '</aside></div><p class="quiet">Design preview · Fictional trip information. Use the original tab for bookings.</p></main>'
+}
+function fullLink(i){
+ const args=new URLSearchParams({trip:tripSheets[i][0]})
+ if(design.brand==='#2563eb')args.set('brand','blue')
+ if(design.brand==='#285334')args.set('brand','forest')
+ if(['dark','light'].includes(root.style.colorScheme))args.set('mode',root.style.colorScheme)
+ return '<a class="fulltrip" href="trip-manager.html#'+args+'" target="_blank" rel="noopener noreferrer" aria-label="Full details for '+trips[i][0]+' (opens in a new tab)">Full details '+icon('external')+'</a>'
+}
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const section=(heading,action='')=>'<div class="sectiontitle"><h2>'+heading+'</h2>'+action+'</div>'
+const link=(action,title)=>btn(action,title+icon('right'),'link')
+const activities=[
+ ['Tramping','Explore coastal tracks, forest walks and overnight hut trips.'],
+ ['Skiing','Snow days in the Southern Alps, from introductory sessions to ski touring.'],
+ ['Cycling','Ride quiet back roads and gravel trails with the club.'],
+ ['Kayaking','Paddle sheltered lakes and coastal bays in a group.'],
+ ['Climbing','Practise rope skills and explore local crags with other climbers.']
+]
+function picture(i){
+ const [sky,sun,far,ground,ink]=[
+ ['#bde1d6','#ffe098','#78a59a','#387665','#123f3c'],
+ ['#b4def3','#fff7d5','#6391ba','#f4fcff','#23496b'],
+ ['#f8d7ab','#fff4ba','#da9166','#aff0bc','#503940'],
+ ['#c2e2e7','#ffdb86','#75a5ae','#309199','#123f52'],
+ ['#ffdbc2','#fff4c1','#c48771','#925749','#502f38']][i]
+ const people=[
+ '<path fill="#a9c980" d="M0 92 100 60l80 30v22H0Z"/><path fill="#f6d69e" d="M25 112q20-20 73-37-25 15-41 37Z"/><path d="M103 53l-6 18-9 9m9-9 9 4 1 13m-5-30 8 8 8-5m0-4 3 29"/><rect x="90" y="46" width="10" height="20" rx="3" fill="#d56938"/><circle cx="105" cy="43" r="5"/><path d="m11 92 15-42 16 42H11Zm16-10L13 81l13-24 12 24Z"/>',
+ '<path fill="#fff" stroke="none" d="m0 89 66-69 60 68 54-21v45H0Z"/><path fill="#8eb7d0" stroke="none" d="M66 20 51 69l29-15-2 12 18-9Z"/><path d="m0 73 180 39H0Z" fill="#d9ecf3" stroke="none"/><circle cx="116" cy="42" r="5"/><path d="m109 49-16 10 16 10-14 11m12-27 9 10 12 2m-16-4L75 57m54 8-12 19M70 76l61 13q9 2 13-4"/><path d="m107 48-13 11" stroke-width="10" stroke="#d15331"/>',
+ '<path d="M0 83q75-25 180 13v16H0Z" stroke="none" fill="#aa7756"/><path d="M0 93q90-18 180 16" stroke="#ffe19a" fill="none" stroke-width="8"/><g fill="none" stroke-width="3"><circle cx="68" cy="71" r="15"/><circle cx="123" cy="74" r="15"/><path d="m68 71 19-18 11 21-30-3m30 3 16-20-27-1m36 21-12-28h-7"/></g><circle cx="105" cy="32" r="5"/><path d="M96 39 83 51l19 6-6 15m0-31 7 7 11-1"/><path d="M96 39 84 50" stroke="#ffefba" stroke-width="9"/>',
+ '<path d="M0 68h180v44H0z" stroke="none" fill="#46a4aa"/><path d="M24 79h27m50 16h54M4 100h62m79-28h30" stroke="#bce8df" stroke-width="2"/><path fill="#f69748" stroke-width="2" d="m31 70 121 1-24 10H58Z"/><circle cx="94" cy="45" r="5"/><path d="M91 55 89 68" stroke-width="11"/><path d="m91 56 12 5 6-6m-18 3-12 9M62 82l61-45" stroke-width="3"/><path d="m60 84 9-6m48-36 8-6" stroke-width="8"/>',
+ '<path d="M125 0h55v112h-78l10-28-4-19 13-12-9-17Z" stroke="none"/><path fill="#b35e44" stroke="none" d="m128 0 26 31-33 19-7-16Zm25 34 14 32-39 45h-23l9-28-3-17Z"/><path d="M108 0 86 66Q72 87 51 112" fill="none" stroke="#fff2bc" stroke-width="2"/><circle cx="90" cy="39" r="5"/><path fill="none" d="m88 48-5 17 14 3 7 13m-21-16 9 17 10 7m-15-39 13-2 10-18m-21 23-7 3-5-14"/><path d="m88 49-4 13" stroke="#f5ad36" stroke-width="9"/>'
+ ][i]
+ return '<svg viewBox="0 0 180 112" aria-hidden="true"><path fill="'+sky+'" d="M0 0h180v112H0Z"/><circle fill="'+sun+'" cx="44" cy="32" r="18"/><path fill="'+far+'" d="M0 65 29 42 45 51 75 29 111 62 148 36 180 55V112H0Z"/><path fill="'+ground+'" d="M0 49 32 60 62 75 130 57 180 40V112H0Z"/><g fill="'+ink+'" stroke="'+ink+'" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">'+people+'</g></svg>'
+}
+function scenes(){
+ return '<div class="scenes">'+activities.map(([name],i)=>btn('scene'+i,picture(i)+'<span class="caption">'+name+icon('right')+'</span>','scene')).join('')+'</div>'
+}
+function home(){
+ const pub=page==='public'
+ if(activity>=0){
+  const [name,copy]=activities[activity]
+  return btn('returnHome',icon('arrow')+'Home','back')+'<div class="narrow sheet plain"><div class="activityart">'+picture(activity)+'</div><h1>'+name+'</h1><p>'+copy+'</p>'+(activity===0?btn(pub?'login':'trips',pub?'Sign in to see events':'View events','primary'):'<p>No '+name.toLowerCase()+' events are listed for January or February.</p>')+'</div>'
+ }
+ return '<div class="hero welcome">'+art()+'<div><div class="label">'+(pub?'Canterbury · New Zealand':'Member home')+'</div><h1>'+(pub?'Get outdoors together':'Kia ora, Alex')+'</h1>'+btn(pub?'login':'trips',(pub?'Member sign in':'Explore events')+icon('right'),'primary')+'</div></div>'+
+  (pub?'':nextTripPanel()+memberSummary())+
+ section('Club activities',pub?'':link('library','Illustrations'))+scenes()+
+ (pub?section('About the club')+'<div class="sheet plain"><p>We’re a Canterbury club for people who enjoy exploring the outdoors together. Our volunteer leaders organise day trips, weekends away and skills sessions.</p></div>':'')
+}
+function nextTripPanel(){
+ const i=Math.min(...bookedTrips().filter(i=>!model.cancelled.has(i)&&tripPayment(i)?.state!=='Pending'))
+ return section('Your next trip',link('bookings','My bookings'))+'<div class="sheet">'+(Number.isFinite(i)?item(i,false,true):goRow('trips','Find an event'))+'</div>'
+}
+function signIn(){
+ const otp=page==='otp'
+ if(page==='password')return '<div class="sheet plain auth">'+mark+'<h1>Password sign in</h1><p>These sample credentials are read-only.</p><div class="entry">Email address<input aria-label="Sample email" readonly value="alex@example.org"></div><div class="entry">Password<input readonly aria-label="Sample password" value="••••••••••"></div>'+btn('otp','Send sample code','primary')+btn('login','Back to sign in','link')+'</div>'
+ return '<div class="sheet plain auth">'+mark+'<h1>'+(otp?'Check your email':'Sign in')+'</h1><p>'+(otp?'Use the sample code for alex@example.org.':'Access your bookings and club membership.')+'</p>'+
+ (otp?'<div class="code">384 216</div>'+btn('home','Verify sample code','primary')+btn('login','Back to sign in','link'):
+ '<div class="entry">Email address<input value="alex@example.org" aria-label="Sample email" readonly></div>'+btn('otp','Continue with email','primary')+btn('password','Password and email code','minorbtn')+btn('home','Continue with Google','minorbtn'))+
+ '<div class="rule"></div><p>Preview only. No credentials, emails or Google account required.</p>'+btn('public','Back to club home','link')+'</div>'
+}
+// Synthetic, visible accounts only. No directory or questionnaire data leaves the preview.
+const firstNames='Aiden Alex Amelia Aria Arlo Ava Bella Caleb Charlotte Chloe Daniel Eleanor Elijah Emma Ethan Finn Freya Grace Hannah Harper Henry Isaac Isla Jack Jacob James Jane John Jordan Joseph Kai Levi Liam Lily Luca Lucas Lucy Matilda Mia Noah Oliver Olivia Oscar Ruby Sophie Theo William Zoe'.split(' ')
+const surnames='Adams Anderson Baker Bell Bennett Brown Campbell Carter Clark Collins Cooper Davis Edwards Evans Fisher Fraser Green Hall Harris Hill Jackson Johnson Jones King Lee Lewis Martin Moore Morris Nelson Parker Patel Roberts Robinson Scott Smith Taylor Thomas Thompson Turner Walker Watson White Williams Wilson Wood Young'.split(' ')
+const directory=[
+ {id:1,name:'Alex Morgan',member:true},{id:2,name:'Jordan Chen',member:true},
+ {id:3,name:'Ella Thompson',member:false},{id:4,name:'Jamie Reed',member:true,child:true}
+]
+for(const first of firstNames)for(const lastName of surnames){
+ const name=first+' '+lastName
+ if(!directory.some(p=>p.name===name))directory.push({id:directory.length+1,name,member:directory.length%4!==0})
+}
+directory.sort((a,b)=>a.name.localeCompare(b.name,'en-NZ'))
+const self=directory.find(p=>p.id===1)
+const copyPeople=rows=>rows.map(p=>({...p}))
+function beginBooking(step){
+ stage=step
+ people=copyPeople(drafts.get(detail)||[self])
+}
+const startOfTrip=()=>new Date(Date.UTC(2027,detail<4?0:1,trips[detail][5])).toISOString().slice(0,10)
+function sampleRate(p){
+ const day=startOfTrip()
+ const child=p.id?p.child:p.birth>(Number(day.slice(0,4))-18)+day.slice(4)
+ const kind=p.id?(p.member?'Member':'Non-member'):'Guest'
+ return {label:kind+' · '+(child?'Under 18':'Adult'),fee:detail===freeTrip?0:child?(p.member?1500:2250):(p.member?3000:4500)}
+}
+const initials=name=>esc(name.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase())
+const seats=()=>trips[detail][4]
+const readyForReview=()=>people.length>0&&people.length<=seats()&&people.every(p=>p.complete)
+function peoplePanel(review){
+ const remaining=seats()-people.length
+ const count=people.filter(p=>!p.complete).length
+ const rows=people.map((p,i)=>{
+  const rate=sampleRate(p)
+  return '<div class="attendee"><div class="personline"><span class="face">'+initials(p.name)+'</span><div class="identitytext"><span class="name">'+esc(p.name)+(p.id===1?' (you)':'')+'</span><span class="quiet">'+rate.label+'</span></div><b class="fee">'+money(rate.fee)+'</b></div>'+
+   (review?'':'<div class="rowend"><span class="status '+(p.complete?'':'low')+'">'+(p.complete?'Complete':'Details needed')+'</span><div class="pair">'+
+   btn('personEdit'+i,p.complete?'Edit':'Add details','link','aria-label="Edit details for '+esc(p.name)+'"')+btn('personRemove'+i,'Remove','link remove','aria-label="Remove '+esc(p.name)+'"')+'</div></div>')+'</div>'
+ }).join('')
+ const add=btn('personAdd','+ Add participant','minorbtn',remaining<=0?'disabled':'')
+ return '<div class="roster"><div class="rowend rosterhead"><h2>Participants ('+people.length+')</h2>'+(review?'':add)+'</div>'+
+ (rows||'<p>Add at least one participant. You can book for others without attending.</p>')+
+ '<div class="rowend booktotal" aria-live="polite"><span>Trip total</span><b>'+money(people.reduce((total,p)=>total+sampleRate(p).fee,0))+'</b></div>'+
+  (review?'<p>'+(detail===freeTrip?'This trip is free. Confirm your booking without payment.':'Save a draft to finish later, or continue to simulated checkout. Drafts do not reserve spaces.')+'</p>':'<p class="quiet">'+(remaining===0?'All available places selected. ':'')+(count?'Complete each participant’s details to continue. ':'')+'Sample rates only. Use fictional details.</p>')+'</div>'
+}
+function booking(){
+ const i=detail
+ return '<div class="narrow bookflow">'+btn('exitBooking',icon('arrow')+'Back to My bookings','back')+'<h1>Make booking</h1><ol class="steps">'+['Trip','People','Review'].map((t,n)=>'<li '+(stage===n+1?'aria-current="step"':'')+'><b>'+(n+1)+'</b>'+t+'</li>').join('')+'</ol><div class="sheet plain"><h2>'+trips[i][0]+'</h2><p>'+date(i)+' · '+trips[i][2]+'</p>'+
+ (stage===1?facts([['Meeting time',trips[i][7]],['Grade',grades[trips[i][3]]],['Available',seats()+' spaces']]):peoplePanel(stage===3))+
+  '<div class="rowend">'+btn('prev','Back','minorbtn')+(stage===3?btn('saveDraft','Save draft','minorbtn')+(i===freeTrip?'':btn('x:cartTrip','Add to basket','minorbtn'))+btn('payTrip',i===freeTrip?'Confirm free booking':'Continue to payment','primary'):btn('next','Continue','primary',stage===2&&!readyForReview()?'disabled':''))+'</div></div></div>'
+}
+function showPeople(focus){
+ render()
+ const el=app.querySelector('[data-act="'+focus+'"]')
+ if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest'})}
+}
+function openPerson(index=-1){
+ const existing=people[index]
+ const modal=document.createElement('dialog')
+ modal.className='sheet plain personpicker'
+ modal.setAttribute('aria-labelledby','personHeading')
+ app.append(modal)
+ const find=s=>modal.querySelector(s)
+ let timer,active=-1,matches=[],mode=existing?'edit':'account'
+ const add=p=>{
+  if(people.length>=seats()||p.id&&people.some(row=>row.id===p.id))return
+  people.push({...p})
+  modal.close()
+  showPeople('personEdit'+(people.length-1))
+ }
+ const stop=()=>clearTimeout(timer)
+ modal.addEventListener('close',()=>{stop();modal.remove()},{once:true})
+ const guestInputs='<label class="entry">Full name<input name="guestName" required autocomplete="off" maxlength="100" value="'+esc(existing?.name||'')+'"></label>'+
+  '<label class="entry">Date of birth<input type="date" name="birth" min="1900-01-01" max="'+startOfTrip()+'" required value="'+(existing?.birth||'')+'"></label><div class="ratepreview" aria-live="polite"></div>'
+ const questionnaire=existing?'<div class="sectiontitle"><h2>Trip questionnaire</h2></div>'+
+  '<label class="entry">Emergency contact name<input name="contact" required maxlength="100" autocomplete="off" value="'+esc(existing.contact||'')+'"></label>'+
+  '<label class="entry">Emergency contact phone<input name="phone" type="tel" required maxlength="30" autocomplete="off" value="'+esc(existing.phone||'')+'"></label>'+
+  '<label class="entry">Dietary requirements (optional)<input name="diet" maxlength="120" autocomplete="off" value="'+esc(existing.diet||'')+'"></label>'+
+  '<label class="choice"><input type="checkbox" name="verified" required '+(existing.complete?'checked':'')+'>I confirm these details are correct for this participant.</label>':''
+ function paint(){
+  stop()
+  const search=mode==='account'
+  modal.innerHTML='<div class="rowend"><h2 id="personHeading">'+(existing?esc(existing.name):'Add participant')+'</h2><button type="button" class="round" data-picker="close" aria-label="Close">'+icon('close')+'</button></div>'+
+   (existing?'<p class="hint">'+sampleRate(existing).label+' · '+money(sampleRate(existing).fee)+'</p>':
+   '<div class="switcher">'+['account','guest'].map(k=>'<button type="button" data-picker="'+k+'" aria-pressed="'+(mode===k)+'">'+(k==='account'?'Existing user':'Guest')+'</button>').join('')+'</div>')+
+   (search?model.family.filter(p=>!people.some(row=>row.id===p.id)).map(p=>'<button type="button" class="link" data-family="'+p.id+'">+ '+esc(p.name)+' · Family</button>').join('')+'<label class="entry">Search by name<input type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="accountOptions" aria-expanded="false" placeholder="Try John or Jordan"></label>'+
+    '<p class="hint" role="status">Type at least two characters. People already added are excluded.</p><div class="matchlist" id="accountOptions" role="listbox" aria-label="Matching users"></div>'+
+    '<div class="rowend"><button class="link" type="button" data-picker="guest">Add as a guest</button><button class="minorbtn" type="button" data-picker="close">Cancel</button></div>':
+    '<form class="personform"><p class="hint">Preview only. Use fictional details.</p>'+(!existing?.id?guestInputs:'')+questionnaire+
+    '<div class="guesterror" role="alert"></div><div class="rowend"><button type="button" class="minorbtn" data-picker="close">Cancel</button><button type="submit" class="primary">'+(existing?'Save details':'Add participant')+'</button></div></form>')
+  if(!search)previewRate()
+  const input=find('input')
+  input.autofocus=true
+  if(modal.open)input.focus()
+ }
+ function previewRate(){
+  const birth=find('[name=birth]')
+  if(!birth)return
+  const rate=birth.value&&birth.validity.valid?sampleRate({birth:birth.value}):null
+  find('.ratepreview').textContent=rate?rate.label+' · '+money(rate.fee):'Age on the trip date determines the sample fee.'
+ }
+ function search(input){
+  stop();active=-1;matches=[]
+  const text=input.value.trim().toLowerCase()
+  const results=find('.matchlist'),hint=find('.hint')
+  results.replaceChildren()
+  input.setAttribute('aria-expanded','false')
+  input.removeAttribute('aria-activedescendant')
+  if(text.length<2){hint.textContent='Type at least two characters.';return}
+  hint.textContent='Searching…'
+  timer=setTimeout(()=>{
+   if(!modal.open||!input.isConnected)return
+   matches=directory.filter(p=>p.name.toLowerCase().includes(text)&&!people.some(row=>row.id===p.id)).slice(0,25)
+   hint.textContent=!matches.length?'No other matches. Try another name or add a guest.':matches.length===25?'First 25 matches. Type more to narrow the list.':'Select a person to add them.'
+   results.innerHTML=matches.map((p,i)=>'<div class="match" role="option" aria-selected="false" id="personOption'+i+'" data-match="'+i+'"><span class="face">'+initials(p.name)+'</span><b>'+esc(p.name)+(p.id===1?' (you)':'')+'</b>'+icon('right')+'</div>').join('')
+   input.setAttribute('aria-expanded',String(matches.length>0))
+  },300)
+ }
+ modal.addEventListener('input',e=>{
+  if(e.target.type==='search'){search(e.target);return}
+  e.target.setCustomValidity('')
+  find('.guesterror').textContent=''
+  if(e.target.name==='birth')previewRate()
+ })
+ modal.addEventListener('keydown',e=>{
+  if(e.target.type!=='search'||!matches.length)return
+  if(e.key==='Enter'&&active>=0){e.preventDefault();add(matches[active]);return}
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return
+  e.preventDefault()
+  active=active===-1?(e.key==='ArrowDown'?0:matches.length-1):(active+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length
+  modal.querySelectorAll('.match').forEach((node,i)=>node.setAttribute('aria-selected',String(active===i)))
+  const option=find('#personOption'+active)
+  e.target.setAttribute('aria-activedescendant',option.id)
+  option.scrollIntoView({block:'nearest'})
+ })
+ modal.addEventListener('click',e=>{
+  const option=e.target.closest('[data-match]')
+  if(option){add(matches[Number(option.dataset.match)]);return}
+  if(e.target.dataset.family){add(model.family.find(p=>p.id===Number(e.target.dataset.family)));return}
+  const action=e.target.closest('[data-picker]')?.dataset.picker
+  if(action==='close'){modal.close();return}
+  if(action&&action!==mode){mode=action;paint()}
+ })
+ modal.addEventListener('submit',e=>{
+  e.preventDefault();e.stopPropagation()
+  const fields=e.target.elements
+  const p={...existing}
+  for(const key of ['guestName','contact','phone']){
+   const f=fields[key]
+   if(f&&!f.value.trim()){f.setCustomValidity('Enter a value.');f.reportValidity();return}
+  }
+  if(!p.id){
+   p.name=fields.guestName.value.trim();p.birth=fields.birth.value
+   const normalized=s=>s.trim().replace(/\s+/g,' ').toLowerCase()
+   if(people.some((row,i)=>i!==index&&!row.id&&row.birth===p.birth&&normalized(row.name)===normalized(p.name))){
+    find('.guesterror').textContent='A guest with this name and date of birth is already on the booking.'
+    return
+   }
+  }
+  if(!existing){add(p);return}
+  if(fields.phone.value.replace(/[^0-9]/g,'').length<7){fields.phone.setCustomValidity('Enter a phone number with at least seven digits.');fields.phone.reportValidity();return}
+  people[index]={...p,contact:fields.contact.value.trim(),phone:fields.phone.value.trim(),diet:fields.diet.value.trim(),complete:true}
+  modal.close()
+  showPeople('personEdit'+index)
+ })
+ paint()
+ modal.showModal()
+}
+// All inventory, dates and NZD rates are illustrative and local to this preview.
+const catalogue=[
+ ['Two-person tent',3,1200,'<path fill="#ecab59" d="M3 39 20 10h10l15 29Z"/><path fill="#fff0c9" d="M3 39 20 10l15 29Z"/><path fill="currentColor" d="m12 39 8-18 7 18Z"/><path d="m17 5 3 5 3-5M5 39h39"/>'],
+ ['65 L pack',2,800,'<path d="M17 10V6h14v4M11 22H6v16h5m26-16h5v16h-5"/><rect x="11" y="10" width="26" height="33" rx="6" fill="#94c6b4"/><path d="M12 20h24m-19-5v9m14-9v9"/><rect x="16" y="27" width="16" height="11" rx="3" fill="#ffe1a6"/>'],
+ ['Walking poles (pair)',4,400,'<path d="m11 8 11 34m15-34L26 42M16 38l10-3m-4 0 10 3"/><path stroke="#c97737" stroke-width="5" d="m11 7 3 10M37 7l-3 10"/><path d="M11 7q-9 13 1 11m25-11q9 13-1 11"/>'],
+ ['Sleeping mat',6,500,'<path fill="#8bb6ce" d="m6 25 22-16a10 10 0 0 1 13 17L19 41Z"/><circle fill="#d5e9ef" cx="13" cy="33" r="10"/><path d="M14 37q6-7-1-9t-5 9m11-21q12-2 14 14"/>']
+]
+const hires=[]
+let hireSeq=1,reviewHire=false
+const blankHire=()=>({from:'2027-01-23',to:'2027-01-24',qty:catalogue.map(()=>0)})
+let hire=blankHire()
+const money=cents=>'NZ$'+(cents/100).toFixed(2)
+const hireDate=s=>new Date(s+'T00:00:00Z').toLocaleDateString('en-NZ',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+const hireRange=h=>hireDate(h.from)+(h.to===h.from?'':' – '+hireDate(h.to))
+function hireQuote(h){
+ const days=(Date.parse(h.to)-Date.parse(h.from))/86400000+1
+ const valid=Number.isInteger(days)&&days>0&&h.from>='2026-12-29'&&h.to.length===10
+ // Peak concurrent hire count occurs at pickup or at a later reservation start.
+ const overlaps=hires.filter(r=>r.from<=h.to&&r.to>=h.from)
+ const points=[h.from,...overlaps.map(r=>r.from).filter(d=>d>h.from)]
+ const available=catalogue.map(([,stock],i)=>Object.entries(model.allocations||{}).some(([key,held])=>held&&key.startsWith(i+':')&&key.slice(2)>=h.from&&key.slice(2)<=h.to)?0:stock-Math.max(...points.map(d=>overlaps.reduce((n,r)=>n+(r.from<=d&&d<=r.to?r.qty[i]:0),0))))
+ const shortage=h.qty.some((n,i)=>n>available[i])
+ const count=h.qty.reduce((sum,n)=>sum+n,0)
+ const lines=h.qty.map((n,i)=>n*catalogue[i][2]*days)
+ const total=lines.reduce((sum,n)=>sum+n,0)
+ return {days,valid,available,shortage,count,lines,total,ready:valid&&!shortage&&count>0}
+}
+function hireSummary(h){
+ const q=h.quote||hireQuote(h)
+ return facts([['Pickup',hireDate(h.from)],['Return',hireDate(h.to)],['Collection point','Clubrooms · Gear store'],
+ ...catalogue.flatMap(([name],i)=>h.qty[i]?[[h.qty[i]+' × '+name,money(q.lines[i])]]:[]),
+ ['Total for '+q.days+(q.days===1?' day':' days'),money(q.total)]])
+}
+function kitList(){
+ const q=hireQuote(hire)
+ if(!q.valid)return '<p class="feedback" role="alert">Choose a pickup date from 29 December 2026 onwards and a return date on or after pickup.</p>'
+ const rows=catalogue.map(([name,,rate,drawing],i)=>{
+  const n=hire.qty[i],left=q.available[i]
+  const control=(plus)=>btn((plus?'plus':'minus')+i,plus?'+':'−','round','aria-label="'+(plus?'Add one ':'Remove one ')+name+'" '+((plus?n>=left:!n)?'disabled':''))
+  return '<div class="kitrow"><span class="kitpic"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+drawing+'</svg></span>'+
+   '<div class="kittext"><span class="name">'+name+'</span><span class="minor">'+money(rate)+' / day · <span class="'+(left<n?'shortage':'')+'">'+(left?left+' available':'Unavailable')+'</span></span></div>'+
+   '<div class="quantity">'+control(false)+'<output aria-label="'+name+' quantity">'+n+'</output>'+control(true)+'</div></div>'
+ }).join('')
+ return section('Choose equipment')+'<div class="sheet">'+rows+(q.shortage?'<p class="feedback shortage" role="alert">Reduce the highlighted quantities or choose different dates.</p>':'')+
+ '<div class="hiretotal"><div aria-live="polite"><span class="quiet">'+q.count+(q.count===1?' item':' items')+' · '+q.days+(q.days===1?' day':' days')+'</span><strong>'+money(q.total)+'</strong></div>'+
+ btn('reviewHire','Review hire','primary',q.ready?'':'disabled')+'</div></div>'
+}
+function equipment(){
+ if(reviewHire&&hireQuote(hire).ready)return '<div class="narrow">'+btn('changeHire',icon('arrow')+'Edit equipment and dates','back')+intro('Review equipment hire','Alex Morgan · TM-1042')+
+  '<div class="sheet plain"><h2>Hire summary</h2>'+hireSummary(hire)+'<p>This preview uses simulated checkout. No real equipment will be reserved.</p><div class="rowend">'+btn('changeHire','Edit hire','minorbtn')+btn('x:cartGear','Add to basket','minorbtn')+btn('confirmHire','Continue to payment','primary')+'</div></div></div>'
+ const dateInput=(k,label)=>'<label class="entry">'+label+'<input type="date" data-hire="'+k+'" min="2026-12-29" max="9999-12-31" required value="'+hire[k]+'"></label>'
+ return '<div class="hire">'+intro('Equipment hire','Choose dates to see what’s available from the club gear store.')+
+ '<div class="sheet plain"><div class="fields">'+dateInput('from','Pickup date')+dateInput('to','Return date')+'</div><div class="quiet">Sample daily rates include both pickup and return days.</div></div>'+
+ '<div class="kitlist">'+kitList()+'</div></div>'
+}
+function myBookings(){
+ return intro('My bookings','Your club trips and equipment hires.')+section('Trips',link('trips','Explore events'))+
+  '<div class="sheet">'+[...drafts.keys(),...bookedTrips()].sort((a,b)=>a-b).map(i=>item(i,false,true)).join('')+'</div>'+
+  (model.waiting.size?block('Waiting list',[...model.waiting].map(i=>goRow('detail'+i,trips[i][0],date(i))).join('')):'')+
+  ledger.filter(r=>r.future).map(r=>block(esc(r.title),esc(r.info)+strip(link('receipt:'+r.id,'Payment · '+r.state)))).join('')+
+  section('Equipment',link('gear','Hire equipment'))+
+  (hires.length?hires.map(h=>{
+   const p=ledger.find(row=>row.id===h.payment),waiting=p.state==='Pending'
+   return '<div class="sheet plain hirecard"><div class="rowend"><h2>'+hireRange(h)+'</h2>'+payBadge(waiting?'Pending':'Confirmed')+'</div><p>'+h.qty.map((n,i)=>n?n+' × '+catalogue[i][0]:'').filter(Boolean).join(' · ')+'</p><details><summary>Hire details · '+money(p.amount)+'</summary>'+hireSummary(h)+'<div class="rowend">'+link('receipt:'+p.id,waiting?'Check payment':'View receipt')+(waiting?'':btn('cancelHire'+h.id,'Cancel hire','link'))+'</div></details></div>'
+  }).join(''):'<div class="sheet plain"><p>No equipment booked.</p></div>')
+}
+function main(){
+ if(page==='home'&&detail<0||page==='public')return home()
+ if(publicPage())return signIn()
+ if(stage)return booking()
+ if(detail<0&&[...reviewAdmin,...reviewMember,'manage','published'].includes(page))return reviewView()
+ if(page==='myPayments'||financePages.includes(page))return paymentPage()
+ if(isAdmin()&&detail<0)return administration()
+ if(detail>=0){
+  const i=detail,[name,loc,kind,g,spaces,,copy,time,km,duration]=trips[i],payment=tripPayment(i),own=!!payment||drafts.has(i)||freeBookings.has(i)
+  const action=page==='eventsAdmin'?btn('back','All events','minorbtn'):drafts.has(i)?btn('draft','Continue draft','primary'):payment?btn('receipt:'+payment.id,payment.state==='Pending'?'Check payment':'View receipt','primary'):freeBookings.has(i)?btn('bookings','My bookings','primary'):spaces?btn('draft','Start booking','primary'):btn('back','Browse other trips','minorbtn')
+  return '<div class="detailnav">'+btn('back',icon('arrow')+(nav.find(n=>n[0]===page)?.[1]||'Events'),'back')+fullLink(i)+'</div>'+
+  '<div class="hero">'+art(i)+'<div><div class="label">'+loc+'</div><h1>'+name+'</h1></div></div>'+
+  '<div class="sheet plain detail"><div class="pair"><h2>'+date(i)+'</h2>'+status(i,own)+'</div><p>'+copy+'</p>'+
+  facts([['Departure',time],['Grade',grades[g]],['Distance',km],['Duration',duration]])+
+  '<div class="rowend">'+(drafts.has(i)?btn('discard','Cancel draft','minorbtn'):'<span>'+kind+(i===freeTrip?' · Free':'')+'</span>')+action+'</div>'+
+   (page==='eventsAdmin'?'':btn('tripGear',icon('gear')+'Hire equipment for these dates','link'))+'</div>'+(page==='eventsAdmin'?'':tripExtras(i)+cancellation(i))
+ }
+ if(page==='bookings')return myBookings()
+ if(page==='profile')return intro('My profile','Alex Morgan')+'<div class="sheet plain"><h2>Club account</h2>'+facts([['Member code','TM-1042'],['Membership','Active'],['Profile visibility','Club members']])+'<div class="rowend">'+btn('membership','View membership','minorbtn')+'</div></div>'
+ if(page==='membership')return intro('Membership','Alex Morgan · TM-1042')+'<div class="sheet plain"><div class="pair"><h2>Club membership</h2><span class="status">Active</span></div>'+facts([['Membership type','Adult'],['Valid through',renewal()?.state==='Paid'?'30 June 2028':'30 June 2027']])+'<div class="rowend">'+btn('profile','My profile','minorbtn')+link('myPayments','My payments')+'</div></div>'+renewalOffer()
+ if(page==='gear')return equipment()
+ return explore()
+}
+// Local payment examples. Amounts are integer NZD cents. No provider calls or card fields.
+const previewDay='2026-12-29'
+const paymentTitles={myPayments:'My payments',payments:'Payments',refunds:'Refunds',manual:'Manual payments'}
+const ledger=[
+ {id:'TM-108',kind:'Membership',title:'Prorated membership',amount:35,day:'2026-12-28',state:'Awaiting deposit',payer:'Jamie Reed',manual:true},
+ {id:'TM-107',kind:'Trip',title:'Woolshed Creek Hut',amount:6000,day:'2026-12-19',state:'Paid',trip:2,info:'23–24 January 2027'},
+ {id:'TM-106',kind:'Equipment',title:'Two-person tent',amount:2400,day:'2026-12-11',state:'Paid',payer:'Jordan Chen'},
+ {id:'RF-105',kind:'Refund',title:'Walking poles',amount:800,day:'2026-12-09',state:'Refunded',original:'TM-104'},
+ {id:'TM-104',kind:'Equipment',title:'Walking poles',amount:800,day:'2026-12-07',state:'Paid'},
+ {id:'TM-103',kind:'Membership',title:'Adult membership',amount:8500,day:'2026-06-24',state:'Paid',info:'1 July 2026 – 30 June 2027'}
+]
+let paymentSeq=109,receiptId=null,payFilter='All statuses',paySearch=''
+const tripPayment=i=>ledger.find(p=>p.trip===i)
+const bookedTrips=()=>[...freeBookings,...ledger.filter(p=>Number.isInteger(p.trip)).map(p=>p.trip)]
+const renewal=()=>ledger.find(p=>p.renewal)
+const approvalLabel=()=>!model.approvalRequired&&model.approval==='Not submitted'?'Automatic':model.approval
+const payBadge=status=>'<span class="status '+(['Pending','Awaiting deposit','Refund queued'].includes(status)?'low':status==='Refunded'?'full':'')+'">'+status+'</span>'
+function renewalOffer(){
+ const p=renewal()
+ return '<div class="payoffer"><div><h2>Membership renewal</h2><span class="quiet">1 July 2027 – 30 June 2028 · '+money(8500)+'</span></div>'+
+  (p?link('receipt:'+p.id,p.state==='Pending'?'Check payment':'View receipt'):strip(payBadge(approvalLabel())+btn('x:term','Add to basket','minorbtn')+(canRenew()?btn('renew','Review renewal','primary'):model.approval==='Pending'?link('basket','View request'):btn('x:request','Request approval','primary'))))+'</div>'
+}
+function paymentRecords(){
+ return ledger.filter(p=>page==='myPayments'?!p.payer:page==='refunds'?!!p.original:page==='manual'?p.manual:!p.original)
+}
+function historyRows(){
+ const matches=paymentRecords().filter(p=>(payFilter==='All statuses'||p.state===payFilter)&&
+  [p.id,p.title,p.kind,p.payer||'Alex Morgan',p.original,p.deposit].join(' ').toLowerCase().includes(paySearch.toLowerCase().trim()))
+ if(!matches.length)return '<div class="plain">No records match these filters.</div>'
+ return matches.map(p=>{
+  const symbol={Trip:'trips',Equipment:'gear',Membership:'membership',Refund:'refund'}[p.kind]
+  const label=p.original?'Refund · '+p.title:p.title
+  return btn('receipt:'+p.id,'<span class="face">'+icon(symbol)+'</span><span><span class="name">'+label+'</span><span class="minor">'+
+   (page==='myPayments'?'':(p.payer||'Alex Morgan')+' · ')+hireDate(p.day)+' · '+p.id+'</span></span>'+
+   '<span class="payvalue"><strong>'+(p.original?'−':'')+money(p.amount)+'</strong>'+payBadge(p.state)+'</span>'+icon('right'),'payroll')
+ }).join('')
+}
+function paymentPage(){
+ const admin=page!=='myPayments'
+ const p=ledger.find(row=>row.id===receiptId&&(admin||!row.payer))
+ const title=paymentTitles[page]
+ if(p){
+  const refunds=ledger.filter(r=>r.original===p.id)
+  const manual=p.manual&&p.state==='Awaiting deposit'
+  const heading=p.original?'Refund details':manual?'Record membership payment':p.state==='Pending'?'Payment pending':'Payment receipt'
+  const rows=[['Reference',p.id],['Account',p.payer||'Alex Morgan'],[manual?'Requested':'Date',hireDate(p.day)],['Method',p.manual?'Bank deposit':'Stripe · Preview']]
+  if(p.deposit&&admin)rows.push(['Deposit reference',esc(p.deposit)])
+  if(p.info)rows.push(['For',esc(p.info)])
+  if(p.original)rows.push(['Original payment',p.original])
+  if(p.groupId)rows.push(['Combined checkout',p.groupId],['Combined total',money(ledger.filter(r=>r.groupId===p.groupId).reduce((n,r)=>n+r.amount,0))])
+  for(const r of refunds)rows.push([r.state+' · '+r.id,money(r.amount)])
+  const related=p.original
+  return '<div class="receipt">'+btn('payBack',icon('arrow')+title,'back')+
+   '<div class="sheet plain"><div class="paylabel">'+heading+'</div><div class="pair"><h2>'+p.title+'</h2>'+payBadge(p.state)+'</div>'+
+   '<div class="rowend booktotal"><span>'+(manual?'Amount due':p.original?'Refund amount':p.state==='Pending'?'Amount pending':'Amount paid')+'</span><b>'+money(p.amount)+'</b></div>'+facts(rows)+
+   (p.groupId?block('In this checkout',ledger.filter(r=>r.groupId===p.groupId).map(r=>goRow('receipt:'+r.id,esc(r.title),r.id+' · '+money(r.amount))).join('')):'')+
+   (related?link('receipt:'+related,'View original payment'):refunds.map(r=>link('receipt:'+r.id,'View refund '+r.id)).join(''))+
+   (p.state==='Refund queued'&&admin?btn('x:refund:'+p.id,'Simulate refund completion','minorbtn'):'')+
+   (manual?depositForm(p):p.state==='Pending'?'<p>Waiting for provider confirmation. Please don’t pay again.</p>'+btn('settlePreview','Simulate confirmation','primary'):
+    '<div class="rowend">'+(p.state==='Paid'?btn('print','Print receipt','minorbtn'):'')+(admin?'':link(p.kind==='Membership'?'membership':'bookings',p.kind==='Membership'?'My membership':'My bookings'))+'</div>')+
+   '<p class="quiet">Design preview · No money has moved.</p></div></div>'
+ }
+ const filters=['All statuses',...new Set(paymentRecords().map(r=>r.state))]
+ const sub=admin?'<div class="crumb">'+icon('admin')+'Administration'+icon('right')+'Finance</div>':''
+ const description={payments:'Card and bank payments across the club.',refunds:'Refunds linked to their original payments.',manual:'Small membership fees awaiting bank deposit verification.',myPayments:'Your trips, equipment hire and membership payments.'}[page]
+ return sub+intro(title,description)+(admin?'':renewalOffer())+
+   '<div class="paytools"><input type="search" class="search paysearch" aria-label="Search payments" placeholder="'+(admin?'Name, item or reference':'Item or reference')+'" value="'+esc(paySearch)+'">'+field('payStatus','Payment status',filters,payFilter)+'</div>'+
+   '<div class="sheet paylist">'+historyRows()+'</div><p class="sysintro">Sample transactions · All amounts in NZD</p>'
+}
+function depositForm(p){
+ return '<form class="manualform"><p>Match the exact fee and reference '+p.id+' to the sample deposit. Use fictional details only.</p>'+
+  '<label class="entry">Received amount (NZD)<input name="amount" inputmode="decimal" required placeholder="0.00"></label>'+
+  '<label class="entry">Date received<input type="date" name="received" required min="'+p.day+'" max="'+previewDay+'" value="'+previewDay+'"></label>'+
+  '<label class="entry">Unique deposit reference<input name="deposit" required maxlength="50" autocomplete="off"></label>'+
+  '<p role="alert" class="payerror"></p><button class="primary" type="submit">Record sample payment</button></form>'
+}
+function recordDeposit(form){
+ const p=ledger.find(row=>row.id===receiptId&&row.manual&&row.state==='Awaiting deposit')
+ if(!design.admin||!financePages.includes(page)||!p)return
+ const fields=form.elements,amount=fields.amount.value.trim(),ref=fields.deposit.value.trim(),error=form.querySelector('.payerror')
+ const [whole,frac='']=amount.split('.')
+ if(!/^[0-9]+([.][0-9]{1,2})?$/.test(amount)||Number(whole)*100+Number(frac.padEnd(2,'0'))!==p.amount){
+  error.textContent='Enter exactly '+money(p.amount)+'.';return
+ }
+ if(!ref||ledger.some(r=>r.deposit?.toLowerCase()===ref.toLowerCase())){error.textContent='Enter a unique deposit reference.';return}
+ p.state='Paid';p.day=fields.received.value;p.deposit=ref
+ payFilter='All statuses';notice='Sample bank payment recorded.';render()
+}
+function checkout(order){
+ const modal=document.createElement('dialog')
+ modal.className='sheet plain paymentbox'
+ modal.setAttribute('aria-labelledby','payTitle')
+ modal.innerHTML='<div class="paylabel">Checkout preview</div><h2 id="payTitle">'+order.title+'</h2><p>'+order.info+'</p>'+
+  '<div class="rowend booktotal"><span>Total due</span><b>'+money(order.amount)+'</b></div>'+
+  '<p>Card payments use Stripe Checkout. This simulation never requests card details or charges your account.</p>'+
+  '<label class="entry">Simulated payment result<select><option>Successful</option><option>Pending</option><option>Declined</option></select></label>'+
+  '<p class="payerror" role="alert"></p><div class="rowend">'+btn('leavePay','Cancel','minorbtn')+btn('doPay','Simulate payment','primary')+'</div>'
+ app.append(modal)
+ modal.addEventListener('close',()=>modal.remove(),{once:true})
+ modal.addEventListener('click',e=>{
+  e.stopPropagation()
+  const a=e.target.closest('button')?.dataset.act
+  if(a==='leavePay'){modal.close();return}
+  if(a!=='doPay'||!modal.open)return
+  const result=modal.querySelector('select').value
+  if(result==='Declined'){
+   modal.querySelector('.payerror').textContent='Payment declined. Nothing was charged. Change the result to retry, or cancel to return.'
+   return
+  }
+  modal.close()
+  const p={...order,id:'TM-'+paymentSeq++,day:previewDay,state:result==='Pending'?'Pending':'Paid'}
+  completeOrder(p)
+  navigate('myPayments');receiptId=p.parts?ledger.find(row=>row.groupId===p.id).id:p.id
+  notice=p.state==='Pending'?'Payment pending. Your selection is held.':'Payment confirmed in the preview.'
+  render();window.scrollTo(0,0);refocus('[data-act=payBack]')
+ })
+ modal.showModal()
+}
+// Additional review scenarios share the current tab's fictional records.
+const reviewAdmin=['dashboard','approvals','products','inventory','desk','communications','audit','eventsAdmin','series','datePreview','tripCSV']
+const reviewMember=['prefs','family','library','inbox','access','journey','basket','leader','calendar','cancel']
+const model={
+ approvalRequired:true,sameRate:false,approval:'Not submitted',cart:[],cartSeq:0,
+ calendar:false,saved:new Set(),waiting:new Set(),search:'',available:false,onlySaved:false,category:'All activities',from:'',until:'',calendarDay:0,filters:false,
+ route:0,expanded:false,compact:false,contrast:false,large:false,notifyMail:true,notifyApp:true,reminders:true,illustration:0,
+ family:[{id:4,name:'Jamie Reed',member:true,child:true}],audit:['System · Sample club configuration loaded'],
+ notes:[['Woolshed Creek Hut confirmed','23 January · Meet at the west entrance','bookings'],['Club news','Summer skills evening · 6 January at the clubrooms','library'],['Coming soon','March bookings open on 15 January.','trips']],
+ adminTab:'Details',leaderTab:'Roster',product:0,stockMonth:0,deskItem:0,deskMode:'Counter',uiState:'Loading',
+ userPage:0,reverse:false,showKind:true,selectedCancel:2,policy:'Before cutoff',reports:'',message:'',sent:[],pendingMessage:false,
+ event:{name:'Summer ridge walk',venue:'Port Hills',start:'2027-02-20',end:'2027-02-20',opens:'2027-01-01',closes:'2027-02-18',leader:'Alex Morgan',limit:12,product:'Day pass',member:30,visitor:45,question:'Day walk safety',cutoff:'2027-02-15',penalty:25,repeat:'Once',until:'2027-03-20',summary:'A half-day walk above the harbour with a shared lunch stop.',art:0,state:'Draft'},
+ template:null,attendance:new Set(),showAnswers:false,teamGear:1,showReport:false,
+ roster:new Map([[2,[{name:'Alex Morgan',fee:3000},{name:'Jordan Chen',fee:3000}]]]),cancelled:new Set(),
+ products:catalogue.map(([name,stock,fee],i)=>({name,stock,fee,night:fee,category:['Shelter','Packs','Walking','Sleep'][i],variant:['Two person','65 L','Adjustable','Regular'][i],assigned:0})),
+ assets:[['TN-01','Two-person tent','On hire','Casey Tai','28 Dec · overdue'],['PK-02','65 L pack','Ready','Jordan Chen','30 Dec'],['MT-03','Sleeping mat','Maintenance','—','Inspection due'],['PL-04','Walking poles','Available','—','Ready for hire']],
+ ref:'',showScan:false
+}
+const auditLog=s=>model.audit.unshift('Preview · '+s)
+function notify(title,copy,target){
+ if(model.notifyApp){model.notes.unshift([title,copy,target]);unread=true}
+}
+const block=(title,html)=>'<section class="sheet block">'+(title?'<h2>'+title+'</h2>':'')+html+'</section>'
+const strip=html=>'<div class="strip">'+html+'</div>'
+const goRow=(a,label,copy='',num='')=>btn(a,'<span>'+label+(copy?'<small>'+copy+'</small>':'')+'</span>'+(num!==''?'<b>'+num+'</b>':'')+icon('right'),'actionrow')
+const pill=(action,label,on)=>btn(action,label,'minorbtn','aria-pressed="'+!!on+'"')
+const tabset=(key,options)=>strip(options.map(v=>pill('x:tab:'+key+':'+v,v,model[key]===v)).join(''))
+const attr=(key)=>'data-model="'+key+'"'
+function inputBox(label,key,value,type='text',more=''){
+ return '<label class="entry">'+label+'<input '+attr(key)+' type="'+type+'" value="'+esc(value)+'" '+more+'></label>'
+}
+const pick=(label,key,current,values)=>'<label class="entry">'+label+'<select '+attr(key)+'>'+values.map(v=>'<option '+(current===v?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'
+const tick=(key,label,checked)=>'<label class="choice"><input type="checkbox" '+attr(key)+' '+(checked?'checked':'')+'>'+label+'</label>'
+const textArea=(label,key,value)=>'<label class="entry">'+label+'<textarea maxlength="500" '+attr(key)+'>'+esc(value)+'</textarea></label>'
+function download(name,mime,data,label){
+ return '<a class="download" download="'+name+'" href="data:'+mime+';charset=utf-8,'+encodeURIComponent(data)+'">'+label+'</a>'
+}
+function csvText(rows){
+ const cell=value=>{let v=String(value);if(/^[=+@-]/.test(v.trim()))v="'"+v;return '"'+v.replaceAll('"','""')+'"'}
+ return rows.map(row=>row.map(cell).join(',')).join(String.fromCharCode(13,10))
+}
+function csvDownload(name,rows){
+ return download(name+'.csv','text/csv',csvText(rows),'Export CSV')
+}
+const isoDay=i=>new Date(Date.UTC(2027,i<4?0:1,trips[i][5])).toISOString().slice(0,10)
+const addDays=(d,n)=>new Date(Date.parse(d)+86400000*n).toISOString().slice(0,10)
+function memberSummary(){
+ const pendingPayments=ledger.filter(p=>!p.payer&&p.state==='Pending')
+ return '<div class="deck">'+block('Your plans',
+  goRow('bookings','My bookings',drafts.size+' drafts · '+hires.length+' equipment hires')+
+  goRow('myPayments','Payments',pendingPayments.length?pendingPayments.length+' awaiting confirmation':'Receipts and refunds')+
+  goRow('membership','Membership','Valid through 30 June '+(renewal()?.state==='Paid'?'2028':'2027')))+
+  block('Club updates',model.notes.slice(0,2).map(([t,d,a])=>goRow(a,esc(t),esc(d))).join('')+link('inbox','All notifications'))+'</div>'
+}
+function dashboard(){
+ const pendingPeople=users.filter(u=>u[3]==='Pending').length
+ const waitingPay=ledger.filter(p=>p.state==='Pending'||p.state==='Awaiting deposit').length
+ return intro('Administration','Club overview · 29 December 2026')+'<div class="deck">'+
+ block('People',goRow('x:pendingUsers','Awaiting activation','Review user accounts',pendingPeople)+goRow('approvals','Membership applications',model.approval+' · Pricing policy')+goRow('x:expiring','Expiring memberships','Two sample terms end in January'))+
+ block('Events & equipment',goRow('eventsAdmin','Event programme',model.event.state+' · '+esc(model.event.name))+goRow('series','Create multiple trips','Plan dates and assign leaders',plans.rows.filter(r=>!namedLeader(r)).length)+goRow('inventory','Stock calendar','Event allocations and direct hires')+goRow('desk','Collections and returns','Check items in or out',model.assets.filter(a=>a[2]==='On hire').length))+
+ block('Finance',goRow('payments','Payments','Pending or awaiting deposit',waitingPay)+goRow('refunds','Refunds','Queued refunds',ledger.filter(r=>r.state==='Refund queued').length)+goRow('manual','Manual payments','Verify deposits'))+
+ block('Operations',goRow('communications','Communications','Drafts, delivery and retries')+goRow('audit','Audit history','Changes during this preview')+(canViewSystem()?goRow('gateways','Gateway status','Google, Gmail and Stripe'):'')+goRow('access','Recovery scenarios','Test interrupted workflows'))+'</div>'+
+ (model.expiring?block('Expiring memberships',facts([['Jordan Chen','12 January 2027'],['Ben Wilson','29 January 2027']])+link('communications','Draft renewal reminder')):'')
+}
+function approvals(){
+ const pending=model.approval==='Pending'
+ return intro('Membership approvals','Club policy · Administrator and system administrator')+
+ block('Approval and pricing',tick('approvalRequired','Require approval before membership checkout',model.approvalRequired)+
+ '<p>Applies to new requests. Existing pending requests still need a decision.</p>'+
+ tick('sameRate','Apply member rates when membership is purchased in the same basket',model.sameRate)+
+ '<p>Only the purchaser’s eligible trips within the paid term qualify. Existing paid coverage always counts.</p>'+
+ facts([['Example · July trip alone',money(4500)],['With eligible renewal',money(model.sameRate?3000:4500)]]))+
+ block('Applications',goRow('basket','Alex Morgan · Adult renewal','1 July 2027 – 30 June 2028 · '+model.approval)+
+ (pending?strip(btn('x:approve','Approve renewal','primary')+btn('x:decline','Decline','minorbtn')):'<p>'+(renewal()?'Renewal payment · '+renewal().state:canRenew()?'The renewal is ready for checkout. Membership extends after payment.':model.approval==='Declined'?'The applicant can resubmit or remove the renewal.':model.approvalRequired?'Submit a request from the basket to preview the approval process.':'New requests are approved automatically.')+'</p>')+link('basket','View member basket'))+
+ block('Membership terms',facts([['Current cycle','1 Jul 2026 – 30 Jun 2027'],['Next cycle','1 Jul 2027 – 30 Jun 2028'],['Adult renewal',money(8500)]]))
+}
+const hasTerm=()=>model.cart.some(x=>x.renewal)
+const canRenew=()=>['Approved','Automatic'].includes(approvalLabel())
+const julyRate=()=>renewal()?.state==='Paid'||(hasTerm()&&canRenew()&&model.sameRate)
+function cartRows(){
+ return model.cart.map(row=>row.kit?{...row,amount:hireQuote(row.kit).total}:row.future?{...row,amount:julyRate()?3000:4500}:row)
+}
+function cartUnavailable(rows){
+ return rows.some(r=>r.kit&&!hireQuote(r.kit).ready||r.trip!=null&&(tripPayment(r.trip)||trips[r.trip][4]<r.participants.length))
+}
+function basketPage(){
+ const rows=cartRows(),total=rows.reduce((s,r)=>s+r.amount,0)
+ const blocked=hasTerm()&&!canRenew()
+ const stale=cartUnavailable(rows)
+ const explain=rows.some(r=>r.future)?'<p>July trip · '+(julyRate()?'Member price applied. You save '+money(1500)+'.':blocked?'Membership approval is outstanding. No discount has been applied.':hasTerm()?'Club policy requires a paid membership before booking. Pay for the renewal separately first to receive the member price.':'Non-member price. Your current term expires on 30 June 2027.')+'</p>':''
+ return intro('Your basket','One simulated checkout · No stock held before checkout.')+
+ (!rows.length?block('Build a combined booking','<p>Try a trip after your current membership expires, a two-day tent hire and an annual renewal.</p>'+btn('x:example','Load example basket','primary')):
+ block('Order summary',rows.map(r=>'<div class="fact"><span><b>'+esc(r.title)+'</b><br>'+esc(r.info)+'<br>'+btn('x:drop:'+r.key,'Remove','link')+'</span><strong>'+money(r.amount)+'</strong></div>').join('')+explain+
+ '<div class="rowend booktotal"><span>Total</span><b>'+money(total)+'</b></div>'+
+ (stale?'<p role="alert">Availability changed. Remove the unavailable item and select it again.</p>':'')+
+ (blocked?'<p role="status">Membership approval is required. You can remove the renewal to pay for the other items at their current prices.</p>':'')+
+ strip(btn('x:checkout','Continue to payment','primary',blocked||stale?'disabled':'')+btn('trips','Continue browsing','minorbtn'))))+
+ (!renewal()?block('Membership renewal · '+approvalLabel(),'<p>1 July 2027 – 30 June 2028 · NZ$85.00</p>'+strip((!hasTerm()?btn('x:term','Add renewal','minorbtn'):'')+(!canRenew()&&model.approval!=='Pending'?btn('x:request','Request approval','primary'):'')+(hasTerm()&&canRenew()&&rows.length>1?btn('renew','Pay for renewal separately','minorbtn'):'')+(design.admin?link('approvals',model.approval==='Pending'?'Review application as admin':'Review club policy'):''))):'')+
+ strip(link('trips','Add a trip')+link('gear','Add equipment')+(rows.length&&!rows.some(r=>r.future)&&!ledger.some(r=>r.future)?link('x:july','Add July example trip'):''))
+}
+function addCart(row){
+ model.cart=model.cart.filter(r=>r.key!==row.key)
+ model.cart.push(row)
+}
+function termRow(){
+ if(renewal())return
+ if(!model.approvalRequired&&model.approval==='Not submitted')model.approval='Automatic'
+ addCart({key:'term',renewal:true,kind:'Membership',title:'Adult membership renewal',info:'1 July 2027 – 30 June 2028',amount:8500})
+}
+function julyRow(){
+ if(!ledger.some(r=>r.future))addCart({key:'july',future:true,kind:'Trip',title:'Winter harbour walk',info:'10 July 2027 · Alex Morgan',amount:4500})
+}
+function completeOrder(p){
+ const rows=p.parts||[p]
+ const groupId=p.parts?p.id:null
+ for(const row of rows){
+  const part=groupId?{...row,id:'TM-'+paymentSeq++,day:p.day,state:p.state,groupId}:p
+  if(row.renewal&&model.approval==='Not submitted')model.approval='Automatic'
+  if(row.kind==='Equipment'){
+   const selection=row.kit||hire
+   hires.unshift({...selection,quote:hireQuote(selection),id:hireSeq++,payment:part.id,qty:selection.qty.slice()})
+   if(!row.kit)hire.qty.fill(0)
+  }
+  if(row.trip!=null){
+   const roster=row.participants||people.map(person=>({name:person.name,fee:sampleRate(person).fee}))
+   drafts.delete(row.trip);model.roster.set(row.trip,roster)
+   trips[row.trip][4]-=roster.length
+  }
+  if(row.key)model.cart=model.cart.filter(r=>r.key!==row.key)
+  ledger.unshift(part)
+ }
+ if(groupId)model.cart=[]
+ notify('Checkout · '+p.state,p.title+' · '+money(p.amount),'myPayments')
+ auditLog('Checkout '+p.id+' · '+p.state)
+}
+function cancellation(i){
+ const list=model.roster.get(i)||[]
+ const p=tripPayment(i)
+ if(!p||p.state!=='Paid')return ''
+ const active=list.filter(r=>!r.cancelled)
+ return block('Booking · '+p.id,'<p>'+trips[i][0]+' · '+date(i)+'</p>'+
+ list.map((r,j)=>'<div class="fact"><span>'+esc(r.name)+'</span>'+(r.cancelled?'<strong>Cancelled · '+money(r.refund)+' refund</strong>':btn('x:removePerson:'+i+':'+j,'Cancel participant','minorbtn'))+'</div>').join('')+
+ (active.length?pick('Cancellation timing · simulation','policy',model.policy,['Before cutoff','After cutoff','Event started'])+'<p>Example fee · '+(model.policy==='Before cutoff'?'0%':model.policy==='After cutoff'?'25%':'100%')+' of the participant price.</p>':'<p>All participants cancelled. Payment history retained.</p>')+
+ link('receipt:'+p.id,'Payment history'))
+}
+function removePerson(i,j){
+ const p=tripPayment(i),r=model.roster.get(i)[j]
+ if(!p||r.cancelled||p.state!=='Paid')return
+ const fee=model.policy==='Before cutoff'?0:model.policy==='After cutoff'?Math.round(r.fee/4):r.fee
+ const refund=r.fee-fee
+ question('Cancel '+r.name+'?',trips[i][0]+' · Original price '+money(r.fee)+' · Cancellation fee '+money(fee)+' · Refund to original payment '+money(refund)+'.','Confirm cancellation',()=>{
+  if(r.cancelled)return
+  Object.assign(r,{cancelled:true,refund});trips[i][4]++
+  if(refund)ledger.unshift({id:'RF-'+paymentSeq++,original:p.id,kind:'Refund',title:p.title,day:previewDay,amount:refund,state:'Refund queued'})
+  if(model.roster.get(i).every(row=>row.cancelled))model.cancelled.add(i)
+  notify('Participant cancelled',trips[i][0]+' · Refund '+money(refund),'myPayments')
+  auditLog('Participant cancelled · '+p.id);notice='Cancellation recorded in the preview.';render()
+ })
+}
+function calendarGrid(m,labels,action){
+ const offset=(new Date(Date.UTC(2027,m,1)).getUTCDay()+6)%7
+ return '<div class="week">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<small>'+d+'</small>').join('')+
+ '<span></span>'.repeat(offset)+Array.from({length:monthLength(m)},(_,index)=>{
+  const d=index+1,l=labels[d]
+  return l?btn('x:'+action+':'+d,d+'<small>'+esc(l)+'</small>','daycell has','aria-label="'+d+' '+monthTitle(m)+' '+esc(l)+'" aria-pressed="'+((action==='stockDay'?model.stockDay:model.calendarDay)===d)+'"'):'<span class="daycell">'+d+'</span>'
+ }).join('')+'</div>'
+}
+const monthDay=(m,d)=>new Date(Date.UTC(2027,m,d)).toISOString().slice(0,10)
+const monthLength=m=>new Date(Date.UTC(2027,m+1,0)).getUTCDate()
+const publicDates=()=>[model.event,...plans.rows].filter(t=>t.state==='Published'&&namedLeader(t)).sort((a,b)=>a.start.localeCompare(b.start))
+const lastMonth=()=>Math.max(11,month,...publicDates().map(t=>monthIndex(t.end)))
+function tripDates(i){
+ const start=isoDay(i)
+ return {start,end:addDays(start,trips[i][2]==='Overnight'?1:0)}
+}
+function eventResults(){
+ const first=monthDay(month,1),last=monthDay(month+1,0)
+ const selected=model.calendar&&model.calendarDay?monthDay(month,model.calendarDay):''
+ const labels={},query=model.search.trim().toLowerCase()
+ const matches=(t,name)=>{
+  const from=[first,t.start,model.from].sort().pop(),until=[last,t.end,model.until||last].sort()[0]
+  if(from>until||type!=='All types'&&type!==(t.start===t.end?'Day trip':'Overnight'))return false
+  for(let d=Number(from.slice(-2));d<=Number(until.slice(-2));d++){
+   labels[d]=[labels[d],name].filter(Boolean).join(' · ')
+  }
+  return !selected||from<=selected&&until>=selected
+ }
+ const visible=trips.map((_,i)=>i).filter(i=>(grade==='All grades'||grades[trips[i][3]]===grade)&&
+ (!model.available||trips[i][4]>0)&&(!model.onlySaved||model.saved.has(i))&&
+ (model.category==='All activities'||model.category==='Tramping')&&
+ trips[i].slice(0,2).join(' ').toLowerCase().includes(query)&&matches(tripDates(i),trips[i][0]))
+ const published=publicDates().map((t,i)=>({t,i})).filter(({t})=>!model.onlySaved&&grade==='All grades'&&
+  ['All activities',activities[t.art][0]].includes(model.category)&&(t.name+' '+t.venue).toLowerCase().includes(query)&&matches(t,t.name))
+ const count=visible.length+published.length
+ const events=visible.length?'<div class="'+(cards&&!model.calendar?'tiles':'sheet')+'">'+visible.map(i=>item(i,cards&&!model.calendar)).join('')+'</div>':
+ count?'':block('No matching trips','<p>Try another month or broaden your search.</p>'+btn('clear','Clear filters','minorbtn'))
+ return (model.calendar?block(monthTitle(month),calendarGrid(month,labels,'day')+'<p>Select any marked day to see trips on that date. Select it again for the full month.</p>'):'')+
+ '<div aria-live="polite" class="hintline">'+count+' matching '+(count===1?'event':'events')+'</div>'+events+
+ (published.length?block('Published trips',published.map(({t,i})=>goRow(t===model.event?'x:published':'x:published:'+i,esc(t.name),rangeLabel(t)+' · '+durationText(t)+' · '+esc(t.venue)+' · Led by '+esc(t.leader))).join('')):'')
+}
+function calendarDownload(t){
+ const stamp=d=>d.replaceAll('-','')
+ const safe=s=>s.replaceAll('\\','\\\\').replaceAll(',','\\,').replaceAll(';','\\;').replace(/[\r\n]+/g,' ')
+ const data=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Trip Manager//Preview//EN','BEGIN:VEVENT','UID:preview-'+stamp(t.start)+'-'+publicDates().indexOf(t)+'@example.org','DTSTAMP:20261229T000000Z','DTSTART;VALUE=DATE:'+stamp(t.start),'DTEND;VALUE=DATE:'+stamp(addDays(t.end,1)),'SUMMARY:'+safe(t.name)+' (preview)','LOCATION:'+safe(t.venue),'END:VEVENT','END:VCALENDAR',''].join('\r\n')
+ return download('trip.ics','text/calendar',data,'Add to calendar')
+}
+function explore(){
+ const more=model.filters?block('Filter events',strip(field('type','Trip type',['All types','Day trip','Overnight'],type)+field('grade','Grade',['All grades',...grades],grade)+field('category','Activity',['All activities',...activities.map(a=>a[0])],model.category))+
+ strip(inputBox('From','from',model.from,'date')+inputBox('Through','until',model.until,'date'))+
+ tick('available','Spaces available',model.available)+tick('onlySaved','Favourites only',model.onlySaved)+btn('clear','Clear filters','link')):''
+ return '<div class="hero">'+art()+'<div><div class="label">Club calendar</div><h1>Upcoming trips</h1><div class="datepick">'+round('left','Previous month',month===0)+'<span>'+monthTitle(month)+'</span>'+round('right','Next month',month>=lastMonth())+'</div></div></div>'+
+ strip(inputBox('Find a trip','search',model.search,'search','placeholder="Event or location"')+pill('x:filters','Filters'+(type!=='All types'||grade!=='All grades'||model.onlySaved||model.available||model.from||model.until||model.category!=='All activities'?' •':''),model.filters)+
+ '<div class="toggle">'+['list','grid','calendar'].map((key,n)=>btn(key,icon(key),'','aria-label="'+['List','Cards','Calendar'][n]+'" aria-pressed="'+(model.calendar?n===2:!!n===cards&&n!==2)+'"')).join('')+'</div>')+
+ more+'<div class="eventresults">'+eventResults()+'</div>'
+}
+function tripExtras(i){
+ const [name,venue]=trips[i]
+ return block('Trip tools',strip(pill('x:favourite:'+i,model.saved.has(i)?'★ Saved':'☆ Save trip',model.saved.has(i))+btn('x:route:'+i,'Route & GPX','minorbtn')+btn('x:share:'+i,'Share link','minorbtn')+calendarDownload({...tripDates(i),name,venue}))+
+ (!trips[i][4]&&!tripPayment(i)?btn('x:wait:'+i,model.waiting.has(i)?'Leave waiting list':'Join waiting list','primary'):'')+
+ (model.share===i?'<label class="entry">Local preview link · select to copy<input readonly value="'+esc(new URL('trip-manager.html#trip='+tripSheets[i][0],location.href).href)+'"></label>':''))
+}
+function journey(){
+ const i=model.route
+ const pts=[[-43.50,172.63],[-43.495,172.64],[-43.489,172.638],[-43.486,172.652],[-43.498,172.658],[-43.50,172.63]]
+ const gpx='<gpx version="1.1" creator="Trip Manager mockup" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Fictional route - not for navigation</name><trkseg>'+pts.map(([a,b])=>'<trkpt lat="'+a+'" lon="'+b+'"/>').join('')+'</trkseg></trk></gpx>'
+ const path=pts.map(([a,b])=>Math.round(65+(b-172.63)*15200)+','+Math.round(264-(a+43.5)*14600)).join(' ')
+ return intro(trips[i][0],'Route preview · Fictional coordinates. Do not use for navigation.')+
+ block('Route map','<svg class="routeart" viewBox="0 0 560 310" role="img" aria-label="Illustrative loop from the trailhead past a ridge"><rect width="560" height="310" fill="#dcebd8"/><path fill="#c2dfc5" d="M0 0H380Q280 96 70 123L0 200Z"/><path fill="#a2d4dc" d="M390 310Q490 255 560 90V310Z"/><g fill="none" stroke="#9eb99b">'+Array.from({length:14},(_,j)=>'<path transform="translate('+j*17+' '+j*9+')" d="M-220 265Q24 33 139 50T485 -175"/>').join('')+'</g><polyline points="'+path+'" fill="none" stroke="#106356" stroke-width="6" stroke-linejoin="round"/><circle cx="65" cy="264" r="9" fill="#b95028" stroke="white" stroke-width="3"/><g fill="#153e37" font-size="15" font-weight="600"><text x="44" y="294">Trailhead</text><text x="350" y="42">Ridge</text><text x="490" y="32">N ↑</text></g></svg>'+strip(download('illustration-only.gpx','application/gpx+xml',gpx,'Download sample GPX')+btn('trips','Events','minorbtn')))
+}
+function adminDashboardLink(){return btn('dashboard',icon('arrow')+'Administration','back')}
+// Planning examples stay local. A committee is a contact, never an individual leader.
+const peopleLeaders=['Alex Morgan','Anika Patel','Ben Wilson','Ella Thompson','Jordan Chen','Maia Scott','Sam Lee']
+const committeeLeaders=['Ski Committee','Trips Committee']
+const leaderChoices=[...committeeLeaders,...peopleLeaders]
+const namedLeader=t=>peopleLeaders.includes(t.leader)
+const skiExample=()=>({...model.event,name:'Winter ski weekends',venue:'Porters Ski Area',art:1,summary:'Saturday and Sunday on the snow, with one night at the club lodge.',start:'2027-07-03',end:'2027-07-04',opens:'2027-06-01',closes:'2027-07-01',cutoff:'2027-06-29',leader:'Ski Committee',repeat:'Weekly',until:'2027-08-29',state:'Draft',product:'Hut stay',question:'Overnight safety',limit:16,member:85,visitor:115,penalty:25})
+const plans={draft:skiExample(),rows:[],editIndex:-1,edit:null,error:'',editing:-1,leader:'',openOnly:false,skip:new Set(),selected:null}
+const durationDays=t=>t.start&&t.end&&t.end>=t.start?1+(Date.parse(t.end)-Date.parse(t.start))/86400000:0
+const durationText=t=>durationDays(t)===1?'1 day':durationDays(t)+' days · '+(durationDays(t)-1)+' '+(durationDays(t)===2?'night':'nights')
+const monthIndex=d=>(+d.slice(0,4)-2027)*12+Number(d.slice(5,7))-1
+const monthTitle=m=>new Date(Date.UTC(2027,m,1)).toLocaleDateString('en-NZ',{month:'long',year:'numeric',timeZone:'UTC'})
+function rangeLabel(t){
+ if(!durationDays(t))return 'Check trip dates'
+ const short=d=>new Date(d+'T00:00Z').toLocaleDateString('en-NZ',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})
+ return (t.start===t.end?'':short(t.start)+(t.start.slice(0,4)!==t.end.slice(0,4)?' '+t.start.slice(0,4):'')+' – ')+short(t.end)+' '+t.end.slice(0,4)
+}
+function scheduleDates(t){
+ const days=durationDays(t),repeat=t.repeat!=='Once',limit=repeat?t.until:t.start
+ const fail=error=>({error,rows:[]})
+ if(!days)return fail('Choose an end date on or after the first day.')
+ if(!limit||limit<t.start)return fail('Choose a last departure on or after the first day.')
+ if(!t.name.trim()||!t.venue.trim())return fail('Enter a trip name and location.')
+ if(!leaderChoices.includes(t.leader))return fail('Choose a committee or an individual as the default leader.')
+ const rows=[]
+ for(let i=0;i<=104;i++){
+  let start=addDays(t.start,i*(t.repeat==='Fortnightly'?14:7))
+  if(t.repeat==='Monthly'){
+   const d=new Date(t.start+'T00:00Z'),day=d.getUTCDate()
+   d.setUTCMonth(d.getUTCMonth()+i,1)
+   d.setUTCDate(Math.min(day,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()))
+   start=d.toISOString().slice(0,10)
+  }
+  if(start>limit)break
+  if(i===104)return fail('This preview can show up to 104 departures. Choose an earlier last departure.')
+  const offset=(Date.parse(start)-Date.parse(t.start))/86400000
+  const move=d=>d?addDays(d,offset):''
+  rows.push({...t,start,end:addDays(start,days-1),opens:move(t.opens),closes:move(t.closes),cutoff:move(t.cutoff),state:'Planned'})
+ }
+ return {rows,error:''}
+}
+function scheduleFields(t,key){
+ const dates=strip(inputBox('First day',key+'.start',t.start,'date')+inputBox('Last day',key+'.end',t.end,'date'))
+ const length=strip([1,2,7].map(n=>pill('x:length:'+key+':'+n,n===1?'Day trip':n===2?'2 days':'1 week',durationDays(t)===n)).join('')+'<strong>'+ (durationDays(t)?durationText(t):'Check dates')+'</strong>')
+ return dates+length+'<p>Set the last day for any other length. Both dates count.</p>'+
+ (key==='plan'?strip(pick('Start date spacing',key+'.repeat',t.repeat,['Once','Weekly','Fortnightly','Monthly'])+(t.repeat==='Once'?'':inputBox('Last possible start',key+'.until',t.until,'date'))):'')+
+ pick(key==='event'?'Leader or organising committee':'Default leader or committee',key+'.leader',t.leader,leaderChoices)+
+ (namedLeader(t)?'':'<p>A committee can coordinate the trip. Assign an individual to each departure before publication.</p>')
+}
+function schedulePreview(t,key){
+ const {rows,error}=scheduleDates(t)
+ if(error)return '<p role="alert">'+esc(error)+'</p>'
+ const enabled=rows.filter(r=>!plans.skip.has(r.start))
+ return '<div class="seriescount"><strong>'+enabled.length+' '+(enabled.length===1?'trip':'trips')+'</strong> · '+durationText(t)+' each</div>'+
+ '<p>'+esc(t.leader)+' · Clear any date you want to skip.</p><div class="departures">'+
+ rows.map(r=>tick('departure.'+r.start,rangeLabel(r),!plans.skip.has(r.start))).join('')+'</div>'+
+ strip(btn('x:createSeries:'+key,'Create '+enabled.length+' '+(enabled.length===1?'draft':'drafts'),'primary',enabled.length?'':'disabled'))
+}
+// Local trip CSV interchange. Never include participant records or payment history.
+const productsList=['Day pass','Hut stay'],questionList=['Day walk safety','Overnight safety']
+const tripColumns={name:'name',venue:'location',start:'start_date',end:'end_date',leader:'leader',activity:'activity',summary:'description',limit:'places',opens:'booking_opens',closes:'booking_closes',product:'product',member:'member_nzd',visitor:'visitor_nzd',question:'questionnaire',cutoff:'cancellation_cutoff',penalty:'penalty_percent',state:'status'}
+const isDay=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&addDays(d,0)===d
+const tripKey=t=>t.start+'|'+t.name.trim().toLowerCase()
+const sampleTrips=trips.map(([name,venue,,,places,,summary],i)=>{
+ const {start,end}=tripDates(i)
+ return {name,venue,summary,start,end,leader:tripSheets[i][1],art:0,limit:Math.max(places,12),opens:addDays(start,-30),closes:addDays(start,-1),cutoff:addDays(start,-3),product:productsList[+(start!==end)],question:questionList[+(start!==end)],member:i===freeTrip?0:30,visitor:i===freeTrip?0:45,penalty:25,state:'Published'}
+})
+const allTrips=()=>[...sampleTrips,model.event,...plans.rows]
+const duplicateTrip=(t,except)=>allTrips().some(r=>r!==except&&tripKey(t)===tripKey(r))
+function tripError(t){
+ if(!t.name.trim()||!t.venue.trim())return 'Enter a trip name and location.'
+ if(![t.start,t.end,t.opens,t.closes,t.cutoff].every(isDay)||t.end<t.start)return 'Check the dates. Use YYYY-MM-DD and end on or after the start.'
+ if(!leaderChoices.includes(t.leader))return 'Choose a listed leader or committee.'
+ if(!activities[t.art])return 'Unknown activity.'
+ if(!productsList.includes(t.product)||!questionList.includes(t.question))return 'Check the product and questionnaire.'
+ if(![t.member,t.visitor].every(n=>/^\d+(\.\d{1,2})?$/.test(String(n))&&Number.isFinite(+n)))return 'Enter non-negative NZD prices with up to two decimal places.'
+ const failed=eventChecks(t).find(([name,ok])=>!ok&&name!=='Eligible leader')
+ return failed?'Check '+failed[0].toLowerCase()+'.':''
+}
+function exportTable(rows){
+ return [Object.values(tripColumns),...rows.map(t=>Object.keys(tripColumns).map(k=>k==='activity'?activities[t.art][0]:t[k]??''))]
+}
+const tripExport=(rows,file,label)=>download(file+'.csv','text/csv','\uFEFF'+csvText(exportTable(rows)),label)
+const exampleCSV=()=>scheduleDates({...skiExample(),name:'Alpine skills weekend',until:'2027-07-10',summary:'Ski practice, lodge briefing and equipment checks.'}).rows.map((r,i)=>({...r,leader:i?'Jordan Chen':'Ski Committee',state:'Draft'}))
+let csvState=null,readVersion=0
+function parseCSV(text){
+ const rows=[]
+ let row=[],value='',quoted=false,closed=false
+ const data=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')+'\n'
+ for(let i=0;i<data.length;i++){
+  const c=data[i]
+  if(quoted){
+   if(c!=='"')value+=c
+   else if(data[i+1]==='"'){value+='"';i++}
+   else{quoted=false;closed=true}
+  }else if(c===','||c==='\n'){
+   row.push(value.trim());value='';closed=false
+   if(c==='\n'){if(row.some(Boolean))rows.push(row);row=[]}
+  }else if(c==='"'&&!value&&!closed)quoted=true
+  else if(closed||c==='"')throw Error('Check the quotation marks in record '+(rows.length+1)+'.')
+  else value+=c
+ }
+ if(quoted)throw Error('A quoted field is missing its closing quotation mark.')
+ return rows
+}
+function reviewCSV(text,file){
+ try{
+  const [head,...records]=parseCSV(text)
+  if(!head||!records.length)throw Error('Include column headings and at least one trip.')
+  if(records.length>500)throw Error('This preview accepts up to 500 trips per file.')
+  const cols=head.map(h=>h.toLowerCase())
+  if(new Set(cols).size!==cols.length)throw Error('Each column heading must be unique.')
+  const required=Object.values(tripColumns).slice(0,5)
+  const missing=required.filter(k=>!cols.includes(k))
+  if(missing.length)throw Error('Missing columns · '+missing.join(', '))
+  const seen=new Set()
+  const rows=records.map((cells,i)=>{
+   const input=Object.fromEntries(Object.entries(tripColumns).filter(([,col])=>cols.includes(col)).map(([key,col])=>[key,cells[cols.indexOf(col)]||'']))
+   const date=isDay(input.start)?input.start:'2027-01-01',overnight=input.start!==input.end
+   const trip={limit:12,member:30,visitor:45,penalty:25,summary:'',product:productsList[+overnight],question:questionList[+overnight],opens:addDays(date,-30),closes:addDays(date,-1),cutoff:addDays(date,-3),...input,art:activities.findIndex(a=>a[0]===(input.activity||'Tramping')),state:'Draft'}
+   const key=tripKey(trip)
+   const error=cells.length!==cols.length?'Column count differs from the header.':duplicateTrip(trip)||seen.has(key)?'Duplicate name and start date.':tripError(trip)
+   if(!error)seen.add(key)
+   return {trip,error,num:i+2}
+  })
+  csvState={file,rows}
+ }catch(e){csvState={file,error:e.message}}
+}
+async function loadTripCSV(file){
+ if(!file||!design.admin)return
+ const version=++readVersion
+ csvState={file:file.name,error:'Reading file…'};render()
+ try{
+  if(file.size>1024*1024)throw Error('Choose a CSV smaller than 1 MB for the preview.')
+  const data=await file.text()
+  if(version!==readVersion||page!=='tripCSV'||!design.admin)return
+  reviewCSV(data,file.name)
+ }catch(e){if(version===readVersion)csvState={file:file.name,error:e.message||'Could not read the file.'}}
+ if(page==='tripCSV'&&design.admin)render()
+}
+function tripCSVPage(){
+ const state=csvState
+ let review=''
+ if(state){
+  const rows=state.rows||[],ready=rows.filter(row=>!row.error&&!duplicateTrip(row.trip)).length
+  review=block('Review · '+esc(state.file),state.error?'<p role="alert">'+esc(state.error)+'</p>':
+   '<div class="seriescount">'+ready+' ready · '+(rows.length-ready)+' skipped</div>'+
+   '<div class="departures">'+rows.map(({trip:t,error,num})=>'<div class="fact"><span>'+num+' · '+esc(t.name||'Missing name')+'<br>'+esc(t.start)+' – '+esc(t.end)+' · '+esc(t.leader)+'</span><strong>'+esc(error||(duplicateTrip(t)?'Already exists':'Ready'))+'</strong></div>').join('')+'</div>'+
+   strip(btn('x:csvImport','Import '+ready+(ready===1?' as a draft':' as drafts'),'primary',ready?'':'disabled')+btn('x:csvClear','Clear preview','minorbtn')))
+ }
+ return btn('eventsAdmin',icon('arrow')+'Event programme','back')+intro('Trip CSV','Each row represents one independent trip. Files stay in this browser.')+
+ '<div class="deck">'+block('Import trips','<label class="entry">Choose a UTF-8 CSV file<input type="file" accept=".csv,text/csv" data-trip-file></label>'+
+ strip(btn('x:csvSample','Try sample file','minorbtn')+tripExport(exampleCSV(),'trip-template','Download template'))+
+ '<p>Review each row before importing. Duplicate names on the same start date and invalid rows are skipped. Existing trips stay unchanged.</p>')+
+ block('Export trips','<p>Include trip details, dates, leader, pricing, booking rules and status. Participant and payment records stay private.</p>'+
+ strip(tripExport(allTrips(),'trip-programme','Export programme ('+allTrips().length+')')+(plans.rows.length?tripExport(plans.rows,'created-trips','Export created trips'):'')))+'</div>'+review+
+ block('File format','<p>Required columns are name, location, start_date, end_date and leader. Use YYYY-MM-DD dates. The template includes all optional columns. Imported trips always start as drafts.</p>'+
+ '<details><summary>Example choices and defaults</summary><p>Leaders · '+leaderChoices.join(', ')+'</p><p>Activities · '+activities.map(a=>a[0]).join(', ')+'</p><p>When optional columns are omitted, the preview uses Tramping, 12 places, NZ$30 member and NZ$45 visitor rates, a 30-day booking window closing the day before departure, and a 25% fee after the three-day cutoff. The product and questionnaire follow the duration.</p></details>')
+}
+function seriesPage(){
+ const t=plans.draft
+ return adminDashboardLink()+intro('Create multiple trips','Choose dates once, then create independent drafts. You can change or cancel any one trip without affecting the others.')+
+ strip(link('eventsAdmin','Event programme')+link('tripCSV','Import or export CSV'))+
+ '<div class="deck">'+block('Trip details',inputBox('Trip name','plan.name',t.name)+inputBox('Location','plan.venue',t.venue)+pick('Activity','plan.activity',activities[t.art][0],activities.map(a=>a[0]))+scheduleFields(t,'plan')+
+ '<details><summary>More trip details</summary>'+textArea('Description','plan.summary',t.summary)+inputBox('Places per trip','plan.limit',t.limit,'number','min="1"')+strip(inputBox('First booking opens','plan.opens',t.opens,'date')+inputBox('First booking closes','plan.closes',t.closes,'date'))+inputBox('Cancellation cutoff','plan.cutoff',t.cutoff,'date')+'<p>Booking dates and cutoff move with each departure.</p>'+
+ strip(inputBox('Member NZD','plan.member',t.member,'number','step="0.01"')+inputBox('Visitor NZD','plan.visitor',t.visitor,'number','step="0.01"'))+
+ inputBox('Fee after cutoff (%)','plan.penalty',t.penalty,'number')+pick('Product','plan.product',t.product,['Not assigned',...productsList])+pick('Questionnaire','plan.question',t.question,['Not assigned',...questionList])+'</details>')+
+ block('Departure preview','<div class="eta">'+picture(t.art)+'<div><h2>'+esc(t.name)+'</h2>'+esc(t.venue)+'</div></div><div class="planpreview">'+schedulePreview(t,'plan')+'</div>')+'</div>'
+}
+function editCreatedTrip(i){
+ const t=plans.edit
+ const box=(label,k,type='text')=>inputBox(label,'single.'+k,t[k],type,type==='number'?'step="any"':'')
+ return '<div class="singletrip">'+strip(box('Trip name','name')+box('Location','venue'))+
+ strip(pick('Activity','single.activity',activities[t.art][0],activities.map(a=>a[0]))+pick('Leader or committee','single.leader',t.leader,leaderChoices))+
+ strip(box('First day','start','date')+box('Last day','end','date'))+textArea('Description','single.summary',t.summary)+
+ strip(box('Bookings open','opens','date')+box('Bookings close','closes','date')+box('Places','limit','number'))+
+ strip(box('Member NZD','member','number')+box('Visitor NZD','visitor','number'))+
+ strip(box('Cancellation cutoff','cutoff','date')+box('Fee after cutoff (%)','penalty','number'))+
+ strip(pick('Product','single.product',t.product,productsList)+pick('Questionnaire','single.question',t.question,questionList))+
+ '<p>Saving changes to a published trip returns just this trip to draft for review.</p>'+
+ (plans.error?'<p role="alert">'+esc(plans.error)+'</p>':'')+
+ strip(btn('x:saveTrip:'+i,'Save this trip','primary')+btn('x:closeEdit','Cancel','minorbtn'))+'</div>'
+}
+function createdTrips(){
+ if(!plans.rows.length)return ''
+ const pending=plans.rows.filter(r=>!namedLeader(r)&&r.state!=='Cancelled').length
+ const published=plans.rows.filter(r=>r.state==='Published').length
+ const rows=plans.rows.map((r,i)=>({r,i})).sort((a,b)=>a.r.start.localeCompare(b.r.start)).map(({r,i})=>{
+  const assigned=namedLeader(r),live=r.state==='Published',cancelled=r.state==='Cancelled'
+  if(plans.openOnly&&(assigned||cancelled))return ''
+  return '<div class="seriesrow" data-row="'+i+'"><div class="serieshead"><div><b>'+esc(r.name)+'</b><small>'+rangeLabel(r)+' · '+durationText(r)+'</small><small>'+esc(r.venue)+' · '+esc(r.leader)+'</small></div>'+
+   '<span class="status '+(cancelled?'full':assigned?'':'low')+'">'+(cancelled?'Cancelled':live?'Published':assigned?'Draft':'Leader needed')+'</span></div>'+
+   (plans.editIndex===i?editCreatedTrip(i):plans.editing===i?
+    strip(pick('Leader for '+rangeLabel(r),'assignedLeader',plans.leader,[...peopleLeaders,...(live?[]:committeeLeaders)])+btn('x:saveLeader:'+i,'Save this trip','primary')+btn('x:closeLeader','Cancel','minorbtn')):strip(
+    (cancelled?'':btn('x:assign:'+i,assigned?'Change leader':'Assign leader','minorbtn')+btn('x:editTrip:'+i,'Edit trip','minorbtn')+
+     (live?link('x:viewDate:'+i,'View on calendar'):assigned?btn('x:release:'+i,'Publish trip','primary'):'')+link('x:cancelTrip:'+i,'Cancel trip'))+
+     link('x:previewDate:'+i,'Preview')) )+'</div>'
+ }).join('')
+ return block('Created trips','<div class="seriescount">'+plans.rows.length+' trips · '+pending+' need a leader · '+published+' published</div>'+
+ strip(pill('x:unassigned',plans.openOnly?'Show all trips':'Show only trips needing a leader',plans.openOnly)+tripExport(plans.rows,'created-trips','Export created trips'))+(rows||'<p>No trips are waiting for a leader.</p>'))
+}
+function storeTrips(rows){
+ for(const source of rows){
+  const row={...source,state:'Draft'}
+  delete row.repeat;delete row.until
+  plans.rows.push(row)
+ }
+ plans.openOnly=false;plans.editIndex=-1;plans.editing=-1;plans.skip.clear()
+ navigate('eventsAdmin')
+ notice=rows.length+(rows.length===1?' independent draft created.':' independent drafts created.')+' Edit, assign or publish each trip separately.'
+ auditLog(notice)
+}
+function seriesAction(key,v,w){
+ if(!design.admin)return false
+ const row=plans.rows[Number(v)],t=v==='plan'?plans.draft:model.event
+ switch(key){
+  case 'fromEvent':{
+   const copy={...model.event,repeat:'Weekly',until:addDays(model.event.start,28),state:'Draft'}
+   for(const k of ['start','end','opens','closes','cutoff'])if(copy[k])copy[k]=addDays(copy[k],7)
+   plans.draft=copy;plans.skip.clear();navigate('series')
+   notice='The original event stays in the programme. The first new trip starts one week later.';break
+  }
+  case 'length':
+   if(t.start)t.end=addDays(t.start,+w-1)
+   t.state='Draft';break
+  case 'createSeries':{
+   const rows=scheduleDates(t).rows.filter(r=>!plans.skip.has(r.start))
+   if(!rows.length)break
+   const invalid=tripError(t)
+   if(invalid){notice=invalid;break}
+   if(rows.some(r=>duplicateTrip(r))){notice='A trip with this name and start date already exists. Skip duplicate dates or change the name.';break}
+   storeTrips(rows);break
+  }
+  case 'unassigned':plans.openOnly=!plans.openOnly;plans.editing=-1;plans.editIndex=-1;break
+  case 'editTrip':plans.editIndex=+v;plans.editing=-1;plans.edit={...row};plans.error='';break
+  case 'closeEdit':plans.editIndex=-1;break
+  case 'saveTrip':{
+   if(plans.editIndex!==+v)break
+   const copy=plans.edit
+   plans.error=tripError(copy)||(duplicateTrip(copy,row)?'This trip name and date already exist.':'')
+   if(plans.error)break
+   Object.assign(row,copy,{state:'Draft'});plans.editIndex=-1
+   notice=row.name+' · '+rangeLabel(row)+' saved as a draft.';auditLog(notice);break
+  }
+  case 'cancelTrip':
+   question('Cancel this trip?',row.name+' · '+rangeLabel(row)+'. Other dates will stay unchanged.','Cancel trip',()=>{
+    row.state='Cancelled';notice='Trip cancelled · '+row.name+' · '+rangeLabel(row);auditLog(notice);render()
+   });return false
+  case 'assign':plans.editIndex=-1;plans.editing=+v;plans.leader=row.leader;break
+  case 'closeLeader':plans.editing=-1;break
+  case 'saveLeader':
+   if(plans.editing!==+v||!leaderChoices.includes(plans.leader)||row.state==='Published'&&!peopleLeaders.includes(plans.leader))break
+   row.leader=plans.leader;plans.editing=-1
+   notice=rangeLabel(row)+' · '+row.leader+' saved for this trip only.'
+   auditLog(row.name+' · '+notice);break
+  case 'release':
+   if(!namedLeader(row)||row.state!=='Draft'||tripError(row))break
+   row.state='Published';notice=rangeLabel(row)+' published to Events.'
+   auditLog(row.name+' · '+notice);notify('New event',row.name+' · '+rangeLabel(row),'trips');break
+  case 'previewDate':plans.selected=row;navigate('datePreview');break
+  case 'viewDate':resetDiscovery();month=monthIndex(row.start);model.calendar=true;navigate('trips');break
+  case 'csvSample':readVersion++;reviewCSV(csvText(exportTable(exampleCSV())),'Sample winter trips.csv');break
+  case 'csvClear':readVersion++;csvState=null;break
+  case 'csvImport':{
+   if(!csvState||csvState.error)break
+   const rows=csvState.rows.filter(r=>!r.error&&!duplicateTrip(r.trip)).map(r=>r.trip)
+   if(!rows.length){notice='No new trips to import.';break}
+   storeTrips(rows);csvState=null;break
+  }
+  default:return false
+ }
+ return true
+}
+function eventChecks(t){
+ return [['Name and location',!!(t.name.trim()&&t.venue.trim())],['Valid dates and open booking window',!!(t.start&&t.end>=t.start&&t.opens&&t.closes>=t.opens&&t.closes>previewDay&&t.closes<=t.start)],['Eligible leader',namedLeader(t)],['Dated product and capacity',t.product!=='Not assigned'&&Number.isInteger(+t.limit)&&+t.limit>0],['Valid rates',t.member!==''&&t.visitor!==''&&+t.member>=0&&+t.visitor>=0],['Questionnaire',t.question!=='Not assigned'],['Cancellation rules',!!t.cutoff&&t.cutoff<=t.start&&t.penalty!==''&&+t.penalty>=0&&+t.penalty<=100]]
+}
+function eventEditor(){
+ const t=model.event,k=model.adminTab
+ const checks=eventChecks(t)
+ const planning=committeeLeaders.includes(t.leader)
+ const invalid=checks.filter(c=>!c[1]&&(!planning||c[0]!=='Eligible leader'))
+ const box=(l,key,kind='text')=>inputBox(l,'event.'+key,t[key],kind)
+ const select=(l,key,options)=>pick(l,'event.'+key,t[key],options)
+ const content={
+ Details:()=>box('Event name','name')+box('Location','venue')+textArea('Description','event.summary',t.summary)+scheduleFields(t,'event')+strip(box('Bookings open','opens','date')+box('Bookings close','closes','date'))+link('library','Choose an illustration'),
+ Products:()=>select('Required product','product',['Not assigned','Day pass','Hut stay'])+box('Places','limit','number')+link('products','Product catalogue'),
+ Pricing:()=>strip(box('Member · NZD','member','number')+box('Non-member · NZD','visitor','number'))+strip(box('Cancellation cutoff','cutoff','date')+box('Fee after cutoff (%)','penalty','number'))+'<p>Full fee once the event starts, subject to committee exceptions.</p>',
+ Questionnaire:()=>select('Published questionnaire','question',['Not assigned','Day walk safety','Overnight safety'])+facts([['Required','Emergency contact and phone'],['Optional','Dietary requirements']]),
+ Participants:()=>facts([['Capacity',esc(t.limit)],['Confirmed','0'],['Waiting list','0']])+'<p>Participant details become available after bookings open.</p>',
+ Payments:()=>facts([['Paid','NZ$0.00'],['Refunds','NZ$0.00']])+link('payments','Club payments'),
+ Communications:()=>goRow('communications','Compose update','Preview an announcement or participant message'),
+ Preview:()=>eventCard(t)+facts(checks.filter(([name])=>!planning||name!=='Eligible leader').map(([name,ok])=>[name,ok?'Ready':'Needs attention']))+
+ (planning?'<p>This draft has a committee contact. Assign a leader under Details to publish it.</p>'+btn('x:tab:adminTab:Details','Choose a leader','minorbtn'):t.state==='Published'?btn('x:eventCancel','Cancel event','minorbtn'):btn('x:publish','Publish preview','primary',invalid.length?'disabled':''))
+ }
+ return adminDashboardLink()+intro('Event editor',t.state+' · '+esc(t.name))+
+ strip(link('eventsAdmin','Event programme')+btn('x:fromEvent','Create multiple trips from this event','minorbtn',t.start?'':'disabled')+link('tripCSV','Trip CSV')+btn('x:saveTemplate','Save as template','minorbtn')+btn('x:applyTemplate','Use template','minorbtn',model.template?'':'disabled')+btn('x:tab:adminTab:Preview','Preview as member','primary'))+
+ tabset('adminTab',Object.keys(content))+block(k,content[k]())+'<p class="hintline">Edits stay in this preview. Use Preview to check publication requirements.</p>'
+}
+function eventCard(t){
+ return '<div class="eta">'+picture(t.art)+'<div><h2>'+esc(t.name)+'</h2>'+esc(t.venue)+'</div></div><p>'+esc(t.summary)+'</p>'+facts([
+ ['Dates',rangeLabel(t)],['Duration',durationDays(t)?durationText(t):'Check dates'],[namedLeader(t)?'Leader':'Organising committee',esc(t.leader)],['Places',esc(t.limit)],
+ ['Bookings',t.opens&&t.closes?hireDate(t.opens)+' – '+hireDate(t.closes):'Check dates'],['Member / visitor','NZ$'+esc(t.member)+' / NZ$'+esc(t.visitor)]])
+}
+function products(){
+ const p=model.products[model.product]
+ return adminDashboardLink()+intro('Products & inventory','Equipment available for direct hire or allocation to events.')+
+ strip(link('inventory','Availability calendar')+link('desk','Equipment desk'))+
+ '<div class="deck">'+block('Catalogue',model.products.map((r,i)=>goRow('x:product:'+i,esc(r.name),esc(r.category)+' · '+esc(r.variant),r.stock)).join(''))+
+ block('Product details',inputBox('Name','product.name',p.name)+inputBox('Variant','product.variant',p.variant)+pick('Category','product.category',p.category,['Packs','Shelter','Sleep','Walking'])+
+ inputBox('Stock','product.stock',p.stock,'number','min="1"')+strip(inputBox('Daily NZD','product.fee',(p.fee/100).toFixed(2),'number','step="0.01" min="0"')+inputBox('Nightly NZD','product.night',(p.night/100).toFixed(2),'number','step="0.01" min="0"'))+
+ btn('x:saveProduct','Save product','primary'))+'</div>'
+}
+function inventory(){
+ const p=model.products[model.product],m=model.stockMonth
+ const dates=Array.from({length:m?28:31},(_,i)=>new Date(Date.UTC(2027,m,i+1)).toISOString().slice(0,10))
+ const summary=dates.map(d=>{
+  const stock=hireQuote({from:d,to:d,qty:[0,0,0,0]}).available[model.product]
+  return {free:stock,held:model.allocations?.[model.product+':'+d],date:d}
+ })
+ const d=model.stockDay||1,r=summary[d-1]||summary[0]
+ return adminDashboardLink()+intro('Equipment calendar','Available units by day · Select a date to inspect allocations.')+
+ strip(pick('Product','productIndex',p.name,model.products.map(x=>x.name))+pick('Month','stockMonth',months[m],months))+
+ block(esc(p.name)+' · '+months[m],calendarGrid(m,Object.fromEntries(summary.map((s,i)=>[i+1,s.held?'Event':s.free+' free'])),'stockDay')+
+ facts([['Selected',hireDate(r.date)],['Available',r.free+' of '+p.stock],['Use',r.held?'Event allocation':r.free<p.stock?'Direct hire':'No reservations']])+
+ strip(btn('x:allocate:'+r.date,r.held?'Release event allocation':'Allocate to '+esc(model.event.name),'minorbtn',!r.held&&r.free<p.stock?'disabled':'')+link('desk','Collections & returns')))
+}
+function equipmentDesk(){
+ const asset=model.assets[model.deskItem]
+ return adminDashboardLink()+intro('Equipment desk','Preview the club counter using sample asset labels.')+
+ strip(btn('x:scan','Simulate QR scan','primary')+link('inventory','Availability calendar'))+
+ (model.showScan?block('Scan an equipment label','<p>Select a sample QR label to simulate scanning. No camera access is needed.</p>'+strip(model.assets.map((a,i)=>btn('x:asset:'+i,'▦ '+a[0],'minorbtn')).join(''))):'')+
+ '<div class="deck">'+block('Asset register',model.assets.map((a,i)=>goRow('x:asset:'+i,a[0]+' · '+a[1],a[2]+' · '+a[4])).join(''))+
+ block(asset[0]+' · '+asset[1],facts([['Status',asset[2]],['Borrower',asset[3]],['Notes',asset[4]]])+strip((asset[2]==='On hire'?btn('x:assetStatus:Available','Record return','primary'):asset[2]==='Maintenance'?btn('x:assetStatus:Available','Return to service','primary'):btn('x:assetStatus:On hire','Record collection','primary'))+(asset[2]!=='Maintenance'?btn('x:assetStatus:Maintenance','Report damage','minorbtn'):'')))+'</div>'
+}
+function leaderPage(){
+ const rows=['Jamie Reed','Ella Thompson','Ben Wilson']
+ const event=trips[0][0]
+ const k=model.leaderTab
+ const content={
+  Roster:()=>rows.map((n,i)=>tick('present.'+i,n+' · '+n.split(' ')[0].toLowerCase()+'@example.org',model.attendance.has(i))).join('')+strip(btn('print','Print attendance','minorbtn')+link('communications','Message participants')),
+  Safety:()=>model.showAnswers?'<p>Fictional answers · Access recorded</p>'+rows.map((n,i)=>'<details><summary>'+n+'</summary>'+facts([['Emergency contact','Sample contact '+(i+1)],['Phone','000 000 000'],['Dietary needs',i===0?'Vegetarian':'None']])+'</details>').join('')+btn('x:hideSafety','Hide responses','minorbtn'):'<p>Only the assigned leader can view these responses before the event ends. Each access is recorded.</p>'+btn('x:showSafety','View sample responses','primary'),
+  Equipment:()=>facts([['First aid kit','1 allocated'],['Walking poles',model.teamGear+' pairs']])+strip(btn('x:teamLess','− One pair','minorbtn',model.teamGear?'':'disabled')+btn('x:teamMore','+ One pair','minorbtn',model.teamGear>=4?'disabled':'')),
+  Report:()=>textArea('Post-event report · preview','reports',model.reports)+btn('x:report','Save report','primary')
+ }
+ return intro('My events','Assigned leader · Alex Morgan')+block(event,'<p>'+date(0)+' · '+model.attendance.size+' of 3 present</p><div class="noprint">'+tabset('leaderTab',Object.keys(content))+'</div><div class="'+(k==='Roster'?'leaderprint':'')+'">'+content[k]()+'</div>')
+}
+function preferences(){
+ return intro('Preferences','Personal settings apply to this preview until reload.')+
+ block('Display',strip(pick('Appearance','theme',model.theme||'Club default',['Club default','Light','Dark'])+pick('Event view','view',model.calendar?'Calendar':cards?'Cards':'List',['List','Cards','Calendar']))+
+ tick('collapsed','Collapse side navigation',design.collapsed)+tick('compact','Compact records',model.compact)+tick('contrast','Higher contrast',model.contrast)+tick('large','Larger type',model.large)+
+ strip(field('type','Preferred trip type',['All types','Day trip','Overnight'],type)+field('grade','Preferred grade',['All grades',...grades],grade)))+
+ block('Communications',tick('notifyApp','Show in-app notifications',model.notifyApp)+tick('notifyMail','Email updates · preview',model.notifyMail)+tick('reminders','Membership and gear reminders',model.reminders))+
+ block('Personal tools',goRow('family','Family profiles','People you book for regularly')+goRow('access','Accessibility and recovery','Explore sign-in, offline and error states')+
+ btn('x:install','Preview app installation','minorbtn')+(model.install?'<div class="feedback">Installation preview · Add Trip Manager to your device’s home screen for quick access. This local demo cannot be installed.</div>':''))
+}
+function familyPage(){
+ return intro('Family profiles','Sample profiles are available when adding trip participants.')+
+ block('Saved people',model.family.map((p,i)=>'<div class="fact"><span>'+esc(p.name)+'</span>'+btn('x:forget:'+i,'Remove','link')+'</div>').join('')+
+ pick('Select an example profile','relative',model.relative||'Jamie Reed',['Jamie Reed','Jordan Chen','Ella Thompson'])+
+ tick('consent','I have permission to save this sample profile.',model.consent)+strip(btn('x:remember','Add profile','primary',!model.consent?'disabled':'')+link('people','Preview booking')))
+}
+function communications(){
+ const leader=design.leader
+ return (leader?btn('leader',icon('arrow')+'My events','back'):adminDashboardLink())+intro('Communications','No messages will be sent.')+
+ block('Compose message',pick('Audience','audience',leader?'Godley Head participants':model.audience||'Club members',leader?['Godley Head participants']:['Club members','Event participants','Expiring memberships','Waiting list'])+
+ textArea('Message','message',model.message)+strip(btn('x:queue','Preview delivery','primary')+btn('x:saveMessage','Save draft','minorbtn')))+
+ block('Outbox',model.sent.map(s=>'<p>'+esc(s)+'</p>').join('')+(model.retried?'Sample reminder · Queued':'<p>Equipment reminder · Delivery failed</p>'+btn('x:retry','Retry in preview','minorbtn')))
+}
+function recovery(){
+ const states=['Loading','Empty','Offline','Expired session','Conflict','Validation']
+ const text=['Retrieving the latest trips…','No trips match these filters.','Connection lost. Your draft is still here.','Sign in again to continue editing your draft.','This record was updated by another administrator. Your edits are preserved.','Choose a return date on or after the pickup date.']
+ const n=states.indexOf(model.uiState)
+ return intro('Accessibility & recovery','Switch between sample states to check the recovery actions.')+block('Preview a scenario',tabset('uiState',states)+
+ '<div role="'+(n<2?'status':'alert')+'" class="feedback">'+text[n]+'</div>'+(n===0?'<div class="blankline"></div><div class="blankline"></div>':'')+
+ btn('x:recover',['Show results','Clear filters','Retry connection','Simulate sign-in','Reload latest record','Edit dates'][n],'primary'))+
+ block('Reading and navigation',tick('contrast','Higher contrast',model.contrast)+tick('large','Larger type',model.large)+'<p>Use Tab to move between controls, arrow keys for search results and Escape to close dialogs.</p>')
+}
+function reviewView(){
+ switch(page){
+  case 'dashboard':return dashboard()
+  case 'approvals':return approvals()
+  case 'basket':return basketPage()
+  case 'cancel':return intro('Booking management','Review cancellation charges before confirming.')+cancellation(model.selectedCancel)+link('bookings','My bookings')
+  case 'journey':return journey()
+  case 'family':return familyPage()
+  case 'prefs':return preferences()
+  case 'access':return recovery()
+  case 'leader':return leaderPage()
+  case 'series':return seriesPage()
+  case 'tripCSV':return tripCSVPage()
+  case 'datePreview':return plans.selected?intro('Trip preview',plans.selected.state)+block('',eventCard(plans.selected))+link('eventsAdmin','Back to programme'):seriesPage()
+  case 'eventsAdmin':return adminDashboardLink()+intro('Event programme','Manage individual trips, create several dates at once or exchange trip data by CSV.')+
+   strip(btn('manage','Open event editor','primary')+btn('series','Create multiple trips','minorbtn')+btn('tripCSV','Import / export CSV','minorbtn')+link('communications','Message participants'))+
+   createdTrips()+
+   block('Current event · '+model.event.state,goRow('manage',esc(model.event.name),esc(model.event.venue)))+
+   months.map((m,j)=>section(m+' 2027')+'<div class="sheet">'+trips.map((_,i)=>(i<4?0:1)===j?item(i):'').join('')+'</div>').join('')
+  case 'manage':return eventEditor()
+  case 'products':return products()
+  case 'inventory':return inventory()
+  case 'desk':return equipmentDesk()
+  case 'communications':return communications()
+  case 'audit':return adminDashboardLink()+intro('Audit history','Latest first · Simulated actions in this session.')+block('Activity',model.audit.map(s=>'<div class="fact">'+esc(s)+'</div>').join(''))
+  case 'inbox':return intro('Notifications','Club announcements, bookings and reminders')+block('Recent',model.notes.map(([t,d,a])=>goRow(a,esc(t),esc(d))).join('')+(model.reminders?goRow('membership','Membership reminder','Current term ends 30 June 2027')+goRow('gear','Equipment return reminder','Check your collection and return dates'):'')+link('prefs','Notification preferences'))
+  case 'library':return intro('Activity illustrations',design.admin?'Select a banner for the event editor.':'Browse club activities.')+'<div class="gallery">'+activities.map(([n],i)=>btn('x:art:'+i,picture(i)+'<span class="caption">'+n+(design.admin&&model.event.art===i?' ✓':'')+'</span>','scene','aria-pressed="'+(design.admin&&model.event.art===i)+'"')).join('')+'</div>'+strip(link('trips','Browse events')+(design.admin?link('manage','Back to editor'):''))
+  case 'published':{
+   const t=plans.selected
+   if(!t||t.state!=='Published')return link('trips','All events')
+   return intro('Event preview',rangeLabel(t))+block('Published event',eventCard(t)+strip(calendarDownload(t)+btn('x:hireDates','Hire equipment for these dates','minorbtn')))+link('trips','All events')
+  }
+ }
+}
+function resetDiscovery(){
+ type='All types';grade='All grades'
+ Object.assign(model,{category:'All activities',onlySaved:false,available:false,search:'',from:'',until:'',calendarDay:0})
+}
+function reviewAction(a){
+ const [,key,v,w]=a.split(':')
+ const i=Number(v)
+ const done=(title,target)=>{if(target)navigate(target);notice=title;auditLog(title)}
+ switch(key){
+  case 'pendingUsers':navigate('admin');selectedStatus='Pending';filter='';model.userPage=0;break
+  case 'expiring':model.expiring=!model.expiring;break
+  case 'published':plans.selected=v===undefined?model.event:publicDates()[i];navigate('published');break
+  case 'hireDates':hire.from=plans.selected.start;hire.to=plans.selected.end;navigate('gear');break
+  case 'tab':model[v]=w;model.showAnswers=false;break
+  case 'filters':model.filters=!model.filters;break
+  case 'day':model.calendarDay=model.calendarDay===i?0:i;break
+  case 'favourite':case 'wait':{
+   const list=key==='wait'?model.waiting:model.saved
+   if(list.has(i))list.delete(i);else list.add(i)
+   if(key==='wait')notify('Waiting list',trips[i][0]+(list.has(i)?' · Joined':' · Left'),'bookings')
+   break
+  }
+  case 'route':model.route=i;navigate('journey');break
+  case 'share':model.share=model.share===i?null:i;break
+  case 'term':termRow();navigate('basket');break
+  case 'july':julyRow();break
+  case 'example':
+   termRow();julyRow()
+   if(!model.cart.some(r=>r.kit))addCart({key:'kit',kind:'Equipment',title:'Two-person tent',info:'9–10 July 2027 · 2 days',amount:2*catalogue[0][2],kit:{from:'2027-07-09',to:'2027-07-10',qty:[1,0,0,0]}})
+   break
+  case 'request':model.approval=model.approvalRequired?'Pending':'Automatic';termRow();done('Renewal request · '+model.approval,'basket');break
+  case 'approve':case 'decline':
+   if(!design.admin||model.approval!=='Pending')return
+   model.approval=key==='approve'?'Approved':'Declined'
+   done('Membership renewal · '+model.approval);notify('Membership decision',model.approval,'basket');break
+  case 'drop':model.cart=model.cart.filter(r=>r.key!==v);break
+  case 'cartTrip':
+   if(!readyForReview())return
+   addCart({key:'trip'+detail,kind:'Trip',trip:detail,title:trips[detail][0],info:date(detail)+' · '+people.length+' participants',participants:people.map(p=>({name:p.name,fee:sampleRate(p).fee})),amount:people.reduce((n,p)=>n+sampleRate(p).fee,0)})
+   drafts.set(detail,copyPeople(people));navigate('basket');break
+  case 'cartGear':
+   if(!hireQuote(hire).ready)return
+   addCart({key:'kit',kind:'Equipment',title:'Equipment hire',info:hireRange(hire),kit:{...hire,qty:hire.qty.slice()},amount:hireQuote(hire).total})
+   hire.qty.fill(0);navigate('basket');break
+  case 'checkout':{
+   const parts=cartRows()
+   if(!parts.length||cartUnavailable(parts)||hasTerm()&&!canRenew())return
+   checkout({parts,title:'Combined order',info:parts.length+' items · One simulated payment',amount:parts.reduce((s,r)=>s+r.amount,0)});return
+  }
+  case 'refund':if(design.admin){const r=ledger.find(p=>p.id===v&&p.original);if(r){r.state='Refunded';payFilter='All statuses';done('Sample refund completed.');notify('Refund completed',r.title,'myPayments')}}break
+  case 'removePerson':removePerson(i,+w);return
+  case 'saveTemplate':model.template={...model.event,state:'Draft'};done('Template saved.');break
+  case 'applyTemplate':model.event={...model.template};done('Template applied to the draft.');break
+  case 'publish':model.event.state='Published';done('Published to the sample event list.');notify('New event',model.event.name,'trips');break
+  case 'eventCancel':question('Cancel this preview event?',model.event.name,'Cancel event',()=>{model.event.state='Cancelled';notify('Event cancelled',model.event.name,'inbox');done('Event cancelled.');render()});return
+  case 'art':if(design.admin){model.event.art=i;model.event.state='Draft';notice='Illustration selected.'}else{navigate('home');activity=i}break
+  case 'product':model.product=i;break
+  case 'saveProduct':{
+   const p=model.products[model.product]
+   if(!p.name.trim()||model.products.some(other=>other!==p&&other.name.trim().toLowerCase()===p.name.trim().toLowerCase())||![p.stock,p.fee,p.night].every(Number.isSafeInteger)||p.stock<1||p.stock>500||p.fee<0||p.night<0){notice='Check the product name, stock and rates.';break}
+   if(p.stock<catalogue[model.product][1]&&hires.some(h=>h.qty[model.product])){notice='Resolve existing hires before reducing stock.';break}
+   catalogue[model.product].splice(0,3,esc(p.name),p.stock,p.fee)
+   done('Product saved for new hires.');break
+  }
+  case 'stockDay':model.stockDay=i;break
+  case 'allocate':{
+   model.allocations??={}
+   const id=model.product+':'+v
+   model.allocations[id]=!model.allocations[id];done(model.allocations[id]?'Allocated for '+v:'Released for '+v);break
+  }
+  case 'asset':model.deskItem=i;model.showScan=false;break
+  case 'scan':model.showScan=!model.showScan;break
+  case 'assetStatus':{
+   const asset=model.assets[model.deskItem]
+   asset.splice(2,3,v,v==='On hire'?'Jordan Chen':'—',v==='Maintenance'?'Inspection due':v==='Available'?'Ready for hire':'Due 3 January')
+   done(asset[0]+' · '+v);break
+  }
+  case 'teamLess':model.teamGear--;break
+  case 'teamMore':model.teamGear++;break
+  case 'showSafety':if(design.leader){model.showAnswers=true;auditLog('Assigned leader viewed sample responses')}break
+  case 'hideSafety':model.showAnswers=false;break
+  case 'report':done('Leader report saved locally.');break
+  case 'queue':case 'saveMessage':
+   if(!model.message.trim()){notice='Enter a sample message first.';break}
+   model.sent.unshift((key==='queue'?'Queued in preview':'Draft')+' · '+model.message)
+   model.message='';done('Message saved. Nothing sent.');break
+  case 'retry':model.retried=true;done('Retry queued in preview.');break
+  case 'install':model.install=!model.install;break
+  case 'remember':{
+   const person=directory.find(p=>p.name===(model.relative||'Jamie Reed'))
+   if(!model.family.some(p=>p.id===person.id))model.family.push(person)
+   model.consent=false;break
+  }
+  case 'forget':model.family.splice(i,1);break
+  case 'recover':
+   if(model.uiState==='Conflict'){question('Reload the sample record?','Unsaved sample changes will be discarded.','Reload',()=>{navigate('home');render()});return}
+   resetDiscovery();navigate(model.uiState==='Validation'?'gear':'trips');notice='Preview restored.';break
+  case 'sort':model.reverse=!model.reverse;model.userPage=0;break
+  case 'column':model.showKind=!model.showKind;break
+  case 'page':model.userPage=i;break
+  default:
+   if(!seriesAction(key,v,w))return
+   render()
+   if(key==='editTrip'){refocus('[data-model="single.name"]');app.querySelector('.singletrip')?.scrollIntoView({block:'nearest'})}
+   else if(key==='saveTrip'&&plans.error)app.querySelector('.singletrip [role=alert]')?.scrollIntoView({block:'center'})
+   else if(key==='assign')refocus('[data-model=assignedLeader]')
+   else if(!['length','closeLeader'].includes(key))window.scrollTo(0,0)
+   return
+ }
+ render()
+ if(['tab','filters','day','stockDay','sort','column','page','favourite','wait','share','asset','product'].includes(key))refocus('[data-act="'+a+'"]')
+ else window.scrollTo(0,0)
+}
+function modelInput(el){
+ const [key,sub]=el.dataset.model.split('.')
+ const val=el.type==='checkbox'?el.checked:el.value
+ if(key==='single'){
+  if(sub==='activity')plans.edit.art=activities.findIndex(a=>a[0]===val)
+  else plans.edit[sub]=val
+  return
+ }
+ if(key==='assignedLeader'){plans.leader=val;return}
+ if(key==='departure'){
+  if(val)plans.skip.delete(sub);else plans.skip.add(sub)
+  const preview=el.closest('.planpreview'),scroll=preview.querySelector('.departures').scrollTop
+
+  preview.innerHTML=schedulePreview(plans.draft,'plan')
+  preview.querySelector('.departures').scrollTop=scroll
+  refocus('[data-model="'+el.dataset.model+'"]');return
+ }
+ if(key==='event'||key==='plan'){
+  const t=key==='plan'?plans.draft:model.event
+  if(sub==='start'&&val&&t.start){
+   const shift=(Date.parse(val)-Date.parse(t.start))/86400000
+   for(const k of ['end','opens','closes','cutoff','until'])if(t[k])t[k]=addDays(t[k],shift)
+  }
+  if(sub==='activity')t.art=activities.findIndex(a=>a[0]===val)
+  else t[sub]=val
+  t.state='Draft'
+  if(key==='plan'&&['start','until','repeat'].includes(sub))plans.skip.clear()
+  if(['start','end','until'].includes(sub)){render();refocus('[data-model="'+el.dataset.model+'"]');return}
+  if(key==='plan'&&['name','venue'].includes(sub)){
+   const preview=app.querySelector('.planpreview')
+   preview.innerHTML=schedulePreview(t,'plan')
+   preview.previousElementSibling.querySelector('div').innerHTML='<h2>'+esc(t.name)+'</h2>'+esc(t.venue)
+  }
+ }
+ else if(key==='product')model.products[model.product][sub]=sub==='stock'?+val:['fee','night'].includes(sub)?(val===''?NaN:Math.round(+val*100)):val
+ else if(key==='present'){if(val)model.attendance.add(+sub);else model.attendance.delete(+sub)}
+ else if(key==='stockMonth'){model.stockMonth=months.indexOf(val);model.stockDay=1}
+ else if(key==='productIndex')model.product=model.products.findIndex(p=>p.name===val)
+ else if(key==='view'){cards=val==='Cards';model.calendar=val==='Calendar'}
+ else if(key==='collapsed')design.collapsed=val
+ else if(key==='theme'){model.theme=val;root.style.colorScheme=val==='Club default'?'inherit':val.toLowerCase()}
+ else model[key]=val
+ if(['approvalRequired','sameRate'].includes(key))auditLog(el.parentElement.textContent.trim()+' · '+(val?'On':'Off'))
+ if(key==='search'){model.calendarDay=0;app.querySelector('.eventresults').innerHTML=eventResults();return}
+ if(el.matches('textarea,input[type=text],input[type=number],input[type=date]')&&!['from','until'].includes(key))return
+ if(['from','until','available','onlySaved'].includes(key))model.calendarDay=0
+ render();refocus('[data-model="'+el.dataset.model+'"]')
+}
+const palette=[['Alpine teal','#096b60'],['Original blue','#2563eb'],['Deep forest','#285334']]
+let selectedStatus='All statuses',pending=null,dirty=false,last=-1,scrollTop=0
+configure()
+window.addEventListener('hashchange',()=>{
+ const change=()=>{dirty=false;editing=-1;configure();render();window.scrollTo(0,0)}
+ if(dirty)question('Discard unsaved changes?','Changing the preview will close the user editor.','Discard changes',change)
+ else change()
+})
+function groupEditor(i){
+ if(!design.manageGroups)return ''
+ const saved=memberships[i]||[]
+ const choices=groups.map(({id,label})=>'<label class="groupchoice"><input type="checkbox" name="groups" value="'+id+'" '+(saved.includes(id)?'checked':'')+'><span>'+label+'</span><small></small></label>').join('')
+ return '<fieldset class="accessgroups"><legend>Security groups</legend><p class="quiet">Select groups to add this user. Clear a selection to remove them.</p><div class="groupgrid">'+choices+'</div><p class="quiet groupcount" aria-live="polite">'+saved.length+' of '+groups.length+' selected</p></fieldset>'
+}
+function updateGroups(form){
+ const choices=[...form.querySelectorAll('[name=groups]')]
+ const saved=memberships[editing]||[]
+ for(const box of choices){
+  const changed=box.checked!==saved.includes(box.value)
+  box.parentElement.querySelector('small').textContent=changed?(box.checked?'Adding':'Removing'):''
+ }
+ form.querySelector('.groupcount').textContent=choices.filter(box=>box.checked).length+' of '+groups.length+' selected'
+}
+function editor(i){
+ const [name,,kind,state]=users[i]||['','','Adult','Pending']
+ const options=(values,current)=>values.map(v=>'<option '+(v===current?'selected':'')+'>'+v+'</option>').join('')
+ return '<form class="editor"><h2 class="formtitle">'+(i===users.length?'Add user':'Edit user')+'</h2><p class="quiet">Use fictional details for this preview.</p><div class="fields">'+
+ '<label class="entry">Full name<input name="fullname" required maxlength="48" autocomplete="off" value="'+esc(name)+'"></label>'+
+  '<label class="entry">Membership type<select name="kind">'+options(['Adult','Family','Student'],kind)+'</select></label>'+
+ '<label class="entry">Account status<select name="state">'+options(['Active','Inactive','Pending'],state)+'</select></label></div>'+
+  groupEditor(i)+'<p role="alert" class="groupwarning" hidden></p>'+
+  '<div class="rowend">'+btn('cancelEdit','Cancel','minorbtn')+'<button class="primary" type="submit">Save changes</button></div></form>'
+}
+function userIndices(){
+ return users.map((_,i)=>i).filter(i=>{
+  const [name,code,,state]=users[i]
+  return (name+' '+code).toLowerCase().includes(filter.toLowerCase().trim())&&(selectedStatus==='All statuses'||state===selectedStatus)
+ }).sort((a,b)=>users[a][0].localeCompare(users[b][0])*(model.reverse?-1:1))
+}
+function records(){
+ const indices=userIndices(),start=model.userPage*5
+ const columns=model.showKind?[0,1,2,3]:[0,1,3]
+ const csv=[['Name','Member code','Membership','Status'],...indices.map(i=>users[i])].map(r=>columns.map(j=>r[j]))
+ const lock=editing>=0?'disabled':''
+ const tools='<div class="recordnav">'+btn('x:sort','Name '+(model.reverse?'↓':'↑'),'minorbtn',lock)+btn('x:column',(model.showKind?'Hide':'Show')+' membership','link',lock)+csvDownload('users',csv)+'</div>'
+ const footer='<div class="recordnav"><span role="status">'+(indices.length?start+1+'–'+Math.min(start+5,indices.length)+' of ':'')+indices.length+' users</span>'+btn('x:page:'+(model.userPage-1),'Previous','minorbtn',start?lock:'disabled')+btn('x:page:'+(model.userPage+1),'Next','minorbtn',start+5<indices.length?lock:'disabled')+'</div>'
+ const rows=indices.slice(start,start+5).map(i=>{
+  const [name,code,kind,state]=users[i]
+  const initials=name.split(' ').filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()
+  return '<div class="personrow"><div class="pair"><span class="face">'+esc(initials)+'</span><div class="membertext"><b>'+esc(name)+'</b><span class="minor">TM-'+code+'</span></div></div><span class="kind">'+kind+'</span><span class="status '+(state==='Pending'?'low':state==='Inactive'?'full':'')+'">'+state+'</span>'+btn('edit'+i,'Edit','link','aria-label="Edit '+esc(name)+'"')+'</div>'+(editing===i?editor(i):'')
+ }).join('')
+ return tools+'<div class="'+(model.showKind?'':'hiddenkind')+'">'+(editing===users.length?editor(editing):'')+'<div class="personrow labels"><span>Name</span><span>Membership</span><span>Status</span><span></span></div>'+(rows||'<div class="plain">No users match these filters.</div>')+'</div>'+footer
+}
+function systemMenu(){
+ const panel=([title,symbol,options])=>'<section class="sheet syssection"><h2>'+icon(symbol)+title+'</h2>'+
+  options.map(([key,label])=>btn(key,label+icon('right'),'sysoption')).join('')+'</section>'
+ const column=sections=>'<div class="syscolumn">'+sections.map(panel).join('')+'</div>'
+ return '<h1>System administration</h1><p class="sysintro">Club settings, access rules and shared lists.</p>'+strip(link('approvals','Membership approvals and pricing')+link('audit','Audit history'))+'<div class="sysgrid">'+
+  column(systemSections.slice(0,2))+column(systemSections.slice(2))+'</div>'
+}
+function systemPage(){
+ const sampleLists={
+  resources:[['Bookings','bookings'],['Group memberships','securityUserGroup'],['Security groups','securityGroup'],['Site appearance','siteAppearance'],['Users','users']],
+  levels:[['GET','Read'],['POST','Create'],['PUT','Update'],['DELETE','Delete']],
+  scopes:[['Own','Your own records'],['Any','Records across the club']],
+  ageGroups:[['Child','Under 13'],['Youth','13–17'],['Adult','18 and over']],
+  memberStatus:[['Member','Current club member'],['Non-member','No current membership']],
+  bookingStatus:[['Draft','In progress'],['Confirmed','Place reserved'],['Cancelled','Place released']],
+  seasons:[['Summer','December – February'],['Autumn','March – May'],['Winter','June – August'],['Spring','September – November']],
+  difficulty:[['Easy','Short walks and gentle tracks'],['Moderate','Longer routes and steady climbs'],['Hard','Steep or exposed terrain']],
+  tripStatus:[['Draft','In preparation'],['Published','Visible to members'],['Cancelled','No longer running']],
+  tripType:[['Day trip','Return the same day'],['Overnight','One or more nights away']]
+ }
+ const expand=(name,content)=>'<details class="sysdetails"><summary>'+name+'</summary>'+content+'</details>'
+ let intro='Sample entries for design review.',body='',action=''
+ if(page==='securityGroups'){
+  intro='Expand a group to see its members and sample grants. Change group memberships in Users.'
+  const grants={
+   admin:[['Users','GET, POST, PUT · Any'],['Events','GET, POST · Any']],
+   committee:[['Questionnaire responses','GET · Own']],
+   gear:[['Catalogue','GET · Any']],
+   sysadmin:[['Group memberships','GET, POST, PUT, DELETE · Any'],['Security groups','GET, POST, PUT, DELETE · Any'],['Appearance','GET, PUT · Any']],
+   leaders:[['Trips','GET · Any']],
+   user:[['My bookings','GET, POST · Own'],['My profile','GET, PUT · Own']]
+  }
+  body=groups.map(g=>{
+   const members=users.filter((u,i)=>memberships[i].includes(g.id)).map(u=>esc(u[0]))
+   return expand(g.label+' ('+members.length+')','<p class="quiet">'+(members.join(', ')||'No members')+'</p>'+facts(grants[g.id]))
+  }).join('')
+  action=link('admin','Manage memberships in Users')
+ }else if(page==='gateways'){
+  intro='Sample connection statuses only. No credentials are displayed or changed.'
+  body=expand('Gmail',facts([['Sender','club@example.org'],['Connection','Connected']]))+
+   expand('Google sign-in',facts([['Sign-in client','Configured']]))+
+   expand('Stripe',facts([['Mode','Test'],['Webhook','Configured']]))
+ }else if(page==='costGroups'){
+  intro='Expand a cost group to see its sample rates.'
+  body=expand('Day trips',facts([['Adult member','NZ$30.00'],['Adult non-member','NZ$45.00']]))+
+   expand('Overnight trips',facts([['Adult member','NZ$60.00'],['Adult non-member','NZ$90.00']]))
+ }else body=facts(sampleLists[page])
+ return '<p class="sysintro">'+intro+'</p><div class="sheet syslist">'+body+'</div>'+action
+}
+function administration(){
+ if(page==='system')return systemMenu()
+ const title=systemOptions.get(page)||(page==='manage'?'Events':'Users')
+ const crumb=isSystem()?btn('system',icon('arrow')+'System administration','back'):'<div class="crumb">'+icon('admin')+'Administration'+icon('right')+title+'</div>'
+ const head=crumb+'<div class="rowend"><h1>'+title+'</h1>'+(page==='admin'?btn('addUser','+ Add user','primary'):'')+'</div>'
+ if(isSystem()&&page!=='appearance')return head+systemPage()
+ if(page==='appearance')return head+'<div class="sheet plain"><h2>Club branding</h2><p>Choose a colour to preview across the club pages.</p><div class="swatches">'+palette.map(([name,c],i)=>btn('colour'+i,'<i style="background:'+c+'">'+(c===design.brand?icon('check'):'')+'</i>'+name,'','aria-pressed="'+(c===design.brand)+'"')).join('')+'</div><div class="hero welcome">'+art()+'<div><div class="label">Member home</div><h1>Kia ora, Alex</h1>'+btn('home','Preview home','primary')+'</div></div><p>Preview only. No changes will be published.</p></div>'
+
+ return head+'<div class="tools"><input class="search" type="search" aria-label="Search users" placeholder="Search name or member code" value="'+esc(filter)+'" '+(editing>=0?'disabled':'')+'>'+field('status','Account status',['All statuses','Active','Pending','Inactive'],selectedStatus)+'</div><div class="sheet records">'+records()+'</div>'
+}
+function dropdown(){
+ if(!pop)return ''
+ let body=''
+ if(pop==='account')body='<div class="pair"><span class="face">AM</span><div><b>Alex Morgan</b><div class="quiet">Member TM-1042</div></div></div><div class="rule"></div>'+btn('profile',icon('profile')+'My profile','navitem')+btn('membership',icon('membership')+'My membership','navitem')+btn('family',icon('users')+'Family profiles','navitem')+btn('prefs',icon('system')+'Preferences','navitem')+'<div class="rule"></div>'+btn('signout',icon('logout')+'Sign out','navitem')
+ if(pop==='bell')body='<p><b>Notifications</b></p><p>'+esc(model.notes[0][0])+' · '+esc(model.notes[0][1])+'</p>'+link('inbox','All notifications')
+ if(pop==='help')body='<p><b>Club help</b></p><p>Choose Events to find a trip by month, grade or length. Open My bookings to continue a draft or check your departure time.</p>'+link('trips','Browse events')
+ return '<section class="popover" aria-label="'+pop+'">'+body+'</section>'
+}
+function render(){
+ if((page==='leader'&&!design.leader)||(!design.admin&&isAdmin())||(isSystem()&&!canViewSystem()))navigate('home')
+ const previousRail=app.querySelector('.rail')?.scrollTop||0
+ const pub=publicPage(),compact=design.collapsed&&root.clientWidth>760
+ root.style.setProperty('--brand',design.brand)
+ root.style.setProperty('--curve',design.curve+'px')
+ root.style.maxWidth=design.phone?'390px':'none'
+ root.style.margin='0 auto'
+ app.className='app'+(model.compact?' compactview':'')+(model.contrast?' morecontrast':'')+(model.large?' bigger':'')+(design.review?' review':'')+(menu?' open':'')+(design.collapsed?' compact':'')
+ if(design.trip!==null){
+  const i=tripSheets.findIndex(row=>row[0]===design.trip)
+  document.title=(i<0?'Trip unavailable':trips[i][0])+' · Trip Manager'
+  app.innerHTML=i<0?'<main class="tripinfo"><h1>Trip unavailable</h1><p class="quiet">Check the trip link or return to the events list.</p></main>':tripSheet(i)
+  return
+ }
+ document.title='Trip Manager · Design preview'
+ const current=k=>page===k?'aria-current="page"':''
+ const railLink=(k,t,ic=k)=>btn(k,icon(ic)+'<span class="txt">'+t+'</span>','navitem',current(k)+' aria-label="'+t+'"')
+ const group=(name)=>'<div class="label">'+name+'</div>'
+ const rail=railLink('home','Home')+group('Explore')+railLink('trips','Events')+railLink('gear','Equipment')+group('My account')+railLink('bookings','My bookings')+railLink('membership','Membership')+railLink('myPayments','My payments','card')+railLink('prefs','Preferences','system')+
+ (design.leader?railLink('leader','My events','report'):'')+
+ (design.admin?'<div class="rule"></div>'+btn('adminOpen',icon('admin')+'<span class="txt">Administration</span><span class="extra">'+icon(adminOpen?'down':'right')+'</span>','navitem','aria-label="Administration" aria-expanded="'+adminOpen+'"')+
+ (adminOpen?'<div class="subnav">'+railLink('dashboard','Overview','admin')+railLink('approvals','Membership approvals','membership')+railLink('admin','Users','users')+railLink('eventsAdmin','Event programme','trips')+railLink('manage','Event editor','trips')+railLink('series','Create multiple trips','calendar')+railLink('tripCSV','Trip CSV','report')+railLink('products','Products','gear')+railLink('payments','Payments','card')+railLink('refunds','Refunds','refund')+railLink('manual','Manual payments','bank')+'</div>':''):'')+
+ (canViewSystem()?btn('system',icon('system')+'<span class="txt">System admin</span>','navitem'+(isSystem()?' sysactive':''),'aria-label="System administration" '+current('system')):'')+
+ '<div class="mobilehelp"><div class="rule"></div>'+railLink('help','Help')+'</div>'
+ const bottom=['home','trips','bookings','menu'].map((k,i)=>btn(k,'<span>'+icon(i===3?'more':k)+'</span>'+['Home','Events','Bookings','More'][i],'',k==='menu'?'aria-expanded="'+menu+'"':current(k))).join('')
+ const popupAttr=(key,label)=>'aria-label="'+label+'" aria-expanded="'+(pop===key)+'"'
+ const header='<header class="bar">'+(pub?'':btn('menu',icon(menu?'close':'menu'),'round hamb','aria-label="Toggle navigation" aria-expanded="'+(root.clientWidth<=760?menu:!compact)+'"'))+btn(pub?'public':'home',mark+'Trip Manager','identity')+'<div class="space"></div>'+
+ (pub?btn(page==='public'?'login':'public',page==='public'?'Sign in':'Club home','minorbtn'):
+ btn('basket',icon('basket')+(model.cart.length?'<small>'+model.cart.length+'</small>':''),'round cartbutton','aria-label="Basket"')+
+ btn('help',icon('help')+'<span>Help</span>','group help',popupAttr('help','Help'))+
+ btn('bell',icon('bell'),'round bell'+(unread?' unread':''),popupAttr('bell',unread?'Notifications, one unread':'Notifications'))+
+ btn('account','<span class="face">AM</span><span class="person">Alex Morgan</span>'+icon('down'),'group who',popupAttr('account','Alex Morgan, account'))+dropdown())+'</header>'
+ const content='<main class="content'+(isAdmin()?' adminpage':'')+'">'+(notice?'<div role="status" class="feedback">'+esc(notice)+'</div>':'')+main()+'</main>'
+ app.innerHTML=header+(pub?'<div class="publicframe">'+content+'</div>':'<div class="frame"><nav class="rail" aria-label="Club navigation">'+rail+'</nav>'+content+'</div><nav class="mobilebar" aria-label="Member shortcuts">'+bottom+'</nav>')+
+ '<dialog class="sheet plain confirm"><h2></h2><p></p><div class="rowend">'+btn('stay','Keep editing','minorbtn')+btn('confirm','Discard','primary')+'</div></dialog>'
+ const railElement=app.querySelector('.rail')
+ if(railElement&&root.clientWidth>760)railElement.scrollTop=previousRail
+ const statusField=app.querySelector('[data-select=status]')
+ if(statusField)statusField.disabled=editing>=0
+}
+function refocus(sel){
+ const el=[...app.querySelectorAll(sel)].find(node=>node.getClientRects().length)
+ if(el)el.focus({preventScroll:true})
+}
+function question(title,copy,label,proceed){
+ const dialog=app.querySelector('.confirm')
+ dialog.querySelector('h2').textContent=title
+ dialog.querySelector('p').textContent=copy
+ dialog.querySelector('[data-act=confirm]').textContent=label
+ dialog.querySelector('[data-act=stay]').textContent='Go back'
+ pending=proceed
+ dialog.showModal()
+}
+function act(a){
+ if(a==='closeTrip'){
+  window.close()
+  setTimeout(()=>{app.querySelector('.feedback')?.removeAttribute('hidden')},300)
+  return
+ }
+ if(a==='print'){window.print();return}
+ if(a==='personAdd'){if(people.length<seats())openPerson();return}
+ if(a.startsWith('personEdit')){openPerson(Number(a.slice(10)));return}
+ if(a.startsWith('personRemove')){
+  const i=Number(a.slice(12))
+  question('Remove participant?',people[i].name+' and their answers will be removed from this booking.','Remove',()=>{
+   people.splice(i,1);showPeople('personAdd')
+  })
+  return
+ }
+ let focus='[data-act="'+a+'"]',toTop=false,restoreScroll=false
+ if(a==='stay'||a==='confirm'){
+  app.querySelector('.confirm').close()
+  const run=pending;pending=null
+  if(a==='confirm'&&run)run()
+  return
+ }
+ if(dirty){
+  question('Discard unsaved changes?','Changes to this user will be lost.','Discard changes',()=>{dirty=false;if(a!=='cancelEdit')editing=-1;act(a)})
+  return
+ }
+ if(a==='discard'){
+  question('Cancel this draft?',trips[detail][0]+' will be removed from My bookings.','Cancel draft',()=>{drafts.delete(detail);model.cart=model.cart.filter(r=>r.trip!==detail);navigate('bookings');render()})
+  return
+ }
+ if(a.startsWith('cancelHire')){
+  const index=hires.findIndex(h=>h.id===Number(a.slice(10)))
+  if(index<0)return
+  const payment=ledger.find(p=>p.id===hires[index].payment)
+  if(payment?.state!=='Paid'||ledger.some(p=>p.original===payment.id))return
+  question('Cancel equipment hire?',hireRange(hires[index])+' · Release all items and queue a sample refund of '+money(payment.amount)+' to the original payment.','Cancel hire',()=>{
+   ledger.unshift({id:'RF-'+paymentSeq++,original:payment.id,kind:'Refund',amount:payment.amount,title:payment.title,day:previewDay,state:'Refund queued'})
+   hires.splice(index,1);notice='Hire cancelled. Sample refund queued in My payments.';render();refocus('main [data-act=gear]')
+  })
+  return
+ }
+ if(stage&&['exitBooking','home','trips','menu','account','bookings','bell','help','gear','membership','myPayments','adminOpen','system','admin','manage',...financePages,...reviewAdmin,...reviewMember].includes(a)){
+  question('Leave this booking?','Changes made since the last save will be lost.','Leave booking',()=>{stage=0;act(a==='exitBooking'?'bookings':a)})
+  return
+ }
+ notice=''
+ if(a.startsWith('x:')){pop='';menu=false;reviewAction(a);return}
+ if(['account','bell','help'].includes(a)){
+  pop=pop===a?'':a;menu=false
+  if(a==='bell')unread=false
+  if(pop)focus='.popover button'
+ }else{
+  pop=''
+  if(a==='menu'){
+   if(root.clientWidth<=760){menu=!menu;toTop=true;if(menu)focus='.rail button'}
+   else design.collapsed=!design.collapsed
+  }else if(a==='adminOpen'){adminOpen=!adminOpen}
+  else{
+   menu=false
+   if(a==='left'||a==='right'){month+=a==='left'?-1:1;model.calendarDay=0;focus='[data-act="'+(month===0?'right':month===lastMonth()?'left':a)+'"]'}
+   else if(['grid','list','calendar'].includes(a)){model.calendar=a==='calendar';cards=a==='grid';model.calendarDay=0}
+   else if(a.startsWith('detail')){scrollTop=window.scrollY;detail=last=Number(a.slice(6));focus='[data-act=back]';toTop=true}
+   else if(a==='back'){detail=-1;focus='[data-act="detail'+last+'"]';restoreScroll=true}
+   else if(a==='draft'){beginBooking(1);toTop=true;focus='[data-act=next]'}
+   else if(a==='payTrip'){
+    if(detail===freeTrip&&stage===3&&readyForReview()&&!freeBookings.has(detail)){
+     freeBookings.add(detail);drafts.delete(detail);trips[detail][4]-=people.length
+     navigate('bookings');notice='Free booking confirmed in the preview. No payment required.'
+     render();window.scrollTo(0,0);refocus('[data-act=detail'+freeTrip+']');return
+    }
+    if(stage===3&&readyForReview()&&!tripPayment(detail))checkout({key:'trip'+detail,kind:'Trip',trip:detail,title:trips[detail][0],info:date(detail)+' · '+people.length+(people.length===1?' participant':' participants'),amount:people.reduce((sum,p)=>sum+sampleRate(p).fee,0)})
+    return
+   }
+   else if(a==='renew'){
+    if(canRenew()&&!renewal())checkout({key:'term',kind:'Membership',title:'Adult membership renewal',renewal:true,amount:8500,info:'1 July 2027 – 30 June 2028'})
+    return
+   }
+   else if(a.startsWith('receipt:')){
+    if(!financePages.includes(page)&&page!=='myPayments')navigate('myPayments')
+    receiptId=a.slice(8);toTop=true;focus='[data-act=payBack]'
+   }
+   else if(a==='payBack'){focus='[data-act="receipt:'+receiptId+'"]';receiptId=null;toTop=true}
+   else if(a==='settlePreview'){
+    const p=ledger.find(r=>r.id===receiptId&&r.state==='Pending')
+    if(p){for(const row of ledger)if(row===p||p.groupId&&row.groupId===p.groupId)row.state='Paid';payFilter='All statuses';notice='Provider confirmation simulated.'}
+    focus='[data-act=payBack]'
+   }
+   else if(a==='prev'||a==='next'){
+    if(a==='next'&&stage===2&&!readyForReview())return
+    stage+=a==='prev'?-1:1
+    focus=stage===2?'[data-act=personAdd]:enabled,[data-act=personEdit0]':'[data-act=next],[data-act=saveDraft],[data-act=draft]'
+    toTop=true
+   }
+   else if(a==='saveDraft'){
+    if(!readyForReview())return
+    model.cart=model.cart.filter(r=>r.trip!==detail);drafts.set(detail,copyPeople(people));navigate('bookings');notice='Draft saved in this preview.';toTop=true
+   }
+   else if(a==='clear'){resetDiscovery();focus='[data-model=search]'}
+   else if(a.startsWith('scene')){activity=Number(a.slice(5));focus='[data-act=returnHome]';toTop=true}
+   else if(a==='returnHome'){focus='[data-act=scene'+activity+']';activity=-1}
+   else if(a==='cancelEdit'){focus=editing===users.length?'[data-act=addUser]':'[data-act=edit'+editing+']';editing=-1}
+   else if(a==='addUser'||a.startsWith('edit')){editing=a==='addUser'?users.length:Number(a.slice(4));focus='.editor input'}
+   else if(a.startsWith('colour')){design.brand=palette[Number(a.slice(6))][1]}
+   else if(a==='tripGear'){
+    const {start,end}=tripDates(detail)
+    hire.from=start;hire.to=end
+    navigate('gear');toTop=true;focus='[data-hire=from]'
+   }
+   else if(a.startsWith('plus')||a.startsWith('minus')){
+    const i=Number(a.slice(-1)),adding=a.startsWith('plus')
+    const q=hireQuote(hire)
+    if(!q.valid)return
+    if(adding&&hire.qty[i]<q.available[i])hire.qty[i]++
+    if(!adding&&hire.qty[i]>0)hire.qty[i]--
+    if(adding&&hire.qty[i]>=q.available[i]||!adding&&hire.qty[i]===0)focus='[data-act="'+(adding?'minus':'plus')+i+'"]'
+   }
+   else if(a==='reviewHire'||a==='changeHire'){
+    reviewHire=a==='reviewHire'&&hireQuote(hire).ready
+    toTop=true;focus=reviewHire?'[data-act=changeHire]':'[data-hire=from]'
+   }
+   else if(a==='confirmHire'){
+    if(reviewHire&&hireQuote(hire).ready)checkout({kind:'Equipment',title:'Equipment hire',info:hireRange(hire),amount:hireQuote(hire).total})
+    return
+   }
+   else if(a==='signout'){drafts.clear();hire=blankHire();navigate('public');toTop=true}
+   else{navigate(a);focus='main button,main select,main input';toTop=true}
+  }
+ }
+ render()
+ if(toTop)window.scrollTo(0,0)
+ if(restoreScroll)window.scrollTo(0,scrollTop)
+ refocus(focus)
+ if(editing>=0)app.querySelector('.editor')?.scrollIntoView({block:'center'})
+ save()
+}
+app.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-act]')
+ if(b&&!b.disabled){act(b.dataset.act);return}
+ if(pop&&!e.target.closest('.popover')||menu&&e.target.closest('.frame')&&!e.target.closest('.rail')){
+  pop='';menu=false;render()
+ }
+})
+app.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&(menu||pop)&&!app.querySelector('dialog[open]')){
+  const from=pop||'menu';pop='';menu=false;render();refocus('[data-act='+from+']')
+ }
+})
+app.addEventListener('input',e=>{
+ if(e.target.dataset.model){if(!e.target.matches('select,input[type=checkbox],input[type=date]'))modelInput(e.target);return}
+ if(e.target.dataset.hire){
+  hire[e.target.dataset.hire]=e.target.value
+  app.querySelector('.kitlist').innerHTML=kitList()
+ }
+ if(e.target.matches('.paysearch')){paySearch=e.target.value;app.querySelector('.paylist').innerHTML=historyRows();return}
+ if(e.target.matches('.search')){filter=e.target.value;model.userPage=0;app.querySelector('.records').innerHTML=records()}
+ if(e.target.closest('.editor')){
+  const form=e.target.form
+  form.querySelector('.groupwarning').hidden=true
+  if(e.target.name==='groups')updateGroups(form)
+  dirty=[...form.elements].some(field=>{
+   if(field.type==='checkbox')return field.checked!==field.defaultChecked
+   if(field.tagName==='SELECT')return [...field.options].some(o=>o.selected!==o.defaultSelected)
+   return field.name==='fullname'&&field.value!==field.defaultValue
+  })
+  e.target.setCustomValidity('')
+ }
+})
+app.addEventListener('submit',e=>{
+ e.preventDefault()
+ if(e.target.matches('.manualform')){recordDeposit(e.target);return}
+ const form=e.target,fields=form.elements,name=fields.fullname.value.trim()
+ if(!name){fields.fullname.setCustomValidity('Enter a name.');fields.fullname.reportValidity();return}
+ const i=editing
+ const next=design.manageGroups?new FormData(form).getAll('groups'):(memberships[i]||[])
+ const canManage=ids=>groups.some(g=>g.managesSecurity&&ids.includes(g.id))
+ const activeManager=fields.state.value==='Active'&&canManage(next)||
+  users.some((row,j)=>j!==i&&row[3]==='Active'&&canManage(memberships[j]))
+ if(!activeManager){
+  const warning=form.querySelector('.groupwarning')
+  warning.textContent='Keep at least one active account with security management access. Assign another active user to SysAdmin first.'
+  warning.hidden=false
+  warning.scrollIntoView({block:'center'})
+  return
+ }
+ memberships[i]=next
+ users[i]=[name,users[i]?.[1]||String(1100+i),fields.kind.value,fields.state.value]
+ editing=-1;dirty=false;filter='';selectedStatus='All statuses';notice='User saved in this preview.'
+ model.userPage=Math.floor(userIndices().indexOf(i)/5);auditLog('Updated user · '+name)
+ render();refocus('[data-act=edit'+i+']')
+})
+app.addEventListener('change',e=>{
+ if(e.target.matches('[data-trip-file]')){loadTripCSV(e.target.files[0]);return}
+ if(e.target.dataset.model){if(e.target.matches('select,input[type=checkbox],input[type=date]'))modelInput(e.target);return}
+ const k=e.target.dataset.select
+ if(!k)return
+ model.calendarDay=0
+ if(k==='category')model.category=e.target.value
+ else if(k==='payStatus')payFilter=e.target.value
+ else if(k==='grade')grade=e.target.value
+ else if(k==='status'){selectedStatus=e.target.value;model.userPage=0}
+ else type=e.target.value
+ render();refocus('[data-select="'+k+'"]');save()
+})
+window.addEventListener('openai:set_globals',e=>{const v=e.detail?.globals?.widgetState?.privateContent;if(v&&!dirty){restore(v);render()}})
+render()
+if(globalThis.Tweak){
+ const t=new Tweak({container:root,onChange:render})
+ t.addToggle(design,'phone',{label:'Phone width'})
+ t.addToggle(design,'collapsed',{label:'Collapse side menu'})
+ t.addColorPicker(design,'brand',{label:'Club colour',reference:'--brand'})
+ t.addSlider(design,'curve',{label:'Corner radius',min:0,max:26,unit:'px'})
+ t.addToggle(design,'admin',{label:'Show administration'})
+}
+})()
+</script>
+</body>
+</html>
