@@ -589,13 +589,66 @@ body:has(>#tm-preview){margin:0;color-scheme:light dark;background:light-dark(#f
  #tm-preview .app:has(.leaderprint) :is(.rail,.bar,.mobilebar,.noprint,button,.feedback){display:none}
  #tm-preview .app:has(.leaderprint) .frame{display:block}
 }
+#tm-preview .labcrumb{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-10px 0 12px;font-size:13px;color:var(--sub)}
+#tm-preview .labcrumb button:last-child{margin-left:auto}
+#tm-preview .switcharea{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--wash);color:var(--action);border-radius:10px;padding:7px 12px;font-size:13px;font-weight:650}
+#tm-preview .switcharea .ico{width:17px}
+#tm-preview .mobileworkspace{display:none}
+#tm-preview .popover{max-height:calc(100dvh - 100px);overflow-y:auto}
+#tm-preview .metrics,#tm-preview .swatchset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr));gap:10px;margin:15px 0}
+#tm-preview .metrics>div,#tm-preview .swatchset>div{padding:14px;border-radius:12px;background:var(--base);overflow-wrap:anywhere}
+#tm-preview .metrics b{display:block;margin-top:6px;font-size:20px;line-height:1.22;color:var(--action)}
+#tm-preview .swatchset i{display:block;height:50px;border-radius:8px;border:1px solid var(--line);margin-bottom:8px}
+#tm-preview .trail{display:flex;flex-wrap:wrap;gap:4px;margin:16px 0}
+#tm-preview .trail span{padding:10px;background:var(--base);font-size:12px;flex:auto;border-radius:6px}
+#tm-preview .trail .current{color:white;background:var(--brand);font-weight:650}
+#tm-preview .trail .passed{background:var(--wash);color:var(--action)}
+#tm-preview .readyline{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line)}
+#tm-preview .readyline small{margin-left:auto}
+#tm-preview .readyline b{width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--wash);color:var(--action)}
+#tm-preview .readyline .attention{color:#813e04;background:#ffe5bb}
+#tm-preview .batchlist{max-height:480px;overflow:auto}
+#tm-preview .block .choice,#tm-preview .block .fact>*,#tm-preview .block h2,#tm-preview .actionrow span,#tm-preview .membercard{overflow-wrap:anywhere;min-width:0}
+#tm-preview .membercard{background:linear-gradient(130deg,#123b36,#09796b);color:white;display:grid;gap:6px;padding:20px;border-radius:14px;margin-top:14px}
+#tm-preview .membercard b{font-size:21px}
+#tm-preview .membercard svg{border-radius:7px;margin:6px 0}
+#tm-preview .reportgrid{overflow:auto}
+#tm-preview .reportgrid table{border-collapse:collapse;width:100%;font-size:13px}
+#tm-preview .reportgrid :is(th,td){text-align:left;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#tm-preview .reportgrid th{color:var(--sub);background:var(--base)}
+#tm-preview .block .entry input[type=time]{background:var(--paper);color:var(--ink);font:inherit;border:1px solid var(--line);padding:12px;border-radius:10px}
+@container tm (max-width:1040px){
+ #tm-preview .bar .who .person,#tm-preview .bar .who .ico{display:none}
+}
+@container tm (max-width:840px){
+ #tm-preview .bar .switcharea{display:none}
+ #tm-preview .mobileworkspace{display:block}
+}
+@container tm (max-width:440px){
+ #tm-preview .bar .finderbutton{display:none}
+ #tm-preview .labcrumb{margin:0 0 6px}
+ #tm-preview .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tm-preview .block .entry select{width:100%;text-overflow:ellipsis}
+ #tm-preview .strip .minorbtn{white-space:normal;min-height:44px;height:auto}
+}
+@media print{
+ #tm-preview .app:has(.printlab) :is(.rail,.bar,.mobilebar,button,.labcrumb,.download,.noprint,.feedback){display:none}
+ #tm-preview .app:has(.printlab) .frame{display:block}
+ #tm-preview .printlab .reportgrid{overflow:visible}
+ #tm-preview .printlab .sheet{break-inside:auto}
+ #tm-preview .printlab tr{break-inside:avoid}
+}
 </style>
+<link rel="stylesheet" href="../design-system/reference.css">
 <div class="app"></div>
 </div>
+<script src="feature-register.js"></script>
+<script src="review.js"></script>
 <script>
 (()=>{
 const root=document.getElementById('tm-preview'), app=root.querySelector('.app')
 const paths={
+ find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
  basket:'M2 4h3l3 12h11l3-9H6M8 20h1m9 0h1',
  star:'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
  calendar:'M3 5h18v16H3zM3 10h18M8 3v4m8-4v4M7 14h1m4 0h1m4 0h1M7 17h1m4 0h1',
@@ -710,6 +763,10 @@ const isAdmin=()=>['admin','manage',...financePages,...reviewAdmin].includes(pag
 const canViewSystem=()=>design.admin&&design.systemAccess
 const publicPage=()=>['public','login','password','otp'].includes(page)
 function navigate(p){
+ if(screenNames[page]&&page!==p)lab.recent=[page,...lab.recent.filter(x=>x!==page)].slice(0,8)
+ if(p!=='bulk')lab.review=null
+ if(p==='insights'&&canFinance()&&moneyRoutes.includes(page))lab.report='Finance'
+ if(p==='insights'&&canGear()&&gearRoutes.includes(page))lab.report='Equipment'
  if(p==='calendar'){model.calendar=true;model.calendarDay=0;p='trips'}
  model.showAnswers=false
  receiptId=null;payFilter='All statuses';paySearch=''
@@ -725,11 +782,13 @@ function configure(){
  design.brand=args.get('brand')==='blue'?'#2563eb':args.get('brand')==='forest'?'#285334':'#096b60'
  design.trip=args.get('trip')
  design.leader=args.get('role')==='leader'
- design.admin=!design.leader&&args.get('role')!=='member'
+ design.role=args.get('role')||'sysadmin'
+ design.admin=['admin','sysadmin'].includes(design.role)
  design.manageGroups=design.admin&&args.get('role')!=='admin'
  design.systemAccess=args.get('role')==='sysadmin'||!args.has('role')
  const start=args.get('start')||'home'
- if(start!==previousStart&&['home','public','login','trips','booking','people','gear','bookings','myPayments','membership','admin','system','appearance','manage',...financePages,...reviewAdmin,...reviewMember].includes(start))navigate(start)
+ if(start!==previousStart&&['profile',...systemOptions.keys(),'home','public','login','trips','booking','people','gear','bookings','myPayments','membership','admin','system','appearance','manage',...financePages,...reviewAdmin,...reviewMember].includes(start))navigate(start)
+ if(start==='roadmap'&&args.has('feature')&&previousStart!==start)register.choose(args.get('feature'))
  previousStart=start
  root.style.colorScheme=args.get('mode')==='dark'?'dark':args.get('mode')==='light'?'light':'inherit'
  if(root.parentElement===document.body)document.body.style.colorScheme=root.style.colorScheme==='inherit'?'light dark':root.style.colorScheme
@@ -744,7 +803,7 @@ function restore(v){
 }
 restore(stored)
 const save=()=>window.openai?.setWidgetState?.({modelContent:{tripView:cards?'Cards':'List'},privateContent:{cards,month,type,grade}})?.catch(()=>{})
-const btn=(action,content,cls='',attrs='')=>'<button type="button" data-act="'+action+'" class="'+cls+'" '+attrs+'>'+content+'</button>'
+const btn=(action,content,cls='',attrs='')=>!enabled(action)?'':'<button type="button" data-act="'+action+'" class="'+cls+'" '+attrs+'>'+content+'</button>'
 const round=(name,label,disabled=false)=>btn(name,icon(name),'round','aria-label="'+label+'" '+(disabled?'disabled':''))
 const day=i=>new Date(2027,i<4?0:1,trips[i][5]).toLocaleDateString('en-NZ',{weekday:'short'})
 const date=i=>rangeLabel(tripDates(i))
@@ -927,7 +986,7 @@ function openPerson(index=-1){
   modal.innerHTML='<div class="rowend"><h2 id="personHeading">'+(existing?esc(existing.name):'Add participant')+'</h2><button type="button" class="round" data-picker="close" aria-label="Close">'+icon('close')+'</button></div>'+
    (existing?'<p class="hint">'+sampleRate(existing).label+' · '+money(sampleRate(existing).fee)+'</p>':
    '<div class="switcher">'+['account','guest'].map(k=>'<button type="button" data-picker="'+k+'" aria-pressed="'+(mode===k)+'">'+(k==='account'?'Existing user':'Guest')+'</button>').join('')+'</div>')+
-   (search?model.family.filter(p=>!people.some(row=>row.id===p.id)).map(p=>'<button type="button" class="link" data-family="'+p.id+'">+ '+esc(p.name)+' · Family</button>').join('')+'<label class="entry">Search by name<input type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="accountOptions" aria-expanded="false" placeholder="Try John or Jordan"></label>'+
+   (search?(lab.flags.family?model.family:[]).filter(p=>!people.some(row=>row.id===p.id)).map(p=>'<button type="button" class="link" data-family="'+p.id+'">+ '+esc(p.name)+' · Family</button>').join('')+'<label class="entry">Search by name<input type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="accountOptions" aria-expanded="false" placeholder="Try John or Jordan"></label>'+
     '<p class="hint" role="status">Type at least two characters. People already added are excluded.</p><div class="matchlist" id="accountOptions" role="listbox" aria-label="Matching users"></div>'+
     '<div class="rowend"><button class="link" type="button" data-picker="guest">Add as a guest</button><button class="minorbtn" type="button" data-picker="close">Cancel</button></div>':
     '<form class="personform"><p class="hint">Preview only. Use fictional details.</p>'+(!existing?.id?guestInputs:'')+questionnaire+
@@ -1066,9 +1125,9 @@ function equipment(){
  '<div class="kitlist">'+kitList()+'</div></div>'
 }
 function myBookings(){
- return intro('My bookings','Your club trips and equipment hires.')+section('Trips',link('trips','Explore events'))+
+ return intro('My bookings','Your club trips and equipment hires.')+strip(link('flex','Transfers and payment options')+link('transport','Shared transport'))+section('Trips',link('trips','Explore events'))+
   '<div class="sheet">'+[...drafts.keys(),...bookedTrips()].sort((a,b)=>a-b).map(i=>item(i,false,true)).join('')+'</div>'+
-  (model.waiting.size?block('Waiting list',[...model.waiting].map(i=>goRow('detail'+i,trips[i][0],date(i))).join('')):'')+
+  (lab.flags.waiting&&model.waiting.size?block('Waiting list',[...model.waiting].map(i=>goRow('detail'+i,trips[i][0],date(i))).join('')):'')+
   ledger.filter(r=>r.future).map(r=>block(esc(r.title),esc(r.info)+strip(link('receipt:'+r.id,'Payment · '+r.state)))).join('')+
   section('Equipment',link('gear','Hire equipment'))+
   (hires.length?hires.map(h=>{
@@ -1095,7 +1154,7 @@ function main(){
  }
  if(page==='bookings')return myBookings()
  if(page==='profile')return intro('My profile','Alex Morgan')+'<div class="sheet plain"><h2>Club account</h2>'+facts([['Member code','TM-1042'],['Membership','Active'],['Profile visibility','Club members']])+'<div class="rowend">'+btn('membership','View membership','minorbtn')+'</div></div>'
- if(page==='membership')return intro('Membership','Alex Morgan · TM-1042')+'<div class="sheet plain"><div class="pair"><h2>Club membership</h2><span class="status">Active</span></div>'+facts([['Membership type','Adult'],['Valid through',renewal()?.state==='Paid'?'30 June 2028':'30 June 2027']])+'<div class="rowend">'+btn('profile','My profile','minorbtn')+link('myPayments','My payments')+'</div></div>'+renewalOffer()
+ if(page==='membership')return intro('Membership','Alex Morgan · TM-1042')+strip(link('membershipHub','Membership centre')+link('prefs','Reminders'))+'<div class="sheet plain"><div class="pair"><h2>Club membership</h2><span class="status">Active</span></div>'+facts([['Membership type','Adult'],['Valid through',renewal()?.state==='Paid'?'30 June 2028':'30 June 2027']])+'<div class="rowend">'+btn('profile','My profile','minorbtn')+link('myPayments','My payments')+'</div></div>'+renewalOffer()
  if(page==='gear')return equipment()
  return explore()
 }
@@ -1164,7 +1223,7 @@ function paymentPage(){
  const filters=['All statuses',...new Set(paymentRecords().map(r=>r.state))]
  const sub=admin?'<div class="crumb">'+icon('admin')+'Administration'+icon('right')+'Finance</div>':''
  const description={payments:'Card and bank payments across the club.',refunds:'Refunds linked to their original payments.',manual:'Small membership fees awaiting bank deposit verification.',myPayments:'Your trips, equipment hire and membership payments.'}[page]
- return sub+intro(title,description)+(admin?'':renewalOffer())+
+ return sub+intro(title,description)+(admin?strip(link('treasury','Treasurer overview')+link('insights','Reports')):strip(link('flex','Payment options'))+renewalOffer())+
    '<div class="paytools"><input type="search" class="search paysearch" aria-label="Search payments" placeholder="'+(admin?'Name, item or reference':'Item or reference')+'" value="'+esc(paySearch)+'">'+field('payStatus','Payment status',filters,payFilter)+'</div>'+
    '<div class="sheet paylist">'+historyRows()+'</div><p class="sysintro">Sample transactions · All amounts in NZD</p>'
 }
@@ -1177,7 +1236,7 @@ function depositForm(p){
 }
 function recordDeposit(form){
  const p=ledger.find(row=>row.id===receiptId&&row.manual&&row.state==='Awaiting deposit')
- if(!design.admin||!financePages.includes(page)||!p)return
+ if(!canFinance()||!financePages.includes(page)||!p)return
  const fields=form.elements,amount=fields.amount.value.trim(),ref=fields.deposit.value.trim(),error=form.querySelector('.payerror')
  const [whole,frac='']=amount.split('.')
  if(!/^[0-9]+([.][0-9]{1,2})?$/.test(amount)||Number(whole)*100+Number(frac.padEnd(2,'0'))!==p.amount){
@@ -1218,8 +1277,8 @@ function checkout(order){
  modal.showModal()
 }
 // Additional review scenarios share the current tab's fictional records.
-const reviewAdmin=['dashboard','approvals','products','inventory','desk','communications','audit','eventsAdmin','series','datePreview','tripCSV']
-const reviewMember=['prefs','family','library','inbox','access','journey','basket','leader','calendar','cancel']
+const reviewAdmin=['features','lifecycle','weather','bulk','insights','treasury','gearOffice','dashboard','approvals','products','inventory','desk','communications','audit','eventsAdmin','series','datePreview','tripCSV']
+const reviewMember=['guide','roadmap','transport','field','membershipHub','finder','flex','prefs','family','library','inbox','access','journey','basket','leader','calendar','cancel']
 const model={
  approvalRequired:true,sameRate:false,approval:'Not submitted',cart:[],cartSeq:0,
  calendar:false,saved:new Set(),waiting:new Set(),search:'',available:false,onlySaved:false,category:'All activities',from:'',until:'',calendarDay:0,filters:false,
@@ -1274,7 +1333,10 @@ function memberSummary(){
 function dashboard(){
  const pendingPeople=users.filter(u=>u[3]==='Pending').length
  const waitingPay=ledger.filter(p=>p.state==='Pending'||p.state==='Awaiting deposit').length
- return intro('Administration','Club overview · 29 December 2026')+'<div class="deck">'+
+ return intro('Administration','Club overview · 29 December 2026')+
+ strip(link('features','Club features')+link('insights','Reports')+link('finder','Pinned actions'))+'<div class="deck">'+
+ block('Trip operations',goRow('lifecycle','Readiness and status','Check outstanding tasks')+goRow('weather','Weather decisions','Postponements, transfers and refunds')+goRow('bulk','Bulk actions','Review selected trips')+goRow('transport','Shared transport','Manage the vehicle manifest'))+
+ block('Workspaces',goRow('gearOffice','Equipment officer','Collections and returns')+goRow('treasury','Treasurer','Reconciliation and adjustments')+goRow('roadmap','Feature catalogue','Explore release ideas')+goRow('guide','Design system','Components and accessibility'))+
  block('People',goRow('x:pendingUsers','Awaiting activation','Review user accounts',pendingPeople)+goRow('approvals','Membership applications',model.approval+' · Pricing policy')+goRow('x:expiring','Expiring memberships','Two sample terms end in January'))+
  block('Events & equipment',goRow('eventsAdmin','Event programme',model.event.state+' · '+esc(model.event.name))+goRow('series','Create multiple trips','Plan dates and assign leaders',plans.rows.filter(r=>!namedLeader(r)).length)+goRow('inventory','Stock calendar','Event allocations and direct hires')+goRow('desk','Collections and returns','Check items in or out',model.assets.filter(a=>a[2]==='On hire').length))+
  block('Finance',goRow('payments','Payments','Pending or awaiting deposit',waitingPay)+goRow('refunds','Refunds','Queued refunds',ledger.filter(r=>r.state==='Refund queued').length)+goRow('manual','Manual payments','Verify deposits'))+
@@ -1300,7 +1362,7 @@ function cartRows(){
  return model.cart.map(row=>row.kit?{...row,amount:hireQuote(row.kit).total}:row.future?{...row,amount:julyRate()?3000:4500}:row)
 }
 function cartUnavailable(rows){
- return rows.some(r=>r.kit&&!hireQuote(r.kit).ready||r.trip!=null&&(tripPayment(r.trip)||trips[r.trip][4]<r.participants.length))
+ return rows.some(r=>r.kit&&(!lab.flags.hire||!hireQuote(r.kit).ready)||r.trip!=null&&(tripPayment(r.trip)||trips[r.trip][4]<r.participants.length))
 }
 function basketPage(){
  const rows=cartRows(),total=rows.reduce((s,r)=>s+r.amount,0)
@@ -1308,7 +1370,7 @@ function basketPage(){
  const stale=cartUnavailable(rows)
  const explain=rows.some(r=>r.future)?'<p>July trip · '+(julyRate()?'Member price applied. You save '+money(1500)+'.':blocked?'Membership approval is outstanding. No discount has been applied.':hasTerm()?'Club policy requires a paid membership before booking. Pay for the renewal separately first to receive the member price.':'Non-member price. Your current term expires on 30 June 2027.')+'</p>':''
  return intro('Your basket','One simulated checkout · No stock held before checkout.')+
- (!rows.length?block('Build a combined booking','<p>Try a trip after your current membership expires, a two-day tent hire and an annual renewal.</p>'+btn('x:example','Load example basket','primary')):
+ (!rows.length?block('Build a combined booking','<p>Try a trip after your current membership expires, '+(lab.flags.hire?'a two-day tent hire and ':'')+'an annual renewal.</p>'+btn('x:example','Load example basket','primary')):
  block('Order summary',rows.map(r=>'<div class="fact"><span><b>'+esc(r.title)+'</b><br>'+esc(r.info)+'<br>'+btn('x:drop:'+r.key,'Remove','link')+'</span><strong>'+money(r.amount)+'</strong></div>').join('')+explain+
  '<div class="rowend booktotal"><span>Total</span><b>'+money(total)+'</b></div>'+
  (stale?'<p role="alert">Availability changed. Remove the unavailable item and select it again.</p>':'')+
@@ -1386,7 +1448,7 @@ function calendarGrid(m,labels,action){
 }
 const monthDay=(m,d)=>new Date(Date.UTC(2027,m,d)).toISOString().slice(0,10)
 const monthLength=m=>new Date(Date.UTC(2027,m+1,0)).getUTCDate()
-const publicDates=()=>[model.event,...plans.rows].filter(t=>t.state==='Published'&&namedLeader(t)).sort((a,b)=>a.start.localeCompare(b.start))
+const publicDates=()=>[model.event,...plans.rows,lab.outing].filter(t=>t.state==='Published'&&namedLeader(t)).sort((a,b)=>a.start.localeCompare(b.start))
 const lastMonth=()=>Math.max(11,month,...publicDates().map(t=>monthIndex(t.end)))
 function tripDates(i){
  const start=isoDay(i)
@@ -1426,7 +1488,7 @@ function calendarDownload(t){
 function explore(){
  const more=model.filters?block('Filter events',strip(field('type','Trip type',['All types','Day trip','Overnight'],type)+field('grade','Grade',['All grades',...grades],grade)+field('category','Activity',['All activities',...activities.map(a=>a[0])],model.category))+
  strip(inputBox('From','from',model.from,'date')+inputBox('Through','until',model.until,'date'))+
- tick('available','Spaces available',model.available)+tick('onlySaved','Favourites only',model.onlySaved)+btn('clear','Clear filters','link')):''
+ tick('available','Spaces available',model.available)+tick('onlySaved','Favourites only',model.onlySaved)+strip(btn('clear','Clear filters','link')+btn('z:saveFilter','Save filters','minorbtn')+(lab.savedSearch?btn('z:restoreFilter','Restore filters','link'):''))):''
  return '<div class="hero">'+art()+'<div><div class="label">Club calendar</div><h1>Upcoming trips</h1><div class="datepick">'+round('left','Previous month',month===0)+'<span>'+monthTitle(month)+'</span>'+round('right','Next month',month>=lastMonth())+'</div></div></div>'+
  strip(inputBox('Find a trip','search',model.search,'search','placeholder="Event or location"')+pill('x:filters','Filters'+(type!=='All types'||grade!=='All grades'||model.onlySaved||model.available||model.from||model.until||model.category!=='All activities'?' •':''),model.filters)+
  '<div class="toggle">'+['list','grid','calendar'].map((key,n)=>btn(key,icon(key),'','aria-label="'+['List','Cards','Calendar'][n]+'" aria-pressed="'+(model.calendar?n===2:!!n===cards&&n!==2)+'"')).join('')+'</div>')+
@@ -1435,7 +1497,8 @@ function explore(){
 function tripExtras(i){
  const [name,venue]=trips[i]
  return block('Trip tools',strip(pill('x:favourite:'+i,model.saved.has(i)?'★ Saved':'☆ Save trip',model.saved.has(i))+btn('x:route:'+i,'Route & GPX','minorbtn')+btn('x:share:'+i,'Share link','minorbtn')+calendarDownload({...tripDates(i),name,venue}))+
- (!trips[i][4]&&!tripPayment(i)?btn('x:wait:'+i,model.waiting.has(i)?'Leave waiting list':'Join waiting list','primary'):'')+
+ (i===0?link('transport','Arrange shared transport'):'')+
+ (lab.flags.waiting&&!trips[i][4]&&!tripPayment(i)?btn('x:wait:'+i,model.waiting.has(i)?'Leave waiting list':'Join waiting list','primary'):'')+
  (model.share===i?'<label class="entry">Local preview link · select to copy<input readonly value="'+esc(new URL('trip-manager.html#trip='+tripSheets[i][0],location.href).href)+'"></label>':''))
 }
 function journey(){
@@ -1446,7 +1509,7 @@ function journey(){
  return intro(trips[i][0],'Route preview · Fictional coordinates. Do not use for navigation.')+
  block('Route map','<svg class="routeart" viewBox="0 0 560 310" role="img" aria-label="Illustrative loop from the trailhead past a ridge"><rect width="560" height="310" fill="#dcebd8"/><path fill="#c2dfc5" d="M0 0H380Q280 96 70 123L0 200Z"/><path fill="#a2d4dc" d="M390 310Q490 255 560 90V310Z"/><g fill="none" stroke="#9eb99b">'+Array.from({length:14},(_,j)=>'<path transform="translate('+j*17+' '+j*9+')" d="M-220 265Q24 33 139 50T485 -175"/>').join('')+'</g><polyline points="'+path+'" fill="none" stroke="#106356" stroke-width="6" stroke-linejoin="round"/><circle cx="65" cy="264" r="9" fill="#b95028" stroke="white" stroke-width="3"/><g fill="#153e37" font-size="15" font-weight="600"><text x="44" y="294">Trailhead</text><text x="350" y="42">Ridge</text><text x="490" y="32">N ↑</text></g></svg>'+strip(download('illustration-only.gpx','application/gpx+xml',gpx,'Download sample GPX')+btn('trips','Events','minorbtn')))
 }
-function adminDashboardLink(){return btn('dashboard',icon('arrow')+'Administration','back')}
+function adminDashboardLink(){return design.admin?btn('dashboard',icon('arrow')+'Administration','back'):link('gearOffice','Equipment office')}
 // Planning examples stay local. A committee is a contact, never an individual leader.
 const peopleLeaders=['Alex Morgan','Anika Patel','Ben Wilson','Ella Thompson','Jordan Chen','Maia Scott','Sam Lee']
 const committeeLeaders=['Ski Committee','Trips Committee']
@@ -1513,7 +1576,7 @@ const sampleTrips=trips.map(([name,venue,,,places,,summary],i)=>{
  const {start,end}=tripDates(i)
  return {name,venue,summary,start,end,leader:tripSheets[i][1],art:0,limit:Math.max(places,12),opens:addDays(start,-30),closes:addDays(start,-1),cutoff:addDays(start,-3),product:productsList[+(start!==end)],question:questionList[+(start!==end)],member:i===freeTrip?0:30,visitor:i===freeTrip?0:45,penalty:25,state:'Published'}
 })
-const allTrips=()=>[...sampleTrips,model.event,...plans.rows]
+const allTrips=()=>[...sampleTrips,model.event,...plans.rows,lab.outing]
 const duplicateTrip=(t,except)=>allTrips().some(r=>r!==except&&tripKey(t)===tripKey(r))
 function tripError(t){
  if(!t.name.trim()||!t.venue.trim())return 'Enter a trip name and location.'
@@ -1670,7 +1733,7 @@ function seriesAction(key,v,w){
   }
   case 'length':
    if(t.start)t.end=addDays(t.start,+w-1)
-   t.state='Draft';break
+   t.state='Draft';delete t.phase;break
   case 'createSeries':{
    const rows=scheduleDates(t).rows.filter(r=>!plans.skip.has(r.start))
    if(!rows.length)break
@@ -1687,12 +1750,12 @@ function seriesAction(key,v,w){
    const copy=plans.edit
    plans.error=tripError(copy)||(duplicateTrip(copy,row)?'This trip name and date already exist.':'')
    if(plans.error)break
-   Object.assign(row,copy,{state:'Draft'});plans.editIndex=-1
+   Object.assign(row,copy,{state:'Draft'});delete row.phase;plans.editIndex=-1
    notice=row.name+' · '+rangeLabel(row)+' saved as a draft.';auditLog(notice);break
   }
   case 'cancelTrip':
    question('Cancel this trip?',row.name+' · '+rangeLabel(row)+'. Other dates will stay unchanged.','Cancel trip',()=>{
-    row.state='Cancelled';notice='Trip cancelled · '+row.name+' · '+rangeLabel(row);auditLog(notice);render()
+    row.state='Cancelled';delete row.phase;notice='Trip cancelled · '+row.name+' · '+rangeLabel(row);auditLog(notice);render()
    });return false
   case 'assign':plans.editIndex=-1;plans.editing=+v;plans.leader=row.leader;break
   case 'closeLeader':plans.editing=-1;break
@@ -1703,7 +1766,7 @@ function seriesAction(key,v,w){
    auditLog(row.name+' · '+notice);break
   case 'release':
    if(!namedLeader(row)||row.state!=='Draft'||tripError(row))break
-   row.state='Published';notice=rangeLabel(row)+' published to Events.'
+   row.state='Published';delete row.phase;notice=rangeLabel(row)+' published to Events.'
    auditLog(row.name+' · '+notice);notify('New event',row.name+' · '+rangeLabel(row),'trips');break
   case 'previewDate':plans.selected=row;navigate('datePreview');break
   case 'viewDate':resetDiscovery();month=monthIndex(row.start);model.calendar=true;navigate('trips');break
@@ -1790,7 +1853,7 @@ function leaderPage(){
   Equipment:()=>facts([['First aid kit','1 allocated'],['Walking poles',model.teamGear+' pairs']])+strip(btn('x:teamLess','− One pair','minorbtn',model.teamGear?'':'disabled')+btn('x:teamMore','+ One pair','minorbtn',model.teamGear>=4?'disabled':'')),
   Report:()=>textArea('Post-event report · preview','reports',model.reports)+btn('x:report','Save report','primary')
  }
- return intro('My events','Assigned leader · Alex Morgan')+block(event,'<p>'+date(0)+' · '+model.attendance.size+' of 3 present</p><div class="noprint">'+tabset('leaderTab',Object.keys(content))+'</div><div class="'+(k==='Roster'?'leaderprint':'')+'">'+content[k]()+'</div>')
+ return intro('My events','Assigned leader · Alex Morgan')+strip(link('field','Departure and return')+link('transport','Transport'))+block(event,'<p>'+date(0)+' · '+model.attendance.size+' of 3 present</p><div class="noprint">'+tabset('leaderTab',Object.keys(content))+'</div><div class="'+(k==='Roster'?'leaderprint':'')+'">'+content[k]()+'</div>')
 }
 function preferences(){
  return intro('Preferences','Personal settings apply to this preview until reload.')+
@@ -1824,6 +1887,7 @@ function recovery(){
  block('Reading and navigation',tick('contrast','Higher contrast',model.contrast)+tick('large','Larger type',model.large)+'<p>Use Tab to move between controls, arrow keys for search results and Escape to close dialogs.</p>')
 }
 function reviewView(){
+ if(Object.hasOwn(labViews,page))return labViews[page]()
  switch(page){
   case 'dashboard':return dashboard()
   case 'approvals':return approvals()
@@ -1838,6 +1902,7 @@ function reviewView(){
   case 'tripCSV':return tripCSVPage()
   case 'datePreview':return plans.selected?intro('Trip preview',plans.selected.state)+block('',eventCard(plans.selected))+link('eventsAdmin','Back to programme'):seriesPage()
   case 'eventsAdmin':return adminDashboardLink()+intro('Event programme','Manage individual trips, create several dates at once or exchange trip data by CSV.')+
+   strip(link('bulk','Bulk actions')+link('lifecycle','Trip readiness')+link('weather','Weather decisions'))+
    strip(btn('manage','Open event editor','primary')+btn('series','Create multiple trips','minorbtn')+btn('tripCSV','Import / export CSV','minorbtn')+link('communications','Message participants'))+
    createdTrips()+
    block('Current event · '+model.event.state,goRow('manage',esc(model.event.name),esc(model.event.venue)))+
@@ -1848,12 +1913,13 @@ function reviewView(){
   case 'desk':return equipmentDesk()
   case 'communications':return communications()
   case 'audit':return adminDashboardLink()+intro('Audit history','Latest first · Simulated actions in this session.')+block('Activity',model.audit.map(s=>'<div class="fact">'+esc(s)+'</div>').join(''))
-  case 'inbox':return intro('Notifications','Club announcements, bookings and reminders')+block('Recent',model.notes.map(([t,d,a])=>goRow(a,esc(t),esc(d))).join('')+(model.reminders?goRow('membership','Membership reminder','Current term ends 30 June 2027')+goRow('gear','Equipment return reminder','Check your collection and return dates'):'')+link('prefs','Notification preferences'))
+  case 'inbox':return intro('Notifications','Club announcements, bookings and reminders')+
+   block('Recent',model.notes.map(([t,d,a])=>goRow(a,esc(t),esc(d))).join('')+(model.reminders?goRow('membership','Membership reminder','Current term ends 30 June '+(renewal()?.state==='Paid'?'2028':'2027'))+goRow('gear','Equipment return reminder','Check your collection and return dates'):'')+link('prefs','Notification preferences'))
   case 'library':return intro('Activity illustrations',design.admin?'Select a banner for the event editor.':'Browse club activities.')+'<div class="gallery">'+activities.map(([n],i)=>btn('x:art:'+i,picture(i)+'<span class="caption">'+n+(design.admin&&model.event.art===i?' ✓':'')+'</span>','scene','aria-pressed="'+(design.admin&&model.event.art===i)+'"')).join('')+'</div>'+strip(link('trips','Browse events')+(design.admin?link('manage','Back to editor'):''))
   case 'published':{
    const t=plans.selected
    if(!t||t.state!=='Published')return link('trips','All events')
-   return intro('Event preview',rangeLabel(t))+block('Published event',eventCard(t)+strip(calendarDownload(t)+btn('x:hireDates','Hire equipment for these dates','minorbtn')))+link('trips','All events')
+   return intro('Event preview',rangeLabel(t))+block('Published event',eventCard(t)+strip(calendarDownload(t)+(t.transport&&lab.flags.transport?link('z:rideTrip','Shared transport'):'')+btn('x:hireDates','Hire equipment for these dates','minorbtn')))+link('trips','All events')
   }
  }
 }
@@ -1866,6 +1932,7 @@ function reviewAction(a){
  const i=Number(v)
  const done=(title,target)=>{if(target)navigate(target);notice=title;auditLog(title)}
  switch(key){
+  case 'findKit':model.product=i;navigate('products');break
   case 'pendingUsers':navigate('admin');selectedStatus='Pending';filter='';model.userPage=0;break
   case 'expiring':model.expiring=!model.expiring;break
   case 'published':plans.selected=v===undefined?model.event:publicDates()[i];navigate('published');break
@@ -1885,7 +1952,7 @@ function reviewAction(a){
   case 'july':julyRow();break
   case 'example':
    termRow();julyRow()
-   if(!model.cart.some(r=>r.kit))addCart({key:'kit',kind:'Equipment',title:'Two-person tent',info:'9–10 July 2027 · 2 days',amount:2*catalogue[0][2],kit:{from:'2027-07-09',to:'2027-07-10',qty:[1,0,0,0]}})
+   if(lab.flags.hire&&!model.cart.some(r=>r.kit))addCart({key:'kit',kind:'Equipment',title:'Two-person tent',info:'9–10 July 2027 · 2 days',amount:2*catalogue[0][2],kit:{from:'2027-07-09',to:'2027-07-10',qty:[1,0,0,0]}})
    break
   case 'request':model.approval=model.approvalRequired?'Pending':'Automatic';termRow();done('Renewal request · '+model.approval,'basket');break
   case 'approve':case 'decline':
@@ -1906,20 +1973,20 @@ function reviewAction(a){
    if(!parts.length||cartUnavailable(parts)||hasTerm()&&!canRenew())return
    checkout({parts,title:'Combined order',info:parts.length+' items · One simulated payment',amount:parts.reduce((s,r)=>s+r.amount,0)});return
   }
-  case 'refund':if(design.admin){const r=ledger.find(p=>p.id===v&&p.original);if(r){r.state='Refunded';payFilter='All statuses';done('Sample refund completed.');notify('Refund completed',r.title,'myPayments')}}break
+  case 'refund':if(canFinance()){const r=ledger.find(p=>p.id===v&&p.original);if(r){r.state='Refunded';payFilter='All statuses';done('Sample refund completed.');notify('Refund completed',r.title,'myPayments')}}break
   case 'removePerson':removePerson(i,+w);return
   case 'saveTemplate':model.template={...model.event,state:'Draft'};done('Template saved.');break
   case 'applyTemplate':model.event={...model.template};done('Template applied to the draft.');break
-  case 'publish':model.event.state='Published';done('Published to the sample event list.');notify('New event',model.event.name,'trips');break
-  case 'eventCancel':question('Cancel this preview event?',model.event.name,'Cancel event',()=>{model.event.state='Cancelled';notify('Event cancelled',model.event.name,'inbox');done('Event cancelled.');render()});return
-  case 'art':if(design.admin){model.event.art=i;model.event.state='Draft';notice='Illustration selected.'}else{navigate('home');activity=i}break
+  case 'publish':model.event.state='Published';delete model.event.phase;done('Published to the sample event list.');notify('New event',model.event.name,'trips');break
+  case 'eventCancel':question('Cancel this preview event?',model.event.name,'Cancel event',()=>{model.event.state='Cancelled';delete model.event.phase;notify('Event cancelled',model.event.name,'inbox');done('Event cancelled.');render()});return
+  case 'art':if(design.admin){model.event.art=i;model.event.state='Draft';delete model.event.phase;notice='Illustration selected.'}else{navigate('home');activity=i}break
   case 'product':model.product=i;break
   case 'saveProduct':{
    const p=model.products[model.product]
    if(!p.name.trim()||model.products.some(other=>other!==p&&other.name.trim().toLowerCase()===p.name.trim().toLowerCase())||![p.stock,p.fee,p.night].every(Number.isSafeInteger)||p.stock<1||p.stock>500||p.fee<0||p.night<0){notice='Check the product name, stock and rates.';break}
    if(p.stock<catalogue[model.product][1]&&hires.some(h=>h.qty[model.product])){notice='Resolve existing hires before reducing stock.';break}
    catalogue[model.product].splice(0,3,esc(p.name),p.stock,p.fee)
-   done('Product saved for new hires.');break
+   savedProducts[model.product]={...p};done('Product saved for new hires.');break
   }
   case 'stockDay':model.stockDay=i;break
   case 'allocate':{
@@ -1938,7 +2005,7 @@ function reviewAction(a){
   case 'teamMore':model.teamGear++;break
   case 'showSafety':if(design.leader){model.showAnswers=true;auditLog('Assigned leader viewed sample responses')}break
   case 'hideSafety':model.showAnswers=false;break
-  case 'report':done('Leader report saved locally.');break
+  case 'report':savedReport=model.reports;done('Leader report saved locally.');break
   case 'queue':case 'saveMessage':
    if(!model.message.trim()){notice='Enter a sample message first.';break}
    model.sent.unshift((key==='queue'?'Queued in preview':'Draft')+' · '+model.message)
@@ -1973,11 +2040,13 @@ function reviewAction(a){
 function modelInput(el){
  const [key,sub]=el.dataset.model.split('.')
  const val=el.type==='checkbox'?el.checked:el.value
+ if(['lab','ops','flag','bulk','check','vehicle'].includes(key)){extraInput(el,key,sub,val);return}
  if(key==='single'){
   if(sub==='activity')plans.edit.art=activities.findIndex(a=>a[0]===val)
   else plans.edit[sub]=val
   return
  }
+ if(key==='rideTrip'){chooseRideTrip(travelOptions()[+val]);render();refocus('[data-model=rideTrip]');return}
  if(key==='assignedLeader'){plans.leader=val;return}
  if(key==='departure'){
   if(val)plans.skip.delete(sub);else plans.skip.add(sub)
@@ -1995,6 +2064,7 @@ function modelInput(el){
   }
   if(sub==='activity')t.art=activities.findIndex(a=>a[0]===val)
   else t[sub]=val
+  delete t.phase
   t.state='Draft'
   if(key==='plan'&&['start','until','repeat'].includes(sub))plans.skip.clear()
   if(['start','end','until'].includes(sub)){render();refocus('[data-model="'+el.dataset.model+'"]');return}
@@ -2018,11 +2088,536 @@ function modelInput(el){
  if(['from','until','available','onlySaved'].includes(key))model.calendarDay=0
  render();refocus('[data-model="'+el.dataset.model+'"]')
 }
+// Additional design scenarios. All records and policy choices live only in this preview.
+const optionsList={hire:'Equipment hire',waiting:'Waiting lists',transport:'Transport coordination',family:'Family profiles',deposit:'Deposits and instalments',promo:'Promotional codes',card:'Digital membership cards',incident:'Incident reporting'}
+const lab={
+ flags:Object.fromEntries(Object.keys(optionsList).map(k=>[k,true])),
+ eligibleDate:'2027-07-10',moveTo:'Mountain safety workshop',sampleName:'',sampleActivity:'Tramping',query:'',recent:[],pins:new Set(['trips','bookings']),savedSearch:null,
+ active:0,bulk:new Set(),operation:'Assign leader',newLeader:'Jordan Chen',rate:'35',capacity:'18',review:null,
+ weather:'Move dates',when:'2027-06-20',alt:'Mt Hutt',reason:'High winds forecast',transfer:'Offer another trip',send:true,
+ transport:'Request a seat',pickup:'Clubrooms',seats:'3',fare:'12',rides:[],roster:['Jamie Reed','Ella Thompson','Ben Wilson'],vehicle:{},route:0,
+ checks:{},expected:'17:00',progress:'Preparing',category:'Near miss',incident:'',incidents:[],escalated:false,
+ payment:'Deposit',amount:'20',code:'',credit:false,paid:0,discount:0,applied:0,expired:false,adjustment:'',adjusted:0,request:0,
+ passenger:'Alex Morgan',destination:'Winter skills day',replacement:'Jordan Chen',memberType:'Adult',household:['Alex Morgan'],relative:'Jamie Reed',cardBack:false,
+ report:'Trips',from:'2026-12-01',to:'2027-12-31',savedReports:[],guide:'Foundations',phase:'All releases',transferIndex:'',
+ outing:{...skiExample(),name:'Winter skills day',venue:'Porters Ski Area',start:'2027-06-19',end:'2027-06-19',opens:'2027-05-19',closes:'2027-06-17',cutoff:'2027-06-14',leader:'Alex Morgan',state:'Published',booked:3,member:60,product:'Day pass',question:'Day walk safety',summary:'A one-day introduction to winter skills.',minimum:4,gearReady:false},
+ opsLog:[],records:[],arrangements:new Map(),rideTrip:null
+}
+const gearRoutes=['gearOffice','inventory','desk','products'],moneyRoutes=['treasury',...financePages]
+const featurePages={gear:'hire',tripGear:'hire',family:'family',transport:'transport','x:hireDates':'hire'}
+const enabled=a=>!featurePages[a]||lab.flags[featurePages[a]]
+const canGear=()=>design.admin||design.role==='officer'
+const canFinance=()=>design.admin||design.role==='treasurer'
+function allowedPage(p){
+ if(!enabled(p))return false
+ if(isSystem(p))return canViewSystem()
+ if(['field','leader'].includes(p))return design.leader
+ if(gearRoutes.includes(p))return canGear()
+ if(moneyRoutes.includes(p))return canFinance()
+ if(p==='insights')return canGear()||canFinance()
+ if(p==='communications'&&design.leader)return true
+ return ![...reviewAdmin,'admin','manage'].includes(p)||design.admin
+}
+const areas=[['home','Member','home'],['leader','Trip leader','trips'],['gearOffice','Equipment officer','gear'],['treasury','Treasurer','bank'],['dashboard','Administrator','admin'],['system','System administrator','system']]
+function workspace(){
+ if(isSystem())return areas[5]
+ if(['leader','field'].includes(page)||page==='communications'&&design.leader)return areas[1]
+ if(gearRoutes.includes(page)||page==='insights'&&design.role==='officer')return areas[2]
+ if(moneyRoutes.includes(page)||page==='insights'&&design.role==='treasurer')return areas[3]
+ return areas[isAdmin()?4:0]
+}
+function workspaceButtons(){
+ return areas.filter(([key])=>allowedPage(key)).map(([key,label,symbol])=>btn(key,icon(symbol)+label+(workspace()[0]===key?icon('check'):''),'navitem')).join('')
+}
+const screenNames={home:'Home',trips:'Events',gear:'Hire equipment',bookings:'My bookings',membership:'Membership',membershipHub:'Membership centre',myPayments:'My payments',basket:'Basket',inbox:'Notifications',prefs:'Preferences',transport:'Transport',flex:'Flexible booking',field:'Leader safety',leader:'My events',dashboard:'Administration',admin:'Users',eventsAdmin:'Event programme',approvals:'Membership approvals',features:'Club features',series:'Create multiple trips',manage:'Event editor',tripCSV:'Trip CSV',bulk:'Bulk actions',weather:'Weather decisions',lifecycle:'Trip readiness',insights:'Reports',gearOffice:'Equipment officer',treasury:'Treasurer',desk:'Equipment desk',products:'Products',inventory:'Equipment calendar',payments:'Payments',refunds:'Refunds',manual:'Manual payments',communications:'Communications',audit:'Audit history',system:'System administration',guide:'Design system',roadmap:'Feature catalogue'}
+const explainPage=()=>({lifecycle:'Check the leader, prices and booking requirements before changing status.',weather:'Review the number of people affected and the financial impact before confirming.',bulk:'Select independent trips and preview conflicts before applying changes.',tripCSV:'Download the template to see the required fields. Imports always create drafts.',field:'Use the roster to mark attendance, then check names again when everyone returns.',treasury:'Reconcile deposits and review proposed adjustments before approval.',flex:'Try a partial payment, a transfer or a different participant using sample money.',transport:'Offer a lift or request one. The leader can allocate seats.',features:'Feature switches control what the club offers. Access still depends on the signed-in account.',basket:'Remove a pending membership from the basket to pay for your other items.',admin:'Search by name or member code, then edit a user to review their groups.'}[page]||'Use the workspace selector to change tasks. Search finds records and shortcuts available to you.')
+const labPick=(label,key,choices)=>pick(label,'lab.'+key,lab[key],choices)
+const labBox=(label,key,type='text',more='')=>inputBox(label,'lab.'+key,lab[key],type,more)
+const labTick=(label,key)=>tick('lab.'+key,label,lab[key])
+const hint=s=>'<p class="hintline">'+s+'</p>'
+const tiles=html=>'<div class="deck">'+html+'</div>'
+const tag=(label,low=false)=>'<span class="status '+(low?'low':'')+'">'+esc(label)+'</span>'
+function crumb(){
+ if(publicPage()||stage||detail>=0||!screenNames[page]||workspace()[0]===page)return ''
+ const [k,label]=workspace()
+ return '<nav class="labcrumb" aria-label="Breadcrumb">'+link(k,label)+'<span>'+screenNames[page]+'</span>'+btn('z:pin:'+page,icon('star')+(lab.pins.has(page)?'Unpin':'Pin'),'link','aria-pressed="'+lab.pins.has(page)+'"')+'</nav>'
+}
+function finderResults(){
+ const term=lab.query.trim().toLowerCase()
+ const choices=Object.entries(screenNames).filter(([p])=>allowedPage(p))
+ if(!term)return tiles(block('Pinned actions',choices.filter(([k])=>lab.pins.has(k)).map(([k,n])=>goRow(k,n)).join('')||hint('Use the star on a page to pin it here.'))+
+ block('Recently viewed',lab.records.filter(r=>allowedPage(r.allowed)).map(r=>goRow(r.action,esc(r.title))).join('')+lab.recent.filter(k=>allowedPage(k)).map(k=>goRow(k,screenNames[k])).join('')||hint('Open a record or a page to see it here.')))+
+ block('Browse shortcuts',choices.map(([k,n])=>goRow(k,n)).join(''))
+ const rows=choices.map(([k,n])=>[k,n,'Page'])
+ trips.forEach(([n,loc],i)=>rows.push(['z:findTrip:'+i,n,loc+' · '+date(i)]))
+ publicDates().forEach((t,i)=>rows.push(['x:published:'+i,t.name,t.venue+' · '+rangeLabel(t)]))
+ if(design.admin){
+  users.forEach(([n,id],i)=>rows.push(['z:findUser:'+i,n,'Account TM-'+id]))
+  plans.rows.forEach((r,i)=>rows.push(['z:findDraft:'+i,r.name,r.state+' · '+rangeLabel(r)]))
+ }
+ ledger.filter(p=>!p.payer||canFinance()).forEach(p=>rows.push(['z:findPay:'+p.id,p.title,p.id+' · '+(p.payer||'Alex Morgan')+' · '+p.state]))
+ if(lab.flags.hire||canGear())catalogue.forEach(([name],i)=>rows.push([canGear()?'x:findKit:'+i:'gear',name,'Equipment']))
+ for(const i of [...drafts.keys(),...bookedTrips()])rows.push(['z:findBooking:'+i,trips[i][0],'My booking · '+date(i)])
+ const found=rows.filter(([,title,sub])=>(title+' '+sub).toLowerCase().includes(term))
+ return block(found.length+' results',found.slice(0,30).map(([k,n,d])=>goRow(k,esc(n),esc(d))).join('')+(found.length>30?hint('Showing the first 30. Enter more of the name to narrow the results.'):'')+(!found.length?hint('Try a trip name, a receipt number or a page title.')+btn('z:clearSearch','Clear search','minorbtn'):''))
+}
+function finder(){
+ return intro('Search and shortcuts','Search the records available to your account.')+block('',labBox('Find trips, people, bookings, equipment or pages','query','search','placeholder="Try Woolshed or TM-107"'))+'<div class="matcheslab" aria-live="polite">'+finderResults()+'</div>'
+}
+function features(){
+ return intro('Club features','These switches change the sample club for every workspace until reload. Existing records are retained.')+
+ tiles(block('Member services',Object.entries(optionsList).map(([key,label])=>tick('flag.'+key,label,lab.flags[key])).join(''))+
+ block('Membership rules',tick('approvalRequired','Require membership approval',model.approvalRequired)+tick('sameRate','Allow member pricing in the same checkout',model.sameRate)+hint('Pending applications still need a decision. Turning features on never grants additional permissions.')+link('approvals','Manage applications')+goRow('home','Preview member home','Review visible services')))
+}
+function gearOffice(){
+ return intro('Equipment officer','Collections, returns and maintenance')+tiles(block('Today at the counter',model.assets.map((a,i)=>goRow('z:asset:'+i,a[0]+' · '+a[1],a[2]+' · '+a[4])).join(''))+
+ block('Manage equipment',goRow('inventory','Availability calendar','Direct hires and event allocations')+goRow('products','Product catalogue','Variants, prices and stock')+goRow('insights','Equipment reports','Utilisation and maintenance')))
+}
+const itinerary=()=>[lab.outing,model.event,...plans.rows]
+const activeTrip=()=>itinerary()[lab.active]||lab.outing
+const phases=['Draft','Published','Bookings open','Bookings closed','Completed','Archived']
+const tripLabel=t=>t.name+' · '+rangeLabel(t)
+function tripChoice(){
+ return '<label class="entry">Select trip<select data-model="lab.active">'+itinerary().map((t,i)=>'<option value="'+i+'" '+(t===activeTrip()?'selected':'')+'>'+esc(tripLabel(t))+'</option>').join('')+'</select></label>'
+}
+function lifecycle(){
+ const t=activeTrip(),phase=t.phase||t.state,idx=phases.indexOf(phase)
+ const ready=[...eventChecks(t),['Equipment allocated',!!t.gearReady],['Minimum participants · '+(t.booked||0)+' of '+(t.minimum||1),(t.booked||0)>=(t.minimum||1)]]
+ const action=idx>=0&&idx<5?['Publish trip','Open bookings','Close bookings','Mark completed','Archive trip'][idx]:''
+ const headline=!namedLeader(t)&&phase==='Draft'?'Awaiting leader':phase
+ return intro('Trip readiness','Select a trip to see its current stage and outstanding tasks.')+
+ block('',tripChoice()+'<div class="trail">'+phases.map((v,i)=>'<span class="'+(i===idx?'current':i<idx?'passed':'')+'">'+(i+1)+' · '+v+'</span>').join('')+'</div>'+tag(headline,!namedLeader(t)||idx<0))+
+ tiles(block('Readiness',ready.map(([label,ok])=>'<div class="readyline"><b class="'+(ok?'ok':'attention')+'">'+(ok?'✓':'!')+'</b><span>'+esc(label)+'</span><small>'+(ok?'Ready':'Review')+'</small></div>').join(''))+
+ block('Next steps',facts([['Leader',esc(t.leader)],['Dates',rangeLabel(t)]])+
+ (!namedLeader(t)?pick('Assign an individual','lab.newLeader',lab.newLeader,peopleLeaders)+btn('z:lead','Assign leader','minorbtn'):'')+
+ tick('ops.gearReady','Equipment allocation checked',t.gearReady)+(lab.flags.transport?tick('ops.transport','Offer shared transport',t.transport):'')+
+ hint('Equipment and minimum numbers are reminders. Publication requires the first seven checks.')+
+ strip((action?btn('z:advance',action,'primary',idx===0&&ready.slice(0,7).some(([,ok])=>!ok)?'disabled':''):'')+link('weather','Weather decision')+link('eventsAdmin','Event programme'))))
+}
+function weatherEffect(){
+ const t=activeTrip(),n=t.booked||0,amount=n*Math.round(+t.member*100),op=lab.weather
+ const changed=op==='Move dates',cancel=op==='Cancel trip',alternate=op==='Change destination'
+ const valid=!!durationDays(t)&&!!lab.reason.trim()&&(!changed||isDay(lab.when)&&lab.when>previewDay)&&(!alternate||!!lab.alt.trim())&&!['Archived','Completed','Cancelled'].includes(t.phase||t.state)
+ const after=changed&&isDay(lab.when)&&durationDays(t)?rangeLabel({start:lab.when,end:addDays(lab.when,durationDays(t)-1)}):alternate?lab.alt:op
+ const target=lab.transferIndex===''?null:itinerary()[+lab.transferIndex]
+ const transfer=cancel&&lab.transfer==='Offer another trip'&&n>0
+ const canTransfer=!transfer||target&&target!==t&&target.state==='Published'&&target.limit-(target.booked||0)>=n
+ return {n,after,transfer,target,valid:valid&&canTransfer,summary:facts([['Proposed outcome',esc(after)],['People affected',n],['Bookings',cancel?n?esc(lab.transfer):'None':'Retain existing bookings'],['Estimated refunds',money(cancel&&!transfer?amount:0)],['Transfer offers',transfer&&canTransfer?n+' · '+esc(target.name):'None'],['Notifications',lab.send?n+' queued on confirmation':'Off']])+
+ hint('Estimates use the sample member rate. Transfer offers need participant acceptance. No payment is moved.')+
+ (!canTransfer?hint('Choose a different published trip with enough places, or select refunds.'):'')+
+ (!valid?hint('Check the dates, reason and current trip status.'):'')}
+}
+function weather(){
+ const t=activeTrip(),effect=weatherEffect()
+ return intro('Weather and road conditions','Preview the impact before contacting participants.')+block('',tripChoice()+facts([['Current plan',esc(t.venue)+' · '+rangeLabel(t)],['Status',esc(t.phase||t.state)]]))+
+ tiles(block('Decision',labPick('Action','weather',['Provisional','Confirm trip','Move dates','Change destination','Postpone','Cancel trip'])+
+ (lab.weather==='Move dates'?labBox('New first day','when','date'):lab.weather==='Change destination'?labBox('Alternative destination','alt'):lab.weather==='Cancel trip'&&effect.n?labPick('Booking options','transfer',['Offer another trip','Refund original payment'])+(effect.transfer?'<label class="entry">Transfer destination<select data-model="lab.transferIndex"><option value="">Select a published trip</option>'+itinerary().map((x,i)=>x!==t&&x.state==='Published'?'<option value="'+i+'" '+(+lab.transferIndex===i?'selected':'')+'>'+esc(tripLabel(x))+'</option>':'').join('')+'</select></label>'+(!itinerary().some(x=>x!==t&&x.state==='Published')?btn('z:alternative','Add sample backup trip','minorbtn'):''):''):'')+
+ labBox('Reason','reason')+labTick('Notify participants','send'))+
+ block('Impact preview','<div class="impact">'+effect.summary+btn('z:weather','Review decision','primary',effect.valid?'':'disabled')+'</div>'))+
+ (lab.opsLog.length?block('Recent decisions',lab.opsLog.map(d=>'<p>'+esc(d)+'</p>').join('')):'')
+}
+function applyWeather(){
+ const t=activeTrip(),effect=weatherEffect(),op=lab.weather
+ if(!effect.valid)return
+ if(op==='Move dates'){
+  const shift=(Date.parse(lab.when)-Date.parse(t.start))/86400000
+  for(const field of ['start','end','opens','closes','cutoff'])t[field]=addDays(t[field],shift)
+ }else if(op==='Change destination')t.venue=lab.alt.trim()
+ else if(op==='Confirm trip'){t.phase=namedLeader(t)?'Published':'Draft';t.state=t.phase}
+ else{
+  t.phase=op==='Cancel trip'?'Cancelled':op==='Postpone'?'Postponed':'Provisional'
+  t.state=t.phase==='Cancelled'?'Cancelled':'Draft'
+ }
+ const message=t.name+' · '+effect.after+' · '+lab.reason+(effect.transfer?' · Offered '+effect.target.name:'')+(lab.send?' · '+effect.n+' sample notices':'')
+ lab.opsLog.unshift(message);auditLog(message)
+ if(lab.send&&effect.n)notify('Trip update',message,'inbox')
+ notice='Decision recorded in the preview.';render()
+}
+const operations=['Assign leader','Change pricing','Change capacity','Publish','Cancel','Duplicate next year','Export CSV']
+function bulkReview(){
+ const action=lab.operation,rows=plans.rows.map((r,i)=>({r,i})).filter(o=>lab.bulk.has(o.i))
+ return rows.map(({r,i})=>{
+  const next={...r}
+  let issue='',summary=''
+  if(action==='Assign leader'){next.leader=lab.newLeader;summary=r.leader+' → '+next.leader}
+  if(action==='Change pricing'){next.member=lab.rate;summary='NZ$'+r.member+' → NZ$'+lab.rate;if(r.state!=='Draft'||r.start<=previewDay)issue='Future drafts only'}
+  if(action==='Change capacity'){next.limit=Number(lab.capacity);summary=r.limit+' → '+next.limit+' places';if(next.limit<(r.booked||0))issue='Below current bookings'}
+  if(action==='Publish'){next.state='Published';summary='Publish';if(!namedLeader(r)||r.state!=='Draft')issue='Needs a draft and a named leader'}
+  if(action==='Cancel'){next.state='Cancelled';summary='Cancel · '+(r.booked||0)+' booked';if(r.booked)issue='Review refunds individually'}
+  if(action==='Duplicate next year'){
+   const shift=Math.round((Date.parse((+r.start.slice(0,4)+1)+r.start.slice(4))-Date.parse(r.start))/86400000)
+   for(const field of ['start','end','opens','closes','cutoff'])next[field]=addDays(r[field],shift)
+   next.state='Draft';next.booked=0;next.gearReady=false;summary=rangeLabel(next)
+   if(duplicateTrip(next))issue='Duplicate trip'
+  }
+  if(!['Export CSV','Duplicate next year'].includes(action)&&['Cancelled','Archived','Completed'].includes(r.phase||r.state))issue='Trip is closed'
+  if(action!=='Export CSV')issue=issue||tripError(next)
+  return {i,r,next,summary,issue}
+ })
+}
+function bulk(){
+ const list=plans.rows,check=lab.review
+ const good=check?.filter(x=>!x.issue)||[]
+ const actions=labPick('Operation','operation',operations)+(lab.operation==='Assign leader'?labPick('Leader','newLeader',peopleLeaders):lab.operation==='Change pricing'?labBox('New member rate · NZD','rate','number'):lab.operation==='Change capacity'?labBox('Places','capacity','number'):'')
+ return intro('Bulk actions','Review every selected trip. Conflicts are skipped. Each trip remains independent.')+
+ (!list.length?block('No created trips yet',hint('Try four sample ski weekends, create new dates or import a CSV file.')+strip(btn('z:examples','Load sample weekends','primary')+link('series','Create trips')+link('tripCSV','Import CSV'))):
+ tiles(block('Choose trips',strip(btn('z:all',lab.bulk.size===list.length?'Clear selection':'Select all','minorbtn')+tag(lab.bulk.size+' selected'))+
+ '<div class="batchlist">'+list.map((r,i)=>tick('bulk.'+i,esc(tripLabel(r))+' · '+esc(r.leader)+' · '+esc(r.state),lab.bulk.has(i))).join('')+'</div>')+
+ block('Make changes',actions+btn('z:review','Preview changes','primary',lab.bulk.size?'':'disabled')+
+ (check?'<div class="seriescount">'+good.length+' ready · '+(check.length-good.length)+' conflicts</div>'+check.map(o=>'<div class="fact"><span>'+esc(tripLabel(o.r))+'</span><strong>'+esc(o.issue||o.summary||'Include in CSV')+'</strong></div>').join('')+
+ (good.length?strip(lab.operation==='Export CSV'?tripExport(good.map(x=>x.r),'selected-trips','Download selected trips'):btn('z:apply','Apply to '+good.length+' trips','primary')):hint('Resolve the conflicts or choose another action.')):''))))+
+ strip(link('eventsAdmin','Review individual trips')+link('lifecycle','Check readiness'))
+}
+const checkedKeys=['Route and forecast reviewed','Attendance confirmed','First aid kit collected','Return contact nominated','Everyone accounted for','Equipment returned','Return contact notified']
+function fieldPage(){
+ const before=checkedKeys.slice(0,4).every((_,i)=>lab.checks[i]),after=checkedKeys.slice(4).every((_,i)=>lab.checks[i+4])
+ const ready=before&&model.attendance.size===3&&lab.expected
+ const checklist=(start,end)=>checkedKeys.slice(start,end).map((s,i)=>tick('check.'+(start+i),s,lab.checks[start+i])).join('')
+ return intro('Leader safety','Godley Head Loop · Assigned leader · Fictional exercise')+
+ block('',strip(tag(lab.progress,lab.progress==='Overdue')+tag(model.attendance.size+' of 3 present')+link('leader','Take attendance')+link('z:safety','Emergency contacts')+link('transport','Transport manifest')))+
+ tiles(block('Before departure',checklist(0,4)+labBox('Expected return · club time','expected','time')+
+ btn('z:depart','Record departure','primary',ready&&lab.progress==='Preparing'?'':'disabled'))+
+ block('Safe return',checklist(4,7)+strip(btn('z:returned','Confirm return','primary',after&&['Out','Overdue'].includes(lab.progress)?'':'disabled')+
+ (lab.progress==='Out'?btn('z:late','Simulate overdue','minorbtn'):'')+(lab.progress==='Overdue'?btn('z:escalate','Preview escalation','minorbtn'):'')+
+ (lab.progress==='Completed'?link('z:report','Complete leader report'):''))+
+ (lab.escalated?hint('Sample duty officer notified in the preview. No external message was sent.'):'')+hint('This mockup does not monitor trips or contact emergency services.')))+
+ (lab.flags.incident?block('Incident reporting',labPick('Type','category',['Near miss','Incident'])+textArea('Fictional summary · omit names and medical information','lab.incident',lab.incident)+
+ btn('z:incident','Record in preview','primary')+lab.incidents.map(r=>'<p>'+esc(r.type)+' · '+esc(r.text)+'</p>').join('')):'')
+}
+function transportPage(){
+ const options=travelOptions()
+ chooseRideTrip(options.includes(lab.rideTrip)?lab.rideTrip:null)
+ const coordinator=design.leader||design.admin
+ const ride=lab.rides.find(r=>r.owner==='Alex Morgan')
+ const drivers=[{owner:'Casey Tai',pickup:'Clubrooms',seats:2,fare:10},...lab.rides.filter(r=>r.driver)]
+ const passengers=['Jamie Reed','Ella Thompson',...lab.rides.filter(r=>!r.driver).map(r=>r.owner)]
+ const used=d=>passengers.filter(n=>lab.vehicle[n]===d.owner)
+ const free=d=>d.seats-used(d).length
+ return intro('Shared transport','Arrange a lift and agree on a meeting point.')+
+ block('Trip','<label class="entry">Trip and date<select data-model="rideTrip">'+options.map((t,i)=>'<option value="'+i+'" '+(t===lab.rideTrip?'selected':'')+'>'+esc(t?tripLabel(t):'Godley Head Loop · Saturday 9 January · 8 am')+'</option>').join('')+'</select></label>')+
+ tiles(block('My transport',labPick('Travel preference','transport',['Request a seat','Offer a lift','Travel independently'])+
+ labPick('Meeting point','pickup',['Clubrooms','Taylors Mistake'])+
+ (lab.transport==='Offer a lift'?strip(labBox('Available seats','seats','number','min="1" max="8"')+labBox('Estimated NZD per person','fare','number','min="0"')):'')+
+ btn('z:ride','Save transport choice','primary')+(ride?hint(esc(ride.mode)+' · '+esc(ride.pickup)+(lab.vehicle[ride.owner]?' · With '+esc(lab.vehicle[ride.owner]):'')):'')+hint('Contributions are estimates agreed with the driver.'))+
+ block('Available lifts',drivers.map(d=>goRow('z:requestRide:'+drivers.indexOf(d),esc(d.owner)+' · '+esc(d.pickup),free(d)+' seats available · NZ$'+d.fare+' each')).join('')+hint('Choose a meeting point to prepare a request.')))+
+ (coordinator?block('Vehicle allocation',passengers.map((name,i)=>{
+  const location=name==='Alex Morgan'?ride.pickup:'Clubrooms'
+  return pick(name+' · '+location,'vehicle.'+i,lab.vehicle[name]||'Unassigned',['Unassigned',...drivers.filter(d=>d.pickup===location&&(free(d)>0||lab.vehicle[name]===d.owner)).map(d=>d.owner)])
+ }).join(''))+block('Transport manifest',facts(drivers.map(d=>[esc(d.owner)+' · '+esc(d.pickup),used(d).map(esc).join(', ')||'No passengers']).concat([['Awaiting a seat',passengers.filter(n=>!lab.vehicle[n]).join(', ')||'None']]))+btn('print','Print manifest','minorbtn')):'')
+}
+function memberHub(){
+ const end=renewal()?.state==='Paid'?'30 June 2028':'30 June 2027'
+ const family=lab.flags.family
+ const year=renewal()?.state==='Paid'?2028:2027
+ return intro('Membership centre','Alex Morgan · TM-1042')+
+ tiles(block('My membership',facts([['Current category','Adult'],['Coverage ends',end],['Renewal',renewal()?.state||approvalLabel()]])+strip(link('membership','Review renewal')+link('prefs','Reminder settings'))+
+ (lab.flags.card?btn('z:card','Show digital membership card','minorbtn'):'')+
+ (lab.flags.card&&lab.cardBack?'<div class="membercard">'+mark+'<b>Alex Morgan</b><span>Adult · TM-1042</span><span>Valid to '+end+'</span>'+sampleCode()+'<small>Illustrative QR · Preview only</small></div>':'') )+
+ block('Membership history',facts([['2025–26','Adult · Expired'],['2026–27','Adult · Paid'],['2027–28',renewal()?.state||approvalLabel()]])+link('myPayments','Receipts')))+
+ tiles(block('Eligibility by trip date',labBox('Trip start','eligibleDate','date')+hint(!isDay(lab.eligibleDate)?'Select the trip date.':lab.eligibleDate>year+'-06-30'?'Your membership expires before this trip begins. Renew to qualify for the member rate.':lab.eligibleDate<'2026-07-01'?'Outside the current term.':'Membership covers this trip start. Member pricing applies.')+
+ labPick('Preview next category','memberType',family?['Adult','Student','Family']:['Adult','Student'])+hint('Next renewal · '+esc(lab.memberType)+' subject to eligibility and approval.'))+
+ (family?block('Household',lab.household.map((n,i)=>'<div class="fact"><span>'+n+'</span>'+(i?btn('z:relative:'+i,'Remove','link'):'Account holder')+'</div>').join('')+
+ labPick('Add a sample household member','relative',['Jamie Reed','Jordan Chen'])+btn('z:addRelative','Add to household','minorbtn')+hint('Age preview · Jamie turns 18 on 1 July 2027. Trips starting on or after that date use the adult age band.')+link('family','Family profiles')):''))
+}
+function sampleCode(){
+ const finder=(x,y)=>x>=0&&y>=0&&x<7&&y<7?(x===0||x===6||y===0||y===6||x>=2&&x<=4&&y>=2&&y<=4):null
+ return '<svg role="img" aria-label="Sample non-scannable QR illustration" viewBox="-2 -2 25 25" width="104" height="104" style="background:white">'+Array.from({length:441},(_,i)=>{
+  const x=i%21,y=Math.floor(i/21),on=finder(x,y)??finder(x-14,y)??finder(x,y-14)??((i*7+x*y*5)%11<5)
+  return on?'<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="#173c36"/>':''
+ }).join('')+'</svg>'
+}
+const outstanding=()=>Math.max(0,6000+lab.adjusted-lab.discount-lab.applied-lab.paid)
+function paymentPlan(){
+ const due=outstanding(),discount=lab.paid?0:lab.flags.promo&&lab.code.trim().toUpperCase()==='ALPINE'?600:0
+ const credit=lab.paid?0:lab.credit?Math.min(1000,Math.max(0,due-discount)):0
+ const balance=Math.max(0,due-discount-credit)
+ const amount=!lab.flags.deposit||lab.payment==='Full balance'?balance:lab.payment==='Deposit'?Math.min(2000,balance):Math.round(+lab.amount*100)
+ return {balance,amount,discount,credit,valid:!lab.expired&&amount>0&&amount<=balance&&Number.isSafeInteger(amount)}
+}
+function balancePanel(){
+ const p=paymentPlan()
+ return facts([['Trip fee',money(6000)],['Approved adjustments',money(lab.adjusted)],['Promotion',money(lab.discount+p.discount)],['Club credit',money(lab.applied+p.credit)],['Paid',money(lab.paid)],['Balance',money(p.balance)]])+
+ (p.balance?hint('Payment deadline · 15 June 2027 · '+(lab.expired?'Reservation expired':'Held in this example'))+
+ (p.valid?hint('Pay '+money(p.amount)+' now · '+money(p.balance-p.amount)+' remaining.'):lab.expired?'':hint('Enter an amount up to the balance.'))+
+ (lab.expired?btn('z:rehold','Restore example reservation','minorbtn'):btn('z:installment','Simulate payment','primary',p.valid?'':'disabled')):tag('Paid in full'))
+}
+function flex(){
+ const modes=lab.paid?['Partial payment','Full balance']:['Deposit','Partial payment','Full balance']
+ if(!modes.includes(lab.payment))lab.payment=modes[0]
+ return intro('Flexible booking','Sample booking B-204 · Explore payment options without changing your other bookings.')+
+ tiles(block('Booking details',facts([['Trip',lab.destination],['Participant',lab.passenger]])+
+ labPick('Transfer booking to','moveTo',['Winter skills day','Mountain safety workshop'])+labPick('Substitute participant','replacement',['Alex Morgan','Jordan Chen','Ella Thompson'])+
+ strip(btn('z:swap','Review changes','minorbtn')+(outstanding()&&!lab.paid&&!lab.expired?btn('z:expire','Simulate expiry','link'):''))+
+ hint('Transfers and substitutions require a fresh eligibility and questionnaire check.'))+
+ block('Payment options',(lab.flags.deposit&&outstanding()?labPick('Payment type','payment',modes)+(lab.payment==='Partial payment'?labBox('Pay now · NZD','amount','number','min="0.01" step="0.01"'):''):'')+
+ (!lab.paid?(lab.flags.promo?labBox('Promotional code · try ALPINE','code'):'')+labTick('Use NZ$10 club credit','credit'):'')+
+ '<div class="balancepanel">'+balancePanel()+'</div>'))+link('myPayments','My payments')
+}
+function treasury(){
+ const deposits=ledger.filter(p=>p.state==='Awaiting deposit').length
+ return intro('Treasurer','Payments, reconciliation and adjustments')+tiles(block('Reconciliation',goRow('manual','Bank deposits','Awaiting verification',deposits)+goRow('payments','Payment history','Card and manual transactions')+goRow('refunds','Refund requests','Awaiting completion',ledger.filter(p=>p.state==='Refund queued').length)+goRow('insights','Financial reports','Review receipts and balances'))+
+ block('Adjustment approval',hint('Sample booking B-204 · '+esc(lab.destination))+facts([['Outstanding',money(outstanding())],['Adjustment to date',money(lab.adjusted)]])+
+ (lab.request?hint('Requested reduction · '+money(lab.request))+strip(btn('z:acceptAdjustment','Simulate second approval','primary')+btn('z:rejectAdjustment','Decline','minorbtn')):labBox('Proposed reduction · NZD','adjustment','number','min="0.01" step="0.01"')+btn('z:adjust','Request approval','minorbtn'))+strip(link('flex','View sample booking'))))
+}
+function reportData(){
+ const groups={
+  Trips:allTrips().map(t=>[t.start,t.name,t.booked??Math.max(0,+t.limit-(trips.find(x=>x[0]===t.name)?.[4]??+t.limit)),+t.limit,t.state]),
+  Membership:[['2026-12-01','December',14,9,'2 expired'],['2027-01-01','January',17,11,'1 expired'],['2027-02-01','February',21,18,'3 expired']],
+  Equipment:model.assets.map(a=>['2026-12-29',a[0]+' · '+a[1],a[2]==='On hire'?1:0,1,a[2]]),
+  Finance:ledger.map(p=>[p.day,p.id+' · '+p.title,p.state==='Paid'?p.amount:p.state==='Refunded'?-p.amount:0,['Pending','Awaiting deposit'].includes(p.state)?p.amount:0,p.state]),
+  Leaders:allTrips().map(t=>[t.start,t.leader,t.state==='Completed'?1:0,['Published','Draft'].includes(t.state)?1:0,t.name]),
+  Safety:[['2027-01-09','Godley Head Loop',lab.incidents.length,lab.progress==='Overdue'?1:0,lab.progress]]
+ }
+ const columns={Trips:['Trip','Booked','Places','Status'],Membership:['Month','Joins','Renewals','Expired'],Equipment:['Item','On hire','Units','Condition'],Finance:['Reference','Net NZD','Due NZD','Status'],Leaders:['Leader','Led','Upcoming','Event'],Safety:['Trip','Incidents','Overdue','Return']}
+ const k=lab.report
+ const data=groups[k].filter(r=>(!lab.from||r[0]>=lab.from)&&(!lab.to||r[0]<=lab.to)).sort((a,b)=>a[0].localeCompare(b[0]))
+ const sum=n=>data.reduce((s,r)=>s+r[n],0),show=x=>k==='Finance'?money(x):String(x)
+ const extra=k==='Trips'?[['Occupancy',sum(3)?Math.round(100*sum(2)/sum(3))+'%':'—'],['Cancelled',data.filter(r=>r[4]==='Cancelled').length],['Most booked',data.slice().sort((a,b)=>b[2]-a[2])[0]?.[1]||'—']]:k==='Equipment'?[['Utilisation',sum(3)?Math.round(sum(2)*100/sum(3))+'%':'—'],['Maintenance',data.filter(r=>r[4]==='Maintenance').length],['Hire receipts',money(ledger.filter(r=>r.kind==='Equipment'&&r.state==='Paid'&&(!lab.from||r.day>=lab.from)&&(!lab.to||r.day<=lab.to)).reduce((sum,r)=>sum+r.amount,0))]]:k==='Finance'?[['Refunded',money(-data.reduce((s,r)=>s+Math.min(0,r[2]),0))]]:k==='Membership'?[['Net growth',sum(2)-data.reduce((s,r)=>s+parseInt(r[4],10),0)],['Retention',sum(3)?Math.round(100*sum(3)/(sum(3)+data.reduce((s,r)=>s+parseInt(r[4],10),0)))+'%':'—']]:[]
+ return {data,show,header:['Date',...columns[k]],totals:[[columns[k][1],show(sum(2))],[columns[k][2],show(sum(3))],...extra]}
+}
+function insights(){
+ const list=design.admin?['Trips','Membership','Equipment','Finance','Leaders','Safety']:[canFinance()?'Finance':'Equipment']
+ if(!list.includes(lab.report))lab.report=list[0]
+ const {data,show,header,totals}=reportData()
+ const csv=[header,...data.map(r=>r.map((v,i)=>lab.report==='Finance'&&[2,3].includes(i)?(v/100).toFixed(2):v))]
+ return intro('Reports',lab.report+' · Illustrative club figures and activity in this preview')+
+ block('Filters',strip(labPick('Report','report',list)+labBox('From','from','date')+labBox('Through','to','date'))+
+ strip(btn('z:saveReport','Save filter','minorbtn')+lab.savedReports.map((s,i)=>list.includes(s.report)?btn('z:reportFilter:'+i,s.report+' · '+esc(s.from)+' – '+esc(s.to),'link'):'').join('')))+
+ (data.length?block(lab.report+' summary','<div class="metrics">'+totals.map(([k,v])=>'<div><small>'+esc(k)+'</small><b>'+esc(v)+'</b></div>').join('')+'</div>'+
+ strip(csvDownload('report-'+lab.report,csv)+btn('print','Print report','minorbtn'))+
+ '<div class="reportgrid" tabindex="0"><table><thead><tr>'+header.map(s=>'<th scope="col">'+s+'</th>').join('')+'</tr></thead><tbody>'+data.map(r=>'<tr>'+r.map((v,i)=>'<td>'+esc([2,3].includes(i)?show(v):v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'):
+ block('No matching records',hint(lab.from>lab.to?'The end date is before the start.':'Widen the date range to include more records.')+btn('z:range','Reset dates','minorbtn')))
+}
+// Live examples reuse the mockup controls and theme, including focus styles.
+const register=window.createFeatureReview({esc,btn,link,strip,block,intro,tag,download,csvText,render,refocus,allowedPage,enabled,question})
+function roadmap(){return register.page()}
+Object.assign(lab,{sampleGrade:'Moderate',sampleDate:'2027-01-09',sampleConsent:false,guideState:'Success',sampleSearch:'',guideIcon:true})
+function guide(){
+ const specimen=(heading,body,note)=>block(heading,body+(note?hint(note):''))
+ const swatches=['brand','action','wash','paper','base','ink','sub','line']
+ const states=['Draft','Pending approval','Confirmed','Published','Awaiting payment','Cancelled','Completed']
+ const stateChip=(s,i)=>'<span class="statechip state'+i+'"><b aria-hidden="true">'+['○','◷','✓','↑','◷','×','✓'][i]+'</b>'+s+'</span>'
+ const notices={
+  Success:['Booking saved','Your draft is ready to continue.','bookings','View bookings'],
+  Warning:['Approval pending','A membership request needs a decision.','membership','Review renewal'],
+  Error:['Could not load trips','Your filters have been kept.','trips','Retry'],
+  Empty:['No trips found','Adjust the filters to broaden the results.','trips','Browse events'],
+  Loading:['Loading club events','The example below reserves space while results arrive.','trips','Show results'],
+  Conflict:['Another editor saved changes','Keep the current values until the user confirms a reload.','access','Try recovery'],
+  Offline:['Connection lost','Do not show a successful payment until the server confirms it.','access','Explore recovery']
+ }
+ const [title,body,target,label]=notices[lab.guideState]
+ const examples={
+  Foundations:()=>specimen('Alpine palette','<div class="swatchset">'+swatches.map(k=>'<div><i style="background:var(--'+k+')"></i><b>'+k+'</b><small>--'+k+'</small></div>').join('')+'</div>','Brand identifies the club. Action colours are adjusted for the current colour scheme. Use the review controls to compare light and dark backgrounds.')+
+   tiles(specimen('Typography','<div class="typescale"><strong>Port Hills</strong><h2>Trip details</h2><p>Body · 14 px · system font</p><small>Supporting label · 12 px</small></div>','Use one page heading. Give forms and related records short, descriptive section headings.')+
+   specimen('Spacing and corners','<div class="spaceguide">'+[4,8,12,16,24,32].map(v=>'<span><i style="width:'+v+'px"></i>'+v+' px</span>').join('')+'</div><div class="curvedemo">Panel radius · '+design.curve+' px</div>','Use 4 px for small adjustments and 8 px steps for groups. Keep labels close to their fields.')),
+  Controls:()=>specimen('Button hierarchy',strip(btn('z:demo','Save booking','primary')+btn('z:dialog','Edit details','minorbtn')+link('roadmap','View features')+btn('z:demo','Publish','primary','disabled'))+
+   strip(btn('z:removeExample','Cancel booking','dangerbtn')+btn('z:demo',icon('star'),'round','aria-label="Pin example"')),'Choose a single main action. Explain disabled actions nearby. Publish is disabled here because the example has no leader.')+
+   specimen('Status language',strip(states.map(stateChip).join('')),'These proposed variants use a symbol and a label alongside colour. Existing payment and booking badges are shown below for comparison.')+
+   specimen('Current booking and finance badges',strip(tag('Confirmed')+tag('Draft',true)+payBadge('Pending')+payBadge('Refunded')),'Keep payment state separate from the trip’s publication state.')+
+   specimen('Quick validation',labBox('Trip name','sampleName')+btn('z:validate','Check example','minorbtn')+(lab.validMsg?'<p role="alert">'+lab.validMsg+'</p>':'')),
+  Forms:()=>specimen('Example trip form','<form class="guidesample" novalidate><div class="strip">'+
+   '<label class="entry">Trip name · required<input name="title" required value="'+esc(lab.sampleName)+'" data-model="lab.sampleName" type="text" aria-describedby="guide-error"></label>'+
+   labPick('Activity','sampleActivity',activities.map(a=>a[0]))+'</div>'+strip(labBox('Start date','sampleDate','date')+labPick('Grade','sampleGrade',grades))+
+   '<label class="entry">Member number · read-only<input value="TM-1042" readonly></label>'+labTick('Show equipment availability','sampleConsent')+
+   '<p id="guide-error" role="alert"></p><p role="status" class="sampleok"></p>'+strip('<button type="submit" class="primary">Validate form</button>'+btn('z:resetForm','Reset example','minorbtn'))+'</form>',
+   'Leave the name blank to test associated errors and focus. No trip is created.')+
+   specimen('Search and selection',link('people','Try participant search')+hint('Use two or more letters, arrow keys and Enter, or choose a guest. Editing selected text must clear the associated ID.')),
+  Patterns:()=>specimen('Record disclosure',item(0)+'<details class="guidefold"><summary>Related records · 2 participants</summary>'+facts([['Jamie Reed','Confirmed'],['Ella Thompson','Pending']])+'</details>'+strip(link('eventsAdmin','Review programme')+link('bookings','View bookings')),'Keep related records under the summary. Place independent edit and workflow actions outside the disclosure.')+
+   specimen('Table and responsive cards','<div class="reportgrid" tabindex="0" aria-label="Scrollable trip table"><table><caption>January departures</caption><thead><tr><th scope="col">Trip</th><th scope="col">Date</th><th scope="col">Status</th></tr></thead><tbody>'+[0,1,2].map(i=>'<tr><th scope="row">'+esc(trips[i][0])+'</th><td>'+date(i)+'</td><td>'+stateChip(states[i+1],i+1)+'</td></tr>').join('')+'</tbody></table></div>'+hint('Use a scrollable region for dense comparisons. The same summaries below stack on phones.')+
+   '<div class="guidecards">'+[0,1,2].map(i=>'<article><b>'+esc(trips[i][0])+'</b><p>'+date(i)+'</p>'+stateChip(states[i+1],i+1)+'</article>').join('')+'</div>'),
+  Navigation:()=>specimen('Workspace and wayfinding',strip(btn('workspace',icon('grid')+' Switch workspace','minorbtn')+btn('finder',icon('find')+' Search','minorbtn')+btn('menu','Toggle navigation','minorbtn'))+
+   '<nav class="labcrumb" aria-label="Example breadcrumb">'+link('home','Member')+link('trips','Events')+'<span aria-current="page">Godley Head Loop</span></nav>','Keep the current location visible. The permitted destinations depend on the selected access preview.')+
+   specimen('Adaptive layout','<div class="guidecards">'+[['Desktop','Expanded or collapsed rail'],['Tablet','Compact navigation'],['Phone','Bottom shortcuts and More']].map(([t,d],i)=>'<article><div class="wire wire'+i+'" aria-hidden="true"><i></i><b></b><span></span></div><b>'+t+'</b><p>'+d+'</p></article>').join('')+'</div>','Use Screen in the review toolbar at 1200, 768, 390 and 320 px to inspect the real layout.'),
+  Feedback:()=>specimen('Messages and recovery',strip(Object.keys(notices).map(k=>pill('z:message:'+k,k,k===lab.guideState)).join(''))+
+   '<div class="samplemessage" role="'+(['Error','Conflict','Offline'].includes(lab.guideState)?'alert':'status')+'"><b>'+title+'</b><p>'+body+'</p>'+(lab.guideState==='Loading'?'<div class="blankline"></div><div class="blankline"></div>':'')+link(target,label)+'</div>','Announce outcomes once. Keep recoverable errors close to their controls and preserve entered values.')+
+   specimen('Confirmation dialogs',strip(btn('z:dialog','Review changes','minorbtn')+btn('z:removeExample','Try cancellation','dangerbtn')),'Name the affected record and consequence. Escape and Go back keep the existing record.'),
+  Branding:()=>specimen('Club identity','<div class="hero welcome">'+art()+'<div><div class="label">Club preview</div><h1>Explore the Alps</h1>'+btn('trips','Explore events','primary')+'</div></div>'+
+   '<div class="swatches">'+palette.map(([name,c],i)=>btn('colour'+i,'<i style="background:'+c+'">'+(design.brand===c?icon('check'):'')+'</i>'+name,'','aria-pressed="'+(design.brand===c)+'"')).join('')+'</div>',
+   'Selecting a colour changes this preview only. Club artwork and branding can vary. Focus, error meaning and legibility must remain intact.')+
+   specimen('Activity artwork','<div class="guidecards">'+activities.map(([name],i)=>'<article>'+picture(i)+'<b>'+name+'</b></article>').join('')+'</div>','Use original illustrations. Keep names outside the artwork and provide a fallback when imagery is unavailable.'),
+  Accessibility:()=>specimen('Display and keyboard',tick('contrast','Higher contrast',model.contrast)+tick('large','Larger type',model.large)+
+   facts([['Tab and Shift + Tab','Move between controls'],['Enter or Space','Activate the focused control'],['Escape','Close an overlay'],['Ctrl or Command + K','Search']])+strip(link('access','Explore recovery')+link('people','Test keyboard selection')),'Verify visible focus, readable zoom, 44 px action targets and labelled controls at all four review sizes.')+
+   specimen('Release checks','<ul class="guidechecks"><li>Check the reading order and validation messages with a screen reader.</li><li>Compare text contrast in each published palette and both appearance modes.</li><li>Confirm keyboard focus returns after closing an editor or dialog.</li><li>Check 200% zoom and reduced motion before release.</li></ul>','These are acceptance checks. The mockup has no accessibility certification.')
+ }
+ return '<div class="guidebook">'+intro('Design system','Live component examples · Alpine theme')+strip(Object.keys(examples).map(k=>pill('z:guide:'+k,k,lab.guide===k)).join('')+link('roadmap','Feature catalogue'))+examples[lab.guide]()+'</div>'
+}
+const labViews={finder,features,gearOffice,lifecycle,weather,bulk,transport:transportPage,field:fieldPage,membershipHub:memberHub,flex,treasury,insights,guide,roadmap}
+function extraInput(el,key,sub,val){
+ if(key==='flag'){
+  lab.flags[sub]=val;auditLog(optionsList[sub]+(val?' enabled':' disabled'))
+  if(sub==='hire'&&!val&&model.cart.some(row=>row.kit))notice='Existing equipment orders remain in the basket for review.'
+ }else if(key==='ops'){
+  activeTrip()[sub]=val
+ }else if(key==='check')lab.checks[sub]=val
+ else if(key==='vehicle')lab.vehicle[['Jamie Reed','Ella Thompson','Alex Morgan'][+sub]]=val
+ else if(key==='bulk'){if(val)lab.bulk.add(+sub);else lab.bulk.delete(+sub);lab.review=null}
+ else if(key==='lab'){
+  lab[sub]=val
+  if(sub==='active'){lab.when=isDay(activeTrip().start)?addDays(activeTrip().start,1):'';lab.transferIndex=''}
+  if(sub==='query'){app.querySelector('.matcheslab').innerHTML=finderResults();return}
+  if(page==='bulk')lab.review=null
+  if(el.matches('textarea,input[type=text],input[type=number]')){
+   if(page==='flex')app.querySelector('.balancepanel').innerHTML=balancePanel()
+   if(page==='weather')app.querySelector('.impact').innerHTML=weatherEffect().summary+btn('z:weather','Review decision','primary',weatherEffect().valid?'':'disabled')
+   if(page==='bulk'&&app.querySelector('.seriescount')){render();refocus('[data-model="'+el.dataset.model+'"]')}
+   return
+  }
+ }
+ render();refocus('[data-model="'+el.dataset.model+'"]')
+}
+// Confirm only when navigation would replace work that has not been saved.
+const savedProducts=model.products.map(p=>({...p}))
+let savedReport=''
+function pendingEdit(action=''){
+ if(action==='print'||action==='stay'||action==='confirm')return
+ if(page==='roadmap'&&register.dirty()&&!['review:next','review:save','review:reset'].includes(action))return ['review notes',register.discard]
+ if(page==='eventsAdmin'){
+  if(plans.editIndex>=0&&action!=='x:saveTrip:'+plans.editIndex&&JSON.stringify(plans.edit)!==JSON.stringify(plans.rows[plans.editIndex]))
+   return ['trip details',()=>{plans.editIndex=-1;plans.edit=null}]
+  if(plans.editing>=0&&action!=='x:saveLeader:'+plans.editing&&plans.leader!==plans.rows[plans.editing].leader)
+   return ['leader assignment',()=>{plans.editing=-1}]
+ }
+ if(page==='products'&&action!=='x:saveProduct'&&JSON.stringify(savedProducts[model.product])!==JSON.stringify(model.products[model.product]))
+  return ['product changes',()=>{model.products[model.product]={...savedProducts[model.product]}}]
+ if(page==='communications'&&model.message.trim()&&!['x:saveMessage','x:queue'].includes(action))
+  return ['message',()=>{model.message=''}]
+ if(page==='field'&&lab.incident.trim()&&action!=='z:incident'&&!action.startsWith('z:'))
+  return ['incident report',()=>{lab.incident=''}]
+ if(page==='leader'&&model.reports!==savedReport&&action!=='x:report')
+  return ['leader report',()=>{model.reports=savedReport}]
+ const manual=app.querySelector('.manualform')
+ if(manual&&[...manual.querySelectorAll('input')].some(el=>el.value!==el.defaultValue))
+  return ['deposit details',()=>manual.reset()]
+}
+function checkDraft(action,next){
+ const draft=pendingEdit(action)
+ if(!draft)return false
+ question('Discard unsaved changes?','Your unsaved '+draft[0]+' will be lost.','Discard changes',()=>{draft[1]();next()})
+ return true
+}
+window.addEventListener('beforeunload',e=>{
+ if(dirty||pendingEdit()||stage){e.preventDefault();e.returnValue=true}
+})
+function rememberRecord(action,title,allowed='home'){
+ lab.records=[{action,title,allowed},...lab.records.filter(r=>r.action!==action)].slice(0,6)
+}
+function travelOptions(){
+ return [null,...itinerary().filter(t=>t.transport&&t.state==='Published'&&(!design.leader||t.leader==='Alex Morgan'))]
+}
+function chooseRideTrip(t){
+ lab.rideTrip=t
+ if(!lab.arrangements.has(t))lab.arrangements.set(t,{rides:[],vehicle:{}})
+ const stored=lab.arrangements.get(t)
+ lab.vehicle=stored.vehicle;lab.rides=stored.rides
+}
+function extraAction(a){
+ const [,key,v]=a.split(':'),i=+v,t=activeTrip()
+ const confirm=(heading,body,action,run)=>question(heading,body,action,()=>{run();render()})
+ switch(key){
+  case 'rideTrip':chooseRideTrip(plans.selected);navigate('transport');break
+  case 'clearSearch':lab.query='';break
+  case 'pin':if(lab.pins.has(v))lab.pins.delete(v);else lab.pins.add(v);break
+  case 'findTrip':case 'findBooking':rememberRecord(a,trips[i][0]);navigate(key==='findTrip'?'trips':'bookings');month=monthIndex(isoDay(i));detail=i;break
+  case 'findUser':rememberRecord('z:findUser:'+i,users[i][0],'admin');navigate('admin');filter=users[i][1];selectedStatus='All statuses';model.userPage=0;break
+  case 'findDraft':plans.selected=plans.rows[i];navigate('datePreview');break
+  case 'findPay':navigate(ledger.find(p=>p.id===v)?.payer?'payments':'myPayments');receiptId=v;break
+  case 'asset':model.deskItem=i;navigate('desk');break
+  case 'saveFilter':lab.savedSearch={type,grade,month,...Object.fromEntries(['search','category','available','onlySaved','from','until'].map(k=>[k,model[k]]))};notice='Event filters saved.';break
+  case 'restoreFilter':{const {type:ty,grade:g,month:m,...filters}=lab.savedSearch;type=ty;grade=g;month=m;Object.assign(model,filters,{calendarDay:0});break}
+  case 'lead':t.leader=lab.newLeader;auditLog('Assigned '+t.leader+' · '+t.name);break
+  case 'advance':{
+   const next=phases[phases.indexOf(t.phase||t.state)+1]
+   if(!next||next==='Published'&&!eventChecks(t).every(c=>c[1]))return
+   t.phase=next;t.state=['Published','Bookings open','Bookings closed'].includes(next)?'Published':next
+   auditLog(t.name+' · '+next);break
+  }
+  case 'alternative':plans.rows.push({...lab.outing,start:'2027-06-26',end:'2027-06-26',name:'Backup skills day',state:'Published',booked:0,phase:'Published'});lab.transferIndex=String(itinerary().length-1);break
+  case 'weather':{
+   const effect=weatherEffect()
+   if(effect.valid)confirm('Confirm weather decision?',t.name+' · '+effect.after+' · '+effect.n+' participants. '+lab.reason,'Confirm decision',applyWeather)
+   return
+  }
+  case 'examples':{
+   const rows=scheduleDates({...skiExample(),until:'2027-07-24'}).rows
+   for(const r of rows)plans.rows.push({...r,state:'Draft'})
+   plans.rows[0].leader='Jordan Chen';break
+  }
+  case 'all':lab.review=null;lab.bulk=lab.bulk.size===plans.rows.length?new Set():new Set(plans.rows.map((_,i)=>i));break
+  case 'review':lab.review=bulkReview();break
+  case 'apply':{
+   const rows=bulkReview().filter(r=>!r.issue)
+   if(!lab.review||!rows.length)return
+   confirm('Apply '+lab.operation.toLowerCase()+'?',rows.length+' independent trips will change. Conflicts are skipped.','Apply changes',()=>{
+    for(const {r,next} of rows){
+     if(lab.operation==='Duplicate next year'){delete next.phase;plans.rows.push(next)}
+     else{if(next.state!==r.state){delete r.phase;delete next.phase};Object.assign(r,next)}
+    }
+    notice=lab.operation+' · '+rows.length+' trips updated.';auditLog(notice);lab.review=null;lab.bulk.clear()
+   });return
+  }
+  case 'safety':case 'report':model.leaderTab=key==='safety'?'Safety':'Report';navigate('leader');break
+  case 'depart':lab.progress='Out';notice='Departure recorded for '+model.attendance.size+' participants.';break
+  case 'late':lab.progress='Overdue';break
+  case 'escalate':confirm('Preview overdue escalation?','This records a sample alert to the duty officer.','Simulate alert',()=>{lab.escalated=true;auditLog('Overdue escalation previewed')});return
+  case 'returned':lab.progress='Completed';lab.escalated=false;notice='Safe return recorded.';break
+  case 'incident':if(!lab.incident.trim()){notice='Enter a sample incident summary.';break}
+   lab.incidents.push({type:lab.category,text:lab.incident});lab.incident='';notice='Report saved in the preview.';break
+  case 'ride':{
+   const driver=lab.transport==='Offer a lift'
+   if(driver&&(!Number.isInteger(+lab.seats)||+lab.seats<1||+lab.seats>8||!lab.fare||+lab.fare<0)){notice='Choose 1–8 seats and a non-negative contribution.';break}
+   lab.rides.splice(0,lab.rides.length,{owner:'Alex Morgan',driver,mode:lab.transport,pickup:lab.pickup,seats:+lab.seats,fare:+lab.fare})
+   for(const n in lab.vehicle)if(n==='Alex Morgan'||lab.vehicle[n]==='Alex Morgan')delete lab.vehicle[n]
+   notice='Transport preference saved.';break
+  }
+  case 'requestRide':lab.transport='Request a seat';lab.pickup=i?lab.rides[0].pickup:'Clubrooms';notice='Meeting point selected. Save to request a seat.';break
+  case 'card':lab.cardBack=!lab.cardBack;break
+  case 'addRelative':if(!lab.household.includes(lab.relative))lab.household.push(lab.relative);break
+  case 'relative':lab.household.splice(i,1);break
+  case 'expire':lab.expired=true;break
+  case 'rehold':lab.expired=false;break
+  case 'swap':confirm('Review transfer and substitution',lab.destination+' → '+lab.moveTo+' · '+lab.passenger+' → '+lab.replacement+'. Same sample fee. Fresh participant answers required.','Apply example',()=>{lab.destination=lab.moveTo;lab.passenger=lab.replacement;notice='Booking changed. Participant answers need review.'});return
+  case 'installment':{
+   const p=paymentPlan()
+   if(p.valid)confirm('Simulate payment?',money(p.amount)+' now. Remaining balance '+money(p.balance-p.amount)+'.','Confirm payment',()=>{
+    lab.paid+=p.amount;lab.discount+=p.discount;lab.applied+=p.credit;lab.payment='Full balance';notice='Sample payment recorded.'
+   });return
+  }
+  case 'adjust':{
+   const amount=Math.round(+lab.adjustment*100)
+   if(!Number.isSafeInteger(amount)||amount<=0||amount>outstanding()){notice='Enter a reduction within the outstanding balance.';break}
+   lab.request=amount;auditLog('Adjustment requested · B-204');break
+  }
+  case 'acceptAdjustment':case 'rejectAdjustment':
+   if(key==='acceptAdjustment'&&lab.request<=outstanding()){lab.adjusted-=lab.request;notice='Sample adjustment approved.'}
+   else notice='Adjustment declined or no longer applicable.'
+   lab.request=0;auditLog(notice);break
+  case 'saveReport':lab.savedReports.push({report:lab.report,from:lab.from,to:lab.to});notice='Report filter saved.';break
+  case 'reportFilter':Object.assign(lab,lab.savedReports[i]);break
+  case 'range':lab.from='2026-12-01';lab.to='2027-12-31';break
+  case 'message':lab.guideState=v;break
+  case 'resetForm':Object.assign(lab,{sampleName:'',sampleGrade:'Moderate',sampleDate:'2027-01-09',sampleConsent:false,sampleActivity:'Tramping',validMsg:''});break
+  case 'removeExample':confirm('Cancel example booking?','Godley Head Loop · This demonstration leaves all sample bookings unchanged.','Confirm cancellation',()=>{notice='Example cancellation confirmed.'});return
+  case 'guide':lab.guide=v;break
+  case 'demo':notice='Example action completed.';break
+  case 'dialog':confirm('Apply example changes?','This is a sample confirmation dialog.','Confirm',()=>{notice='Example changes confirmed.'});return
+  case 'validate':lab.validMsg=lab.sampleName.trim()?'Example accepted.':'Enter a trip name.';break
+ }
+ render()
+ if(key.startsWith('find'))window.scrollTo(0,0)
+ else refocus('[data-act="'+a+'"]')
+}
+window.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!publicPage()&&!app.querySelector('dialog[open]')&&design.trip===null){
+  e.preventDefault();act('finder')
+ }
+})
 const palette=[['Alpine teal','#096b60'],['Original blue','#2563eb'],['Deep forest','#285334']]
 let selectedStatus='All statuses',pending=null,dirty=false,last=-1,scrollTop=0
 configure()
 window.addEventListener('hashchange',()=>{
  const change=()=>{dirty=false;editing=-1;configure();render();window.scrollTo(0,0)}
+ if(checkDraft('',change))return
  if(dirty)question('Discard unsaved changes?','Changing the preview will close the user editor.','Discard changes',change)
  else change()
 })
@@ -2133,13 +2728,14 @@ function administration(){
 function dropdown(){
  if(!pop)return ''
  let body=''
+ if(pop==='workspace')body='<p><b>Switch workspace</b></p>'+workspaceButtons()+'<div class="rule"></div>'+link('finder','Search and shortcuts')
  if(pop==='account')body='<div class="pair"><span class="face">AM</span><div><b>Alex Morgan</b><div class="quiet">Member TM-1042</div></div></div><div class="rule"></div>'+btn('profile',icon('profile')+'My profile','navitem')+btn('membership',icon('membership')+'My membership','navitem')+btn('family',icon('users')+'Family profiles','navitem')+btn('prefs',icon('system')+'Preferences','navitem')+'<div class="rule"></div>'+btn('signout',icon('logout')+'Sign out','navitem')
  if(pop==='bell')body='<p><b>Notifications</b></p><p>'+esc(model.notes[0][0])+' · '+esc(model.notes[0][1])+'</p>'+link('inbox','All notifications')
- if(pop==='help')body='<p><b>Club help</b></p><p>Choose Events to find a trip by month, grade or length. Open My bookings to continue a draft or check your departure time.</p>'+link('trips','Browse events')
+ if(pop==='help')body='<p><b>'+esc(screenNames[page]||'Club help')+'</b></p><p>'+explainPage()+'</p>'+link('finder','Search and shortcuts')+link('guide','Design system')+link('roadmap','Feature catalogue')
  return '<section class="popover" aria-label="'+pop+'">'+body+'</section>'
 }
 function render(){
- if((page==='leader'&&!design.leader)||(!design.admin&&isAdmin())||(isSystem()&&!canViewSystem()))navigate('home')
+ if(!allowedPage(page))navigate('home')
  const previousRail=app.querySelector('.rail')?.scrollTop||0
  const pub=publicPage(),compact=design.collapsed&&root.clientWidth>760
  root.style.setProperty('--brand',design.brand)
@@ -2157,21 +2753,25 @@ function render(){
  const current=k=>page===k?'aria-current="page"':''
  const railLink=(k,t,ic=k)=>btn(k,icon(ic)+'<span class="txt">'+t+'</span>','navitem',current(k)+' aria-label="'+t+'"')
  const group=(name)=>'<div class="label">'+name+'</div>'
- const rail=railLink('home','Home')+group('Explore')+railLink('trips','Events')+railLink('gear','Equipment')+group('My account')+railLink('bookings','My bookings')+railLink('membership','Membership')+railLink('myPayments','My payments','card')+railLink('prefs','Preferences','system')+
- (design.leader?railLink('leader','My events','report'):'')+
+ const rail='<div class="mobileworkspace">'+railLink('workspace','Switch workspace','grid')+railLink('finder','Search','find')+'</div>'+railLink('home','Home')+group('Explore')+railLink('trips','Events')+railLink('gear','Equipment')+group('My account')+railLink('bookings','My bookings')+railLink('membership','Membership')+railLink('myPayments','My payments','card')+railLink('prefs','Preferences','system')+
+ (design.leader?group('Leader')+railLink('leader','My events','report')+railLink('field','Leader safety','admin')+railLink('transport','Transport','pin'):'')+
+ (design.role==='officer'?group('Equipment')+railLink('gearOffice','Overview','gear')+railLink('desk','Equipment desk','bookings')+railLink('inventory','Calendar','calendar')+railLink('products','Products','list')+railLink('insights','Reports','report'):'')+
+ (design.role==='treasurer'?group('Finance')+railLink('treasury','Overview','bank')+railLink('payments','Payments','card')+railLink('refunds','Refunds','refund')+railLink('manual','Manual payments','bank')+railLink('insights','Reports','report'):'')+
  (design.admin?'<div class="rule"></div>'+btn('adminOpen',icon('admin')+'<span class="txt">Administration</span><span class="extra">'+icon(adminOpen?'down':'right')+'</span>','navitem','aria-label="Administration" aria-expanded="'+adminOpen+'"')+
- (adminOpen?'<div class="subnav">'+railLink('dashboard','Overview','admin')+railLink('approvals','Membership approvals','membership')+railLink('admin','Users','users')+railLink('eventsAdmin','Event programme','trips')+railLink('manage','Event editor','trips')+railLink('series','Create multiple trips','calendar')+railLink('tripCSV','Trip CSV','report')+railLink('products','Products','gear')+railLink('payments','Payments','card')+railLink('refunds','Refunds','refund')+railLink('manual','Manual payments','bank')+'</div>':''):'')+
+ (adminOpen?'<div class="subnav">'+railLink('dashboard','Overview','admin')+railLink('features','Club features','system')+railLink('insights','Reports','report')+railLink('approvals','Membership approvals','membership')+railLink('admin','Users','users')+railLink('eventsAdmin','Event programme','trips')+railLink('manage','Event editor','trips')+railLink('series','Create multiple trips','calendar')+railLink('tripCSV','Trip CSV','report')+railLink('products','Products','gear')+railLink('payments','Payments','card')+railLink('refunds','Refunds','refund')+railLink('manual','Manual payments','bank')+'</div>':''):'')+
  (canViewSystem()?btn('system',icon('system')+'<span class="txt">System admin</span>','navitem'+(isSystem()?' sysactive':''),'aria-label="System administration" '+current('system')):'')+
  '<div class="mobilehelp"><div class="rule"></div>'+railLink('help','Help')+'</div>'
  const bottom=['home','trips','bookings','menu'].map((k,i)=>btn(k,'<span>'+icon(i===3?'more':k)+'</span>'+['Home','Events','Bookings','More'][i],'',k==='menu'?'aria-expanded="'+menu+'"':current(k))).join('')
  const popupAttr=(key,label)=>'aria-label="'+label+'" aria-expanded="'+(pop===key)+'"'
  const header='<header class="bar">'+(pub?'':btn('menu',icon(menu?'close':'menu'),'round hamb','aria-label="Toggle navigation" aria-expanded="'+(root.clientWidth<=760?menu:!compact)+'"'))+btn(pub?'public':'home',mark+'Trip Manager','identity')+'<div class="space"></div>'+
  (pub?btn(page==='public'?'login':'public',page==='public'?'Sign in':'Club home','minorbtn'):
+ btn('workspace',icon('grid')+workspace()[1]+icon('down'),'switcharea',popupAttr('workspace','Switch workspace'))+
+ btn('finder',icon('find'),'round finderbutton','aria-label="Search and shortcuts"')+
  btn('basket',icon('basket')+(model.cart.length?'<small>'+model.cart.length+'</small>':''),'round cartbutton','aria-label="Basket"')+
  btn('help',icon('help')+'<span>Help</span>','group help',popupAttr('help','Help'))+
  btn('bell',icon('bell'),'round bell'+(unread?' unread':''),popupAttr('bell',unread?'Notifications, one unread':'Notifications'))+
  btn('account','<span class="face">AM</span><span class="person">Alex Morgan</span>'+icon('down'),'group who',popupAttr('account','Alex Morgan, account'))+dropdown())+'</header>'
- const content='<main class="content'+(isAdmin()?' adminpage':'')+'">'+(notice?'<div role="status" class="feedback">'+esc(notice)+'</div>':'')+main()+'</main>'
+ const content='<main class="content'+(isAdmin()?' adminpage':'')+(['transport','insights'].includes(page)?' printlab':'')+'">'+crumb()+(notice?'<div role="status" class="feedback">'+esc(notice)+'</div>':'')+main()+'</main>'
  app.innerHTML=header+(pub?'<div class="publicframe">'+content+'</div>':'<div class="frame"><nav class="rail" aria-label="Club navigation">'+rail+'</nav>'+content+'</div><nav class="mobilebar" aria-label="Member shortcuts">'+bottom+'</nav>')+
  '<dialog class="sheet plain confirm"><h2></h2><p></p><div class="rowend">'+btn('stay','Keep editing','minorbtn')+btn('confirm','Discard','primary')+'</div></dialog>'
  const railElement=app.querySelector('.rail')
@@ -2219,6 +2819,7 @@ function act(a){
   question('Discard unsaved changes?','Changes to this user will be lost.','Discard changes',()=>{dirty=false;if(a!=='cancelEdit')editing=-1;act(a)})
   return
  }
+ if(checkDraft(a,()=>act(a)))return
  if(a==='discard'){
   question('Cancel this draft?',trips[detail][0]+' will be removed from My bookings.','Cancel draft',()=>{drafts.delete(detail);model.cart=model.cart.filter(r=>r.trip!==detail);navigate('bookings');render()})
   return
@@ -2234,13 +2835,15 @@ function act(a){
   })
   return
  }
- if(stage&&['exitBooking','home','trips','menu','account','bookings','bell','help','gear','membership','myPayments','adminOpen','system','admin','manage',...financePages,...reviewAdmin,...reviewMember].includes(a)){
+ if(stage&&['exitBooking','workspace','home','trips','menu','account','bookings','bell','help','gear','membership','myPayments','adminOpen','system','admin','manage',...financePages,...reviewAdmin,...reviewMember].includes(a)){
   question('Leave this booking?','Changes made since the last save will be lost.','Leave booking',()=>{stage=0;act(a==='exitBooking'?'bookings':a)})
   return
  }
  notice=''
  if(a.startsWith('x:')){pop='';menu=false;reviewAction(a);return}
- if(['account','bell','help'].includes(a)){
+ if(a.startsWith('review:')){pop='';menu=false;register.action(a);return}
+ if(a.startsWith('z:')){pop='';menu=false;extraAction(a);return}
+ if(['account','bell','help','workspace'].includes(a)){
   pop=pop===a?'':a;menu=false
   if(a==='bell')unread=false
   if(pop)focus='.popover button'
@@ -2254,7 +2857,7 @@ function act(a){
    menu=false
    if(a==='left'||a==='right'){month+=a==='left'?-1:1;model.calendarDay=0;focus='[data-act="'+(month===0?'right':month===lastMonth()?'left':a)+'"]'}
    else if(['grid','list','calendar'].includes(a)){model.calendar=a==='calendar';cards=a==='grid';model.calendarDay=0}
-   else if(a.startsWith('detail')){scrollTop=window.scrollY;detail=last=Number(a.slice(6));focus='[data-act=back]';toTop=true}
+   else if(a.startsWith('detail')){scrollTop=window.scrollY;detail=last=Number(a.slice(6));rememberRecord('z:findTrip:'+detail,trips[detail][0]);focus='[data-act=back]';toTop=true}
    else if(a==='back'){detail=-1;focus='[data-act="detail'+last+'"]';restoreScroll=true}
    else if(a==='draft'){beginBooking(1);toTop=true;focus='[data-act=next]'}
    else if(a==='payTrip'){
@@ -2272,7 +2875,7 @@ function act(a){
    }
    else if(a.startsWith('receipt:')){
     if(!financePages.includes(page)&&page!=='myPayments')navigate('myPayments')
-    receiptId=a.slice(8);toTop=true;focus='[data-act=payBack]'
+    receiptId=a.slice(8);const row=ledger.find(p=>p.id===receiptId);if(row)rememberRecord('z:findPay:'+row.id,row.title+' · '+row.id,row.payer?'payments':'myPayments');toTop=true;focus='[data-act=payBack]'
    }
    else if(a==='payBack'){focus='[data-act="receipt:'+receiptId+'"]';receiptId=null;toTop=true}
    else if(a==='settlePreview'){
@@ -2318,7 +2921,7 @@ function act(a){
     return
    }
    else if(a==='signout'){drafts.clear();hire=blankHire();navigate('public');toTop=true}
-   else{navigate(a);focus='main button,main select,main input';toTop=true}
+   else{navigate(a);focus=a==='finder'?'[data-model="lab.query"]':'main button,main select,main input';toTop=true}
   }
  }
  render()
@@ -2341,6 +2944,7 @@ app.addEventListener('keydown',e=>{
  }
 })
 app.addEventListener('input',e=>{
+ if(e.target.dataset.review){if(e.target.matches('input[type=search],textarea'))register.input(e.target);return}
  if(e.target.dataset.model){if(!e.target.matches('select,input[type=checkbox],input[type=date]'))modelInput(e.target);return}
  if(e.target.dataset.hire){
   hire[e.target.dataset.hire]=e.target.value
@@ -2362,6 +2966,18 @@ app.addEventListener('input',e=>{
 })
 app.addEventListener('submit',e=>{
  e.preventDefault()
+ if(e.target.matches('.guidesample')){
+  const form=e.target,name=form.elements.title,date=form.querySelector('[type=date]')
+  const field=!name.value.trim()?name:!date.value?date:null
+  for(const el of [name,date]){
+   el.setAttribute('aria-invalid',String(el===field))
+   el.setAttribute('aria-describedby','guide-error')
+  }
+  form.querySelector('[role=alert]').textContent=field===name?'Enter a trip name.':field===date?'Select a start date.':''
+  form.querySelector('.sampleok').textContent=field?'':'Example accepted. No trip created.'
+  field?.focus()
+  return
+ }
  if(e.target.matches('.manualform')){recordDeposit(e.target);return}
  const form=e.target,fields=form.elements,name=fields.fullname.value.trim()
  if(!name){fields.fullname.setCustomValidity('Enter a name.');fields.fullname.reportValidity();return}
@@ -2384,6 +3000,7 @@ app.addEventListener('submit',e=>{
  render();refocus('[data-act=edit'+i+']')
 })
 app.addEventListener('change',e=>{
+ if(e.target.dataset.review){if(e.target.matches('select,input[type=file]'))register.input(e.target);return}
  if(e.target.matches('[data-trip-file]')){loadTripCSV(e.target.files[0]);return}
  if(e.target.dataset.model){if(e.target.matches('select,input[type=checkbox],input[type=date]'))modelInput(e.target);return}
  const k=e.target.dataset.select

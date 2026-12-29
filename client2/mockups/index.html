@@ -25,12 +25,14 @@ main{margin:22px auto;max-width:calc(100% - 24px);width:1200px;height:clamp(620p
 <label>Screen<select name="size"><option value="1200">Desktop</option><option value="768">Tablet</option><option value="390">Phone</option><option value="320">Small phone</option></select></label>
 <label>Start screen<select name="start">
 <optgroup label="Club"><option value="home">Member home</option><option value="public">Public home</option><option value="login">Sign in</option><option value="trips">Events</option><option value="booking">Make booking</option><option value="people">Booking · People</option><option value="gear">Equipment hire</option><option value="bookings">My bookings</option><option value="myPayments">My payments</option><option value="membership">Membership</option></optgroup>
+<optgroup label="Workspaces"><option value="finder">Search and shortcuts</option><option value="gearOffice">Equipment officer</option><option value="treasury">Treasurer</option><option value="field">Leader safety</option><option value="transport">Transport</option><option value="membershipHub">Membership centre</option><option value="flex">Flexible booking</option></optgroup>
 <optgroup label="Member tools"><option value="basket">Basket</option><option value="calendar">Event calendar</option><option value="cancel">Cancellation preview</option><option value="inbox">Notifications</option><option value="prefs">Preferences</option><option value="family">Family profiles</option><option value="library">Activity library</option><option value="journey">Route and GPX</option><option value="access">Accessibility &amp; recovery</option><option value="leader">Event leader</option></optgroup>
-<optgroup label="Administration"><option value="dashboard">Admin dashboard</option><option value="approvals">Membership approvals</option><option value="manage">Event editor</option><option value="eventsAdmin">Event programme</option><option value="series">Create multiple trips</option><option value="tripCSV">Trip CSV</option><option value="products">Product catalogue</option><option value="inventory">Equipment calendar</option><option value="desk">Equipment desk</option><option value="communications">Communications</option><option value="audit">Audit history</option><option value="admin">Users</option><option value="payments">Payments</option><option value="refunds">Refunds</option><option value="manual">Manual payments</option><option value="system">System admin</option><option value="appearance">Appearance</option></optgroup>
+<optgroup label="Design review"><option value="guide">Design system</option><option value="roadmap">Feature catalogue</option></optgroup>
+<optgroup label="Administration"><option value="lifecycle">Trip readiness</option><option value="weather">Weather decisions</option><option value="bulk">Bulk actions</option><option value="features">Club features</option><option value="insights">Reports</option><option value="dashboard">Admin dashboard</option><option value="approvals">Membership approvals</option><option value="manage">Event editor</option><option value="eventsAdmin">Event programme</option><option value="series">Create multiple trips</option><option value="tripCSV">Trip CSV</option><option value="products">Product catalogue</option><option value="inventory">Equipment calendar</option><option value="desk">Equipment desk</option><option value="communications">Communications</option><option value="audit">Audit history</option><option value="admin">Users</option><option value="payments">Payments</option><option value="refunds">Refunds</option><option value="manual">Manual payments</option><option value="system">System admin</option><option value="appearance">Appearance</option></optgroup>
 </select></label>
 <label>Club colour<select name="brand"><option value="teal">Alpine teal</option><option value="blue">Original blue</option></select></label>
 <label>Appearance<select name="mode"><option>Light</option><option>Dark</option></select></label>
-<label>Access preview<select name="role"><option value="sysadmin">System administrator</option><option value="admin">Administrator</option><option value="leader">Assigned leader</option><option value="member">Member</option></select></label>
+<label>Access preview<select name="role"><option value="sysadmin">System administrator</option><option value="admin">Administrator</option><option value="leader">Assigned leader</option><option value="officer">Equipment officer</option><option value="treasurer">Treasurer</option><option value="member">Member</option></select></label>
 </form>
 </header>
 <main><iframe title="Trip Manager application preview"></iframe></main>
@@ -38,10 +40,14 @@ main{margin:22px auto;max-width:calc(100% - 24px);width:1200px;height:clamp(620p
 const form=document.querySelector('form')
 function preview(event){
  const start=form.elements.start,role=form.elements.role
- const systemOnly=['system','appearance'].includes(start.value)
- const adminOnly=start.selectedOptions[0].parentElement.label==='Administration'
- if((systemOnly&&role.value!=='sysadmin')||(adminOnly&&!['admin','sysadmin'].includes(role.value))||(start.value==='leader'&&role.value!=='leader')){
-  if(event?.target===start)role.value=start.value==='leader'?'leader':'sysadmin'
+ const admin=['admin','sysadmin'],only={leader:['leader'],field:['leader'],system:['sysadmin'],appearance:['sysadmin'],treasury:['treasurer',...admin],gearOffice:['officer',...admin]}
+ for(const key of ['products','inventory','desk'])only[key]=['officer',...admin]
+ for(const key of ['payments','refunds','manual'])only[key]=['treasurer',...admin]
+ only.insights=['sysadmin','admin','officer','treasurer']
+ only.communications=['sysadmin','admin','leader']
+ const allowed=only[start.value]||(start.selectedOptions[0].parentElement.label==='Administration'?['sysadmin','admin']:null)
+ if(allowed&&!allowed.includes(role.value)){
+  if(event?.target===start)role.value=allowed[0]
   else start.value='home'
  }
  const options=new URLSearchParams(new FormData(form))

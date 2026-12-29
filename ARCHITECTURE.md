@@ -11,8 +11,8 @@ if this guide drifts; update the guide when resolving that drift.
 ## Quick context for a new session
 
 - The **layered Go monolith** serves the current Go/TinyGo WASM client (`client1/`)
-  and uses PostgreSQL. The owner approved a separate [Vue client](#client2-web-application)
-  for the same API. Implementation and cutover are pending.
+  and uses PostgreSQL. The owner approved a [Vue replacement](#client2-web-application)
+  with the required Go API changes. Implementation and cutover are pending.
 - HTTP handlers own transport; stores own SQL; services coordinate business rules
   and transactions. Read-only handlers may call a store directly.
 - Ordinary resources have largely migrated to stores/services. Authentication
@@ -60,7 +60,7 @@ durable database state.
 | [`client1/app/`](client1/app/) | Browser application state, transport, generated API DTOs, events and callback ownership |
 | [`client1/service/`](client1/service/) | Browser booking cache and API-facing coordination |
 | [`client1/views/`](client1/views/) | DOM views and shared form/dialog/action helpers |
-| `client2/` (planned) | Vue 3 and TypeScript single-page application using the existing Go API |
+| `client2/` | Interactive design mockups for the planned Vue 3 and TypeScript replacement |
 | [`api-server/static/`](api-server/static/) | Browser bootstrap, styles, runtime configuration integration and packaged WASM assets |
 
 The repository root is not a Go module. `api-server/` and `client1/` are separate
@@ -457,10 +457,17 @@ participant write restrictions, including when a full refund leaves a zero balan
 
 ## Client2 web application
 
-**Decision accepted 29 December 2026. Implementation pending.** Develop `client2/`
-alongside `client1/` so the current application remains available as a working
-reference. Client2 has no WASM dependency. The current Docker packaging and
-release checks still target client1.
+**Replacement decision, 30 December 2026. Implementation pending.** Client2
+will replace Client1. Develop the UI and required Go API changes together on
+`codex/client2`. Preserve the Client1 and API baseline on
+`codex/project-improvements`. Keep the existing build as a reference during
+development. Current Docker packaging and release checks still target Client1.
+
+Ship the replacement UI and matching server as one tested release. Every
+supported task must work without the old UI or WASM. Preserve existing data,
+permissions and payment history across cutover. See the [replacement plan](docs/client2/ROADMAP.md)
+for release checks and the [feature register](docs/client2/FEATURES.md) for
+proposed scope, current Client1 coverage and API questions.
 
 | Responsibility | Agreed choice |
 |---|---|
@@ -475,10 +482,10 @@ release checks still target client1.
 Use one set of responsive layouts and component defaults so screens share
 spacing, typography, navigation behaviour and form controls. Map the existing
 published Appearance settings to the Vuetify theme and preserve usable defaults
-when branding is unavailable. Specific page layouts and the theme mapping remain
-open design work.
+when branding is unavailable. See the [design reference](docs/client2/DESIGN.md)
+for proposed components, layout and interaction checks.
 
-**Session and permissions.** Serve both clients on the same HTTPS origin to
+**Session and permissions.** Serve Client2 on the same HTTPS origin as the API to
 reuse the host-only, HTTP-only session cookie. Use the API prefix supplied by
 `/client-config.js`. Relative to that prefix, `GET /auth/status` reports sign-in
 state, `GET /auth/menuUser/` provides menu identity and `GET /auth/menuList/`
@@ -577,7 +584,7 @@ The disposable release smoke workflow checks appearance permissions, contrast va
 | TM-11 | Standard members can read the global redacted roster | Explicit owner decision; retain hidden-profile protections and booking ownership |
 | TM-12 | Keep test delivery/payment flags explicit | Testing must not accidentally contact real recipients or accept live payment activity |
 | TM-13 | Declare backward-compatible expansions explicitly | Enable verified application rollback across compatible migrations while preserving required checksum checks and coordinated cutovers for other changes |
-| TM-14 | Build [client2](#client2-web-application) alongside client1 with Vue and Vuetify | Standardize responsive layouts and controls while reusing the Go API, sessions and capability model. TM-09 and TM-10 continue to govern client1. |
+| TM-14 | Replace Client1 with [Client2](#client2-web-application) using Vue and Vuetify | Ship the required Go API changes with the new UI. Retain the session and capability model. TM-09 and TM-10 continue to govern the historical Client1 build. |
 | TM-15 | Use open-source client2 dependencies and assets without required licence fees | Keep the UI deployable without a subscription and review licences as dependencies change. |
 
 ## 8. Completed changes versus remaining limitations

@@ -28,7 +28,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - `client1/app/`: Core app utilitites
 - `client1/service/` and `client1/app/api/`: booking cache and API adapter; API DTOs sit below the service to avoid import cycles.
 - `client1/views/`: DOM-based views; `client1/app/`: application state, events, and HTTP processing.
-- `client2/` (planned): independent Vue 3 browser client for the existing Go API. See [client2 architecture](ARCHITECTURE.md#client2-web-application).
+- `client2/`: design mockups for the planned Vue 3 replacement for Client1. See [Client2 architecture](ARCHITECTURE.md#client2-web-application) and the [replacement plan](docs/client2/ROADMAP.md).
 - `api-server/migrations/`: authoritative embedded, ordered PostgreSQL migrations with checksum tracking.
 - `db-server/sql/postgreSQL/`: historical schema/dumps and alternative schemas; do not use these as the current migration mechanism.
 - `Dockerfile.client1`: builds a frontend artifact image. `Dockerfile.apibuild`: builds the client from source by default, or consumes an explicitly selected artifact, and packages it with the API.
@@ -127,7 +127,9 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 
 ## Client2 web application
 
-- Build the new UI in `client2/` with Vue 3, TypeScript and Vite. Keep it independent of WASM and preserve the working client1 build.
+- Keep Client2 development and all required Go API, migration and packaging changes on `codex/client2`. Leave the existing Client1 and API baseline on `codex/project-improvements` unchanged.
+- Build the replacement UI in `client2/` with Vue 3, TypeScript and Vite. Preserve the working Client1 build as a reference during development. The replacement release must work without Client1 or WASM and include its matching API changes.
+- Keep [feature decisions](docs/client2/FEATURES.md) and [design guidance](docs/client2/DESIGN.md) aligned with owner review. Regenerate the mockup register with `./scripts/sync-client2-register.ps1` after editing the feature register and verify with `-Check`.
 - Use Vuetify as the single UI framework. Use its Material Design components, Layout and Grid, shared defaults, utilities and CSS variables. Use Google's official Material Icons. Keep club branding configurable through the existing Appearance settings.
 - Use Vue Router for navigation, Pinia for shared application state and TanStack Vue Query for server data. Keep unsaved form edits local to the editor. Clear account-specific state and cached data on logout or account change.
 - Use the configured API prefix and existing same-origin session cookies. Base visible actions on resource, HTTP method and scope. Keep authorization and ownership checks on the server. Discuss proposed changes to authentication, permissions or API contracts with the owner before implementing them.
