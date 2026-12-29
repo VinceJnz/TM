@@ -7,7 +7,7 @@ import { aliases, md } from 'vuetify/iconsets/md'
 import {
   VAlert, VApp, VAppBar, VAppBarNavIcon, VAutocomplete, VAvatar, VBtn, VCard, VCheckbox, VChip,
   VContainer, VDivider, VIcon, VList, VListItem, VMain, VMenu, VNavigationDrawer,
-  VPagination, VProgressCircular, VSelect, VTextField, VSpacer,
+  VPagination, VProgressCircular, VSelect, VTextField, VTextarea, VSpacer,
 } from 'vuetify/components'
 import '@material-design-icons/font/filled.css'
 import 'vuetify/styles'
@@ -24,7 +24,7 @@ const vuetify = createVuetify({
   components: {
     VAlert, VApp, VAppBar, VAppBarNavIcon, VAutocomplete, VAvatar, VBtn, VCard, VCheckbox, VChip,
     VContainer, VDivider, VIcon, VList, VListItem, VMain, VMenu, VNavigationDrawer,
-    VPagination, VProgressCircular, VSelect, VTextField, VSpacer,
+    VPagination, VProgressCircular, VSelect, VTextField, VTextarea, VSpacer,
   },
   icons: { defaultSet: 'md', aliases, sets: { md } },
   defaults: {
@@ -54,6 +54,8 @@ const router = createRouter({
     { path: '/bookings', component: () => import('./Bookings.vue'), meta: { access: 'member' } },
     { path: '/hire', component: () => import('./Hire.vue'), meta: { access: 'member' } },
     { path: '/admin/events', component: Trips, meta: { access: 'admin' } },
+    { path: '/admin/events/new', component: () => import('./CreateTrip.vue'), meta: { access: 'admin' } },
+    { path: '/admin/events/:id(\\d+)', component: () => import('./TripSetup.vue'), meta: { access: 'admin' } },
     { path: '/:pathMatch(.*)*', redirect: '/trips' },
   ],
 })

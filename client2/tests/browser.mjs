@@ -8,7 +8,7 @@ const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 
 const context = await browser.newContext()
 const origin = 'https://club.example.test'
 const base = origin + '/client2/'
-const root = '../api-server/client2-dist/'
+const root = process.env.CLIENT2_TEST_DIST || '../api-server/client2-dist/'
 const trip = { id: 12, name: 'Travers Valley', description: 'A weekend in the national park.',
   starts_at: '2027-05-01T00:00:00Z', ends_at: '2027-05-02T04:00:00Z', time_zone: 'Pacific/Auckland' }
 const offer = { id: 6, product_id: 7, product_name: 'Hut', variant_name: 'Adult', price_minor: 2500,
@@ -16,6 +16,13 @@ const offer = { id: 6, product_id: 7, product_name: 'Hut', variant_name: 'Adult'
 const user = { user_id: 51, name: 'Sam Example' }
 let active = false
 let admin = true
+let adminWrite = false
+let eventDraft
+let reservations = []
+let stale = true
+let productConflict = true
+let choicesUnavailable = true
+let publishInput
 let write = true
 let expired = false
 let draft
@@ -31,7 +38,7 @@ await context.route('**/*', async route => {
   if (url.origin !== origin) return route.abort()
   if (path.startsWith('/client2/')) {
     const file = path.startsWith('/client2/assets/') ? path.slice('/client2/'.length) : 'index.html'
-    return route.fulfill({ path: root + file })
+    return route.fulfill({ path: join(root, file) })
   }
   if (path === '/client-config.js') return script('window.TM_CONFIG={apiBase:"/custom/v9/"}')
   if (path === '/site-brand.js') return script('window.TM_BRAND={name:"Alpine Club"}')
@@ -55,6 +62,7 @@ await context.route('**/*', async route => {
     { user_id: 51, resource: 'tm2Bookings', access_scope: 'own', access_level: 'GET' },
     ...(write ? [{ user_id: 51, resource: 'tm2Bookings', access_scope: 'own', access_level: 'POST' }] : []),
     ...(admin ? [{ user_id: 51, resource: 'tm2Events', access_scope: 'any', access_level: 'GET' }] : []),
+    ...(adminWrite ? [{ user_id: 51, resource: 'tm2Events', access_scope: 'any', access_level: 'POST' }] : []),
   ])
   if (expired) return route.fulfill({ status: 401 })
   if (endpoint === '/tm2/events') {
@@ -62,7 +70,41 @@ await context.route('**/*', async route => {
       json: [{ ...trip, id: 11, name: 'Lake Rotoiti' }] })
     return send([trip])
   }
-  if (endpoint === '/tm2/events/admin') return send([{ ...trip, state: 'draft', booking_opens_at: trip.starts_at,
+  if (endpoint === '/tm2/events/admin/choices') {
+    if (choicesUnavailable) {
+      choicesUnavailable = false
+      return route.fulfill({ status: 503 })
+    }
+    return send({ leaders: [{ id: 7, name: 'Alex Example' }], committees: [{ id: 9, name: 'Club committee' }],
+      products: [{ id: 25, name: 'Lodge', variants: [{ id: 81, name: 'Single bunk' }] }],
+      questionnaires: [{ id: 39, name: 'Alpine questions v3' }] })
+  }
+  if (endpoint === '/tm2/events/admin' && req.method() === 'POST') {
+    eventDraft = { ...req.postDataJSON(), state: 'draft', id: 33, version: 1 }
+    return route.fulfill({ status: 201, json: { id: 33 } })
+  }
+  if (endpoint === '/tm2/events/admin/33/products') {
+    if (req.method() === 'GET') return send(reservations)
+    if (productConflict) {
+      productConflict = false
+      return route.fulfill({ status: 409, json: { error: { code: 'event_product_conflict' } } })
+    }
+    const input = req.postDataJSON()
+    reservations = [{ ...input, id: input.product_id, name: 'Lodge', reserved_dates: 3 }]
+    return route.fulfill({ status: 201, json: { reserved_dates: 3 } })
+  }
+  if (endpoint === '/tm2/events/admin/33/publish') {
+    publishInput = req.postDataJSON()
+    if (stale) {
+      stale = false
+      eventDraft.version++
+      return route.fulfill({ status: 409, json: { error: { code: 'stale_record' } } })
+    }
+    eventDraft.state = 'published'
+    eventDraft.questionnaire_revision_id = publishInput.questionnaire_revision_id
+    return route.fulfill({ status: 204 })
+  }
+  if (endpoint === '/tm2/events/admin') return send(eventDraft ? [eventDraft] : [{ ...trip, state: 'draft', booking_opens_at: trip.starts_at,
     booking_closes_at: trip.ends_at }])
   if (endpoint === '/tm2/events/12/booking-form') return send({ id: 12, starts_on: '2027-05-01',
     ends_on: '2027-05-03', questionnaire_revision_id: 14,
@@ -87,12 +129,79 @@ await context.route('**/*', async route => {
 const page = await context.newPage()
 context.setDefaultTimeout(5000)
 const button = (name, p = page) => p.getByRole('button', { name, exact: true })
-async function checkWidth(p, width) {
+async function checkWidth(p, width, section = 'c2') {
   await p.setViewportSize({ width, height: 840 })
+  await p.evaluate(() => window.scrollTo(0, 0))
   await p.evaluate(() => document.fonts.ready)
   await p.waitForTimeout(400)
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'overflow ' + width)
-  if (process.env.CLIENT2_SCREENSHOTS) await p.screenshot({ path: join(tmpdir(), 'tm-c2-' + width + '.png') })
+  if (process.env.CLIENT2_SCREENSHOTS) await p.screenshot({ path: join(tmpdir(), 'tm-' + section + '-' + width + '.png'), fullPage: true })
+}
+async function choose(label, name) {
+  await page.locator('.v-field').filter({ hasText: label }).first().click()
+  await page.getByRole('option', { name, exact: true }).click()
+}
+async function confirmAction(label) {
+  page.once('dialog', dialog => dialog.accept())
+  await button(label).click()
+}
+async function checkTripAdmin() {
+  await page.goto(base + 'admin/events')
+  await page.getByText('Booking window', { exact: true }).click()
+  assert.equal(await page.getByText('Create trip', { exact: true }).count(), 0)
+  await page.goto(base + 'admin/events/new')
+  await page.getByText(/read-only access/).waitFor()
+  assert.equal(await button('Save trip draft').count(), 0)
+  adminWrite = true
+  choicesUnavailable = true
+  await page.goto(base + 'admin/events')
+  await page.getByText('Create trip', { exact: true }).click()
+  await button('Retry').click()
+  await page.getByLabel('Trip name').fill('Winter weekend')
+  await choose('Trip leader', 'Alex Example')
+  await choose('Committee', 'Club committee')
+  const values = ['2032-07-02T18:00', '2032-07-04T17:00', '2032-05-01T08:00', '2032-07-01T12:00', '2032-06-29T17:00']
+  for (const [i, value] of values.entries()) await page.locator('input[type=datetime-local]').nth(i).fill(value)
+  await page.getByLabel('Late penalty (%)').fill('12.35')
+  for (const width of [320, 390, 768, 1200]) await checkWidth(page, width, 'create')
+  await button('Save trip draft').click()
+  await page.getByText('Reserved products', { exact: true }).waitFor()
+  assert.equal(eventDraft.starts_at, '2032-07-02T18:00:00+12:00')
+  assert.equal(eventDraft.ends_at, '2032-07-04T17:00:00+12:00')
+  assert.equal(eventDraft.leader_user_id, 7)
+  assert.equal(eventDraft.committee_group_id, 9)
+  assert.equal(eventDraft.response_retention_months, 6)
+  assert.equal(eventDraft.cancellation_penalty_bps, 1235)
+  assert.ok(await button('Publish trip').isDisabled())
+  await choose('Product', 'Lodge')
+  await choose('Available variants', 'Single bunk')
+  await page.keyboard.press('Escape')
+  await confirmAction('Reserve product')
+  await page.getByText(/already assigned/).waitFor()
+  await confirmAction('Reserve product')
+  await page.getByText(/3 dates · Required/).waitFor()
+  assert.deepEqual(reservations[0].variant_ids, [81])
+  assert.equal(reservations[0].id, 25)
+  await choose('Questionnaire revision', 'Alpine questions v3')
+  for (const width of [320, 390, 768, 1200]) await checkWidth(page, width, 'setup')
+  await confirmAction('Publish trip')
+  await page.getByText(/This trip changed/).waitFor()
+  assert.ok(await button('Publish trip').isDisabled())
+  assert.deepEqual(publishInput, { questionnaire_revision_id: 39, version: 1 })
+  await page.getByText('Alpine questions v3', { exact: true }).first().waitFor()
+  await confirmAction('Reload trip')
+  await choose('Questionnaire revision', 'Alpine questions v3')
+  await confirmAction('Publish trip')
+  await page.getByText(/Trip published/).waitFor()
+  assert.deepEqual(publishInput, { questionnaire_revision_id: 39, version: 2 })
+  await page.getByText('published', { exact: true }).waitFor()
+  assert.equal(await button('Publish trip').count(), 0)
+  adminWrite = false
+  eventDraft.state = 'draft'
+  await page.reload()
+  await page.getByText('Reserved products', { exact: true }).waitFor()
+  assert.equal(await button('Publish trip').count(), 0)
+  assert.equal(await button('Reserve product').count(), 0)
 }
 try {
   await page.goto(base)
@@ -154,8 +263,7 @@ try {
   assert.equal(hire.price_minor, 2500)
   await page.goto(base + 'bookings')
   await page.getByText('NZ$50.00').waitFor()
-  await page.goto(base + 'admin/events')
-  await page.getByText('Booking window', { exact: true }).click()
+  await checkTripAdmin()
   admin = write = false
   await page.reload()
   await page.getByText('Access unavailable').waitFor()

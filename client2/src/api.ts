@@ -9,9 +9,11 @@ declare global {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number) {
+  code?: string
+  constructor(status: number, code?: string) {
     super('Request failed')
     this.status = status
+    this.code = code
   }
 }
 
@@ -32,7 +34,8 @@ export async function request(path: string, signal?: AbortSignal, body?: unknown
         (!path.startsWith('/auth/') || path === '/auth/menuList/' || path === '/auth/logout/')) {
       window.dispatchEvent(new Event('tm-session-expired'))
     }
-    throw new ApiError(response.status)
+    const problem = await response.json().catch(() => null)
+    throw new ApiError(response.status, problem?.error?.code)
   }
   return response
 }

@@ -71,6 +71,7 @@ onMounted(session.refresh)
             <span v-if="narrow || !rail">{{ link.to === '/trips' ? 'Member' : 'Administration' }}</span>
           </div>
           <v-list-item :to="link.to" :title="link.title" :aria-label="link.title"
+            :active="route.path === link.to || route.path.startsWith(link.to + '/')"
             :prepend-icon="link.icon" rounded="lg" color="primary" />
         </template>
       </v-list>

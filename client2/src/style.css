@@ -26,6 +26,13 @@ p { line-height: 1.55; }
 .stack, .sign-in form { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); }
 .filters { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(195px,1fr); gap: 16px; align-items: center; margin: 20px 0; }
 .stack .filters { margin: 0; }
+.schedule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+}
+.schedule-grid > * { min-width: 0; }
+.schedule-grid input[type=datetime-local] { width: 100%; min-width: 0; }
 fieldset { min-width: 0; border: 0; }
 .sign-in.v-card { max-width: 490px; margin: 3vh auto; }
 .scenery, .hero { background: url('./alpine.svg') center right / cover; }
@@ -51,6 +58,8 @@ summary { cursor: pointer; font-weight: 600; }
 dl { display: grid; gap: 8px 22px; grid-template-columns: auto minmax(0,1fr); }
 dt { font-weight: 600; }
 @media (max-width: 650px) {
+  .trip-facts { grid-template-columns: 1fr; gap: 2px; }
+  .trip-facts dd { margin-bottom: 8px; }
   .workspace.v-container { padding: 16px 12px; }
   .identity { font-size: 17px; margin-left: 2px; gap: 6px; }
   .hero { padding: 24px 16px; background-position: 72% center; background-image: linear-gradient(90deg,#093639de,#09363955),url('./alpine.svg'); }

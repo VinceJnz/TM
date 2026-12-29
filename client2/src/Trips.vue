@@ -53,7 +53,9 @@ function close() {
     <header :class="admin ? 'mb-5' : 'hero'">
       <div class="eyebrow">{{ admin ? 'Administration' : 'Club programme' }}</div>
       <h1>{{ admin ? 'Manage trips' : 'Explore trips' }}</h1>
-      <p>{{ admin ? 'Review event dates, booking windows and publication status.' : 'Upcoming trips open for booking' }}</p>
+      <p>{{ admin ? 'Review trip dates, booking windows and publication status.' : 'Upcoming trips open for booking' }}</p>
+      <v-btn v-if="admin && session.canManageTrips" class="mt-4" color="primary" prepend-icon="add"
+        :to="{ path: '/admin/events/new', query: route.query }">Create trip</v-btn>
     </header>
     <div class="filters">
       <v-text-field label="Search trips" prepend-inner-icon="search" clearable
@@ -109,7 +111,12 @@ function close() {
               <p class="description">{{ item.description }}</p>
             </details>
           </div>
-          <v-chip v-if="admin" color="primary">{{ item.state }}</v-chip>
+          <template v-if="admin">
+            <v-chip color="primary">{{ item.state }}</v-chip>
+            <v-btn color="primary" variant="tonal" :to="{ path: '/admin/events/' + item.id, query: route.query }">
+              {{ session.canManageTrips && item.state === 'draft' ? 'Set up trip' : 'Review trip' }}
+            </v-btn>
+          </template>
           <v-btn v-else variant="tonal" color="primary" :to="'/trips/' + item.id" target="_blank" rel="noopener"
             :aria-label="'View ' + item.name + ' in a new tab'" append-icon="open_in_new">View trip</v-btn>
         </v-card>

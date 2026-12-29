@@ -15,6 +15,7 @@ export const useSession = defineStore('session', () => {
   const memberAccess = computed(() => permits(grants.value, 'tm2Bookings', 'GET', 'own'))
   const canBook = computed(() => permits(grants.value, 'tm2Bookings', 'POST', 'own'))
   const adminAccess = computed(() => permits(grants.value, 'tm2Events', 'GET', 'any'))
+  const canManageTrips = computed(() => adminAccess.value && permits(grants.value, 'tm2Events', 'POST', 'any'))
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('tm-session') : null
 
   function clear(next: 'guest' | 'failed' | 'loading') {
@@ -82,5 +83,5 @@ export const useSession = defineStore('session', () => {
     if (!document.hidden && user.value) void refresh()
   })
   if (channel) channel.onmessage = () => { clear('loading'); void refresh() }
-  return { user, state, memberAccess, canBook, adminAccess, signOutError, signingOut, refresh, signOut, signedIn }
+  return { user, state, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
 })
