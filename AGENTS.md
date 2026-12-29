@@ -28,6 +28,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - `client1/app/`: Core app utilitites
 - `client1/service/` and `client1/app/api/`: booking cache and API adapter; API DTOs sit below the service to avoid import cycles.
 - `client1/views/`: DOM-based views; `client1/app/`: application state, events, and HTTP processing.
+- `client2/` (planned): independent Vue 3 browser client for the existing Go API. See [client2 architecture](ARCHITECTURE.md#client2-web-application).
 - `api-server/migrations/`: authoritative embedded, ordered PostgreSQL migrations with checksum tracking.
 - `db-server/sql/postgreSQL/`: historical schema/dumps and alternative schemas; do not use these as the current migration mechanism.
 - `Dockerfile.client1`: builds a frontend artifact image. `Dockerfile.apibuild`: builds the client from source by default, or consumes an explicitly selected artifact, and packages it with the API.
@@ -124,6 +125,15 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - Migration 0034 also requires edit versions for security group definitions, grants, and memberships. Regenerate the API and WASM contracts when changing their DTOs.
 - Do not delete bookings, users, payment history, or refund history to simplify referential-integrity problems.
 
+## Client2 web application
+
+- Build the new UI in `client2/` with Vue 3, TypeScript and Vite. Keep it independent of WASM and preserve the working client1 build.
+- Use Vuetify as the single UI framework. Use its Material Design components, Layout and Grid, shared defaults, utilities and CSS variables. Use Google's official Material Icons. Keep club branding configurable through the existing Appearance settings.
+- Use Vue Router for navigation, Pinia for shared application state and TanStack Vue Query for server data. Keep unsaved form edits local to the editor. Clear account-specific state and cached data on logout or account change.
+- Use the configured API prefix and existing same-origin session cookies. Base visible actions on resource, HTTP method and scope. Keep authorization and ownership checks on the server. Discuss proposed changes to authentication, permissions or API contracts with the owner before implementing them.
+- Use open-source dependencies and assets with no required licence fees or subscriptions. Prefer MIT, Apache 2.0, BSD or ISC. Self-host fonts and icons. Review direct and transitive licences on addition or upgrade, retain required notices, and discuss exceptions or costs with the owner in advance.
+- Verify responsive layouts at desktop and narrow widths, keyboard navigation, focus visibility and permission-dependent actions. Report client2 checks separately from client1 WASM checks.
+
 ## WASM frontend
 
 - Match existing capability names case-insensitively when seeding Appearance grants on adopted databases. Keep Appearance publication behind the dedicated siteAppearance any-scope capability. Validate typed settings and image uploads before appending a revision. Preserve the user's edit version on conflicts.
@@ -143,7 +153,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 
 - In the member Trip List, keep the selected month, trip type, and grade in the schedule URL. Apply the filters to the full result before pagination. Keep participant rosters lazy and under the existing report access policy.
 
-- Keep browser code in `client1/`; preserve compatibility with both configured Go and TinyGo builds when changing shared frontend paths.
+- Keep WASM browser code in `client1/`; preserve compatibility with both configured Go and TinyGo builds when changing shared frontend paths.
 - Use `httpProcessor.FindAPIError` for typed API errors in WASM. The pinned TinyGo toolchain lacks the interface reflection needed by `errors.As`.
 - Use the existing view, event, and HTTP abstractions before adding alternatives. Keep validation that protects data integrity on the server as well as in the UI.
 - Release `js.Func` callbacks and remove event listeners when their owning view is destroyed. Handle fetch failures, response-body failures, and cancellation without leaving blocked waits.

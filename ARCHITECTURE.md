@@ -10,8 +10,9 @@ if this guide drifts; update the guide when resolving that drift.
 
 ## Quick context for a new session
 
-- This is a **layered Go monolith with a Go/TinyGo WASM browser client**, backed by
-  PostgreSQL. A microservice or JavaScript-framework rewrite is not an agreed goal.
+- The **layered Go monolith** serves the current Go/TinyGo WASM client (`client1/`)
+  and uses PostgreSQL. The owner approved a separate [Vue client](#client2-web-application)
+  for the same API. Implementation and cutover are pending.
 - HTTP handlers own transport; stores own SQL; services coordinate business rules
   and transactions. Read-only handlers may call a store directly.
 - Ordinary resources have largely migrated to stores/services. Authentication
@@ -59,6 +60,7 @@ durable database state.
 | [`client1/app/`](client1/app/) | Browser application state, transport, generated API DTOs, events and callback ownership |
 | [`client1/service/`](client1/service/) | Browser booking cache and API-facing coordination |
 | [`client1/views/`](client1/views/) | DOM views and shared form/dialog/action helpers |
+| `client2/` (planned) | Vue 3 and TypeScript single-page application using the existing Go API |
 | [`api-server/static/`](api-server/static/) | Browser bootstrap, styles, runtime configuration integration and packaged WASM assets |
 
 The repository root is not a Go module. `api-server/` and `client1/` are separate
@@ -336,7 +338,7 @@ Administrative record selectors restore IDs after populating their options. A mi
 
 The client uses Go/TinyGo plus `syscall/js`, not a separate SPA framework. Runtime
 `/client-config.js` supplies the API prefix; requests use the current origin rather
-than a compiled localhost address. Browser code belongs in `client1/`; do not hand-edit
+than a compiled localhost address. WASM browser code belongs in `client1/`; do not hand-edit
 generated WASM or the compiler-supplied `wasm_exec.js`.
 
 Both Docker build paths pass `-no-debug` to TinyGo. The API image packages
@@ -453,6 +455,49 @@ separately from missing participant details. Participants remain visible in
 read-only mode. The API enforces booking and
 participant write restrictions, including when a full refund leaves a zero balance.
 
+## Client2 web application
+
+**Decision accepted 29 December 2026. Implementation pending.** Develop `client2/`
+alongside `client1/` so the current application remains available as a working
+reference. Client2 has no WASM dependency. The current Docker packaging and
+release checks still target client1.
+
+| Responsibility | Agreed choice |
+|---|---|
+| Browser application | Vue 3 single-page application with TypeScript |
+| Development and build | Vite, producing static HTML, JavaScript, CSS and assets without a Node.js production runtime |
+| Design and layout | Vuetify Material Design components, Layout and Grid, shared component defaults, utilities and CSS variables |
+| Icons | Google's official [Material Icons](https://developers.google.com/fonts/docs/material_icons), self-hosted |
+| Navigation | Vue Router |
+| Shared application state | Pinia for session presentation, capabilities and UI preferences |
+| Server data | TanStack Vue Query for fetching, caching and invalidation |
+
+Use one set of responsive layouts and component defaults so screens share
+spacing, typography, navigation behaviour and form controls. Map the existing
+published Appearance settings to the Vuetify theme and preserve usable defaults
+when branding is unavailable. Specific page layouts and the theme mapping remain
+open design work.
+
+**Session and permissions.** Serve both clients on the same HTTPS origin to
+reuse the host-only, HTTP-only session cookie. Use the API prefix supplied by
+`/client-config.js`. Relative to that prefix, `GET /auth/status` reports sign-in
+state, `GET /auth/menuUser/` provides menu identity and `GET /auth/menuList/`
+returns the signed-in user's capabilities. Use `POST /auth/logout/` to end the
+session. Clear user-specific state and cached responses when the session ends
+or the account changes.
+
+Preserve email OTP, password plus OTP and Google OAuth. Use resource, method
+and scope to present navigation and actions. The API remains responsible for
+ownership, authorization and business rules. Discuss any proposed change to
+authentication, permissions or API contracts with the owner before implementation.
+
+**Licensing.** Require open-source software and assets with no mandatory licence
+fees or subscriptions. Vue, Vite, Vuetify, Vue Router, Pinia and TanStack Query
+use MIT licences. TypeScript and Google Material Icons use Apache 2.0. Review
+the actual versions and transitive dependencies when selected and on upgrades.
+Bundle fonts and icons locally and retain required copyright, licence and
+attribution notices. Discuss exceptions or costs with the owner in advance.
+
 ## 6. Docker, runtime configuration and release operations
 
 Default [`Dockerfile.apibuild`](Dockerfile.apibuild)/Compose builds compile the frontend
@@ -532,6 +577,8 @@ The disposable release smoke workflow checks appearance permissions, contrast va
 | TM-11 | Standard members can read the global redacted roster | Explicit owner decision; retain hidden-profile protections and booking ownership |
 | TM-12 | Keep test delivery/payment flags explicit | Testing must not accidentally contact real recipients or accept live payment activity |
 | TM-13 | Declare backward-compatible expansions explicitly | Enable verified application rollback across compatible migrations while preserving required checksum checks and coordinated cutovers for other changes |
+| TM-14 | Build [client2](#client2-web-application) alongside client1 with Vue and Vuetify | Standardize responsive layouts and controls while reusing the Go API, sessions and capability model. TM-09 and TM-10 continue to govern client1. |
+| TM-15 | Use open-source client2 dependencies and assets without required licence fees | Keep the UI deployable without a subscription and review licences as dependencies change. |
 
 ## 8. Completed changes versus remaining limitations
 
