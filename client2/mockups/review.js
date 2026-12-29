@@ -67,7 +67,7 @@ window.createFeatureReview = function({esc,btn,link,strip,block,intro,tag,downlo
    section('Client1 assessment','<strong>'+esc(r.carry)+'</strong>'+(r.source==='—'?'<p>No equivalent current screen identified.</p>':'<p>Under <code>client1/views/</code></p>'+r.source.split(' ').map(v=>'<code>'+esc(v)+'</code>').join(' · ')))+
    section('Dependencies','<div class="depbuttons">'+dep+'</div>')+
    (blocked.length?'<p class="attentionbox" role="status">Scheduled later than this feature · '+blocked.map(x=>x.id).join(', ')+'</p>':'')+
-   section('Delivery status',r.phase==='Retired'?'Previously retired. No Client2 work proposed.':'Client2 implementation and production verification pending.')+'</div>'+
+   section('Delivery status',r.phase==='Retired'?'Previously retired. No Client2 work proposed.':'Production acceptance pending. Mockup coverage describes design examples only.')+'</div>'+
    '<div class="decisionbox"><h3>Owner review</h3><p>'+esc(r.question)+'</p>'+
    (r.phase==='Retired'?hintText('Historical record. This feature is excluded from the review queue.'):
    select('Release decision','answer',choices,d.decision)+select('Priority','rank',priorities,d.priority)+

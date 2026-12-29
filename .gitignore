@@ -14,5 +14,7 @@ log*.txt
 *.zip
 *.tar
 *.gz
+/client2/node_modules/
+/api-server/client2-dist/
 data/gmail-tokens/
 data/gmail-credentials/

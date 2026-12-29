@@ -1,0 +1,86 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { useQueryClient } from '@tanstack/vue-query'
+import { ApiError, json, request } from './api'
+import { permits, type Grant, type Member } from './domain'
+
+export const useSession = defineStore('session', () => {
+  const cache = useQueryClient()
+  const user = ref<Member | null>(null)
+  const grants = ref<Grant[]>([])
+  const state = ref<'loading' | 'guest' | 'ready' | 'failed'>('loading')
+  const signingOut = ref(false)
+  const signOutError = ref(false)
+  let current: AbortController | undefined
+  const memberAccess = computed(() => permits(grants.value, 'tm2Bookings', 'GET', 'own'))
+  const canBook = computed(() => permits(grants.value, 'tm2Bookings', 'POST', 'own'))
+  const adminAccess = computed(() => permits(grants.value, 'tm2Events', 'GET', 'any'))
+  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('tm-session') : null
+
+  function clear(next: 'guest' | 'failed' | 'loading') {
+    current?.abort()
+    cache.clear()
+    user.value = null
+    grants.value = []
+    state.value = next
+    signOutError.value = false
+  }
+
+  async function refresh() {
+    if (signingOut.value) return
+    current?.abort()
+    const controller = new AbortController()
+    current = controller
+    const signal = controller.signal
+    try {
+      const status = await json<{ authenticated: boolean; user: Member | null }>('/auth/status', signal)
+      if (signal.aborted) return
+      if (!status.authenticated) return clear('guest')
+      const account = status.user
+      if (!account || !Number.isSafeInteger(account.user_id) || account.user_id <= 0) throw Error()
+      if (user.value && user.value.user_id !== account.user_id) {
+        cache.clear()
+        user.value = null
+        grants.value = []
+        state.value = 'loading'
+      }
+      const items = await json<Grant[]>('/auth/menuList/', signal)
+      if (signal.aborted) return
+      if (!Array.isArray(items) || items.some(g => g.user_id !== account.user_id)) throw Error()
+      if (JSON.stringify(grants.value) !== JSON.stringify(items)) cache.clear()
+      user.value = account
+      grants.value = items
+      state.value = 'ready'
+    } catch (error) {
+      if (!signal.aborted) clear(error instanceof ApiError && error.status === 401 ? 'guest' : 'failed')
+    }
+  }
+
+  async function signOut() {
+    signingOut.value = true
+    signOutError.value = false
+    current?.abort()
+    try {
+      await request('/auth/logout/', undefined, {})
+      clear('guest')
+      channel?.postMessage('signed-out')
+    } catch {
+      signOutError.value = !!user.value
+    } finally {
+      signingOut.value = false
+    }
+  }
+
+  async function signedIn() {
+    await refresh()
+    if (user.value) channel?.postMessage('signed-in')
+  }
+
+  window.addEventListener('tm-session-expired', () => clear('guest'))
+  window.addEventListener('pageshow', event => { if (event.persisted) void refresh() })
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && user.value) void refresh()
+  })
+  if (channel) channel.onmessage = () => { clear('loading'); void refresh() }
+  return { user, state, memberAccess, canBook, adminAccess, signOutError, signingOut, refresh, signOut, signedIn }
+})

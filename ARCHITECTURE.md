@@ -12,7 +12,7 @@ if this guide drifts; update the guide when resolving that drift.
 
 - The **layered Go monolith** serves the current Go/TinyGo WASM client (`client1/`)
   and uses PostgreSQL. The owner approved a [Vue replacement](#client2-web-application)
-  with the required Go API changes. Implementation and cutover are pending.
+  with the required Go API changes. Development has started. Cutover is pending.
 - HTTP handlers own transport; stores own SQL; services coordinate business rules
   and transactions. Read-only handlers may call a store directly.
 - Ordinary resources have largely migrated to stores/services. Authentication
@@ -60,7 +60,7 @@ durable database state.
 | [`client1/app/`](client1/app/) | Browser application state, transport, generated API DTOs, events and callback ownership |
 | [`client1/service/`](client1/service/) | Browser booking cache and API-facing coordination |
 | [`client1/views/`](client1/views/) | DOM views and shared form/dialog/action helpers |
-| `client2/` | Interactive design mockups for the planned Vue 3 and TypeScript replacement |
+| `client2/` | Vue 3 and TypeScript application in development and its separate design mockups |
 | [`api-server/static/`](api-server/static/) | Browser bootstrap, styles, runtime configuration integration and packaged WASM assets |
 
 The repository root is not a Go module. `api-server/` and `client1/` are separate
@@ -457,11 +457,18 @@ participant write restrictions, including when a full refund leaves a zero balan
 
 ## Client2 web application
 
-**Replacement decision, 30 December 2026. Implementation pending.** Client2
+**Replacement decision, 30 December 2026. Development in progress.** Client2
 will replace Client1. Develop the UI and required Go API changes together on
 `codex/client2`. Preserve the Client1 and API baseline on
 `codex/project-improvements`. Keep the existing build as a reference during
 development. Current Docker packaging and release checks still target Client1.
+
+The [first working Client2 build](client2/README.md) uses Vite and Vue Router
+history under `/client2/`. The Go server serves the shell and hashed assets from
+`./client2-dist` separately from the existing static handler. A development
+Compose overlay can mount this build read-only. The application uses the
+existing identity, grants and TM2 endpoints. The root URL remains unchanged
+until the replacement is ready.
 
 Ship the replacement UI and matching server as one tested release. Every
 supported task must work without the old UI or WASM. Preserve existing data,

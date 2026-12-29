@@ -1,0 +1,16 @@
+# Optional development overlay. Build Client2 locally before starting the API.
+x-client2: &client2
+  type: bind
+  source: ./api-server/client2-dist
+  target: /app/client2-dist
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  apiserver:
+    volumes: [*client2]
+  apiserver-debug:
+    volumes: [*client2]
+  apiserver-interactive:
+    volumes: [*client2]

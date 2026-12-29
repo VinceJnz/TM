@@ -1,0 +1,192 @@
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+
+// All network requests are intercepted. Use only fictional data in this test.
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' })
+const context = await browser.newContext()
+const origin = 'https://club.example.test'
+const base = origin + '/client2/'
+const root = '../api-server/client2-dist/'
+const trip = { id: 12, name: 'Travers Valley', description: 'A weekend in the national park.',
+  starts_at: '2027-05-01T00:00:00Z', ends_at: '2027-05-02T04:00:00Z', time_zone: 'Pacific/Auckland' }
+const offer = { id: 6, product_id: 7, product_name: 'Hut', variant_name: 'Adult', price_minor: 2500,
+  currency: 'NZD', charge_unit: 'night', required_per_participant: true }
+const user = { user_id: 51, name: 'Sam Example' }
+let active = false
+let admin = true
+let write = true
+let expired = false
+let draft
+let hire
+const faults = []
+context.on('page', page => page.on('pageerror', e => faults.push(e.message)))
+await context.route('**/*', async route => {
+  const req = route.request()
+  const url = new URL(req.url())
+  const path = url.pathname
+  const send = json => route.fulfill({ json })
+  const script = body => route.fulfill({ contentType: 'application/javascript', body })
+  if (url.origin !== origin) return route.abort()
+  if (path.startsWith('/client2/')) {
+    const file = path.startsWith('/client2/assets/') ? path.slice('/client2/'.length) : 'index.html'
+    return route.fulfill({ path: root + file })
+  }
+  if (path === '/client-config.js') return script('window.TM_CONFIG={apiBase:"/custom/v9/"}')
+  if (path === '/site-brand.js') return script('window.TM_BRAND={name:"Alpine Club"}')
+  if (path === '/site-theme.css') return route.fulfill({ contentType: 'text/css', body: ':root{--tm-primary:#096b60}' })
+  const endpoint = path.replace(/^\/custom\/v9/, '')
+  if (endpoint === '/auth/status') return send({ authenticated: active, user: active ? user : null })
+  if (endpoint === '/auth/login') return route.fulfill({ status: 202, body: 'OTP sent' })
+  if (endpoint === '/auth/forgot-password') return route.fulfill({ status: 202 })
+  if (endpoint === '/auth/reset-password') return route.fulfill({ status: 204 })
+  if (endpoint === '/auth/login-password') {
+    if (!req.postDataJSON().user_password) return route.fulfill({ status: 400 })
+    return send({ status: 'otp_sent' })
+  }
+  if (endpoint === '/auth/verify-otp' || endpoint === '/auth/verify-password-otp') {
+    if (!req.postDataJSON().token) return route.fulfill({ status: 400 })
+    active = true
+    return send({ status: 'logged_in' })
+  }
+  if (endpoint === '/auth/logout/') { active = false; return route.fulfill({ status: 202 }) }
+  if (endpoint === '/auth/menuList/') return send([
+    { user_id: 51, resource: 'tm2Bookings', access_scope: 'own', access_level: 'GET' },
+    ...(write ? [{ user_id: 51, resource: 'tm2Bookings', access_scope: 'own', access_level: 'POST' }] : []),
+    ...(admin ? [{ user_id: 51, resource: 'tm2Events', access_scope: 'any', access_level: 'GET' }] : []),
+  ])
+  if (expired) return route.fulfill({ status: 401 })
+  if (endpoint === '/tm2/events') {
+    if (url.searchParams.get('after') === '0') return route.fulfill({ headers: { 'X-Next-Cursor': '11' },
+      json: [{ ...trip, id: 11, name: 'Lake Rotoiti' }] })
+    return send([trip])
+  }
+  if (endpoint === '/tm2/events/admin') return send([{ ...trip, state: 'draft', booking_opens_at: trip.starts_at,
+    booking_closes_at: trip.ends_at }])
+  if (endpoint === '/tm2/events/12/booking-form') return send({ id: 12, starts_on: '2027-05-01',
+    ends_on: '2027-05-03', questionnaire_revision_id: 14,
+    questions: [{ key: 'note', label: 'Trip note', type: 'text', required: true }] })
+  if (endpoint === '/tm2/events/12/participant-offers') return send([offer])
+  if (endpoint === '/tm2/booking-participants') return send([{ id: 52, name: 'Rob Example' }])
+  if (endpoint === '/tm2/events/12/bookings') {
+    draft = req.postDataJSON()
+    return send({ booking_id: 17, amount_minor: 5000, currency: 'NZD' })
+  }
+  if (endpoint === '/tm2/direct-offers') return send([offer])
+  if (endpoint === '/tm2/bookings/direct') {
+    hire = req.postDataJSON()
+    return send({ booking_id: 18, amount_minor: 2500, currency: 'NZD' })
+  }
+  if (endpoint === '/tm2/bookings') return send([{ id: 17, event_id: 12, title: trip.name,
+    state: 'draft', start_date: '2027-05-01', end_date: '2027-05-03', amount_minor: 5000, currency: 'NZD' }])
+  faults.push(path)
+  return route.fulfill({ status: 404 })
+})
+
+const page = await context.newPage()
+context.setDefaultTimeout(5000)
+const button = (name, p = page) => p.getByRole('button', { name, exact: true })
+async function checkWidth(p, width) {
+  await p.setViewportSize({ width, height: 840 })
+  await p.evaluate(() => document.fonts.ready)
+  await p.waitForTimeout(400)
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'overflow ' + width)
+  if (process.env.CLIENT2_SCREENSHOTS) await p.screenshot({ path: join(tmpdir(), 'tm-c2-' + width + '.png') })
+}
+try {
+  await page.goto(base)
+  await page.getByLabel('Username or email').fill('test@example.invalid')
+  await button('Send sign-in code').click()
+  await page.getByLabel('Email code').fill('synthetic')
+  await button('Sign in').click()
+  await page.getByText('Travers Valley').waitFor()
+  await page.getByText('Manage trips').waitFor()
+  for (const w of [1200, 768, 390, 320]) await checkWidth(page, w)
+  await page.setViewportSize({ width: 1200, height: 840 })
+  await page.getByRole('textbox', { name: 'Search trips' }).fill('Travers')
+  await page.getByText('Lake Rotoiti').waitFor({ state: 'detached' })
+  const opened = context.waitForEvent('page')
+  await page.getByRole('link', { name: /View Travers/ }).click()
+  const tab = await opened
+  await button('Make a booking', tab).click()
+  await tab.getByLabel('Trip note', { exact: false }).fill('First')
+  await tab.locator('.v-select').filter({ hasText: 'Hut' }).first().click()
+  await tab.getByRole('option', { name: /Adult/ }).click()
+  await button('Add person', tab).click()
+  const lookup = tab.getByRole('combobox', { name: 'Find a club account' })
+  await lookup.fill('Rob')
+  await tab.getByRole('option', { name: 'Rob Example' }).waitFor()
+  await lookup.press('ArrowDown')
+  await tab.locator('[role=option]:focus').waitFor()
+  await tab.keyboard.press('Enter')
+  await tab.locator('.v-select').filter({ hasText: 'Hut' }).nth(1).click()
+  await tab.getByRole('option', { name: /Adult/ }).click()
+  await tab.getByLabel('Trip note').nth(1).fill('Second')
+  await button('Add person', tab).click()
+  await tab.locator('.v-select').filter({ hasText: 'Participant type' }).last().click()
+  await tab.getByRole('option', { name: 'Guest' }).click()
+  await tab.getByLabel('Guest name').fill('Fictional guest')
+  await tab.getByLabel('Birth date').fill('1990-01-01')
+  await button('Check guest rates', tab).click()
+  await tab.locator('.v-select').filter({ hasText: 'Hut' }).nth(2).click()
+  await tab.getByRole('option', { name: /Adult/ }).click()
+  await tab.getByLabel('Trip note').nth(2).fill('Third')
+  await button('Save draft', tab).click()
+  await tab.getByText(/Booking #17 saved/).waitFor()
+  assert.equal(draft.questionnaire_revision_id, 14)
+  assert.equal(draft.people[0].choices[0].price_minor, 2500)
+  assert.equal(draft.people[0].account_id, user.user_id)
+  assert.equal(draft.people[1].account_id, 52)
+  assert.equal(draft.people[2].display_name, 'Fictional guest')
+  assert.equal(draft.people[2].account_id, undefined)
+  assert.deepEqual(draft.people.map(p => p.answers.note), ['First', 'Second', 'Third'])
+  await button('Close', tab).click()
+  await page.getByText('Equipment hire', { exact: true }).first().click()
+  await button('Select').click()
+  const prompt = page.waitForEvent('dialog')
+  const cancel = button('Close').click()
+  await (await prompt).dismiss()
+  await cancel
+  await button('Save draft').click()
+  await page.getByText(/Booking #18 saved/).waitFor()
+  assert.equal(hire.variant_id, 6)
+  assert.equal(hire.price_minor, 2500)
+  await page.goto(base + 'bookings')
+  await page.getByText('NZ$50.00').waitFor()
+  await page.goto(base + 'admin/events')
+  await page.getByText('Booking window', { exact: true }).click()
+  admin = write = false
+  await page.reload()
+  await page.getByText('Access unavailable').waitFor()
+  await page.goto(base + 'trips/12')
+  await page.getByRole('heading', { name: trip.name }).waitFor()
+  assert.equal(await button('Make a booking').count(), 0)
+  await button('Account menu').click()
+  await page.getByText('Sign out', { exact: true }).click()
+  await page.getByLabel('Username or email').waitFor()
+  assert.equal(active, false)
+  await button('Use password and code').click()
+  await button('Forgot password?').click()
+  await page.getByLabel('Email address').fill('test@example.invalid')
+  await button('Send reset code').click()
+  await page.getByLabel('Email code').fill('synthetic')
+  await page.getByLabel('New password').fill('fictional-demo')
+  await button('Reset password').click()
+  await page.getByLabel('Password', { exact: true }).fill('fictional-demo')
+  await button('Send sign-in code').click()
+  await page.getByLabel('Email code').fill('synthetic')
+  await button('Sign in').click()
+  await page.getByRole('heading', { name: trip.name }).waitFor()
+  expired = true
+  await page.goto(base + 'bookings')
+  await page.getByLabel('Username or email').waitFor()
+  assert.equal(await page.getByText('NZ$50.00').count(), 0)
+  assert.deepEqual(faults, [])
+  console.log('Passed session, trip, booking, hire, administration, expiry and responsive checks')
+} catch (error) {
+  console.error('Page errors', faults)
+  throw error
+} finally {
+  await browser.close()
+}

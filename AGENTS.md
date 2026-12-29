@@ -28,7 +28,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - `client1/app/`: Core app utilitites
 - `client1/service/` and `client1/app/api/`: booking cache and API adapter; API DTOs sit below the service to avoid import cycles.
 - `client1/views/`: DOM-based views; `client1/app/`: application state, events, and HTTP processing.
-- `client2/`: design mockups for the planned Vue 3 replacement for Client1. See [Client2 architecture](ARCHITECTURE.md#client2-web-application) and the [replacement plan](docs/client2/ROADMAP.md).
+- `client2/`: Vue 3 replacement in development. Application source lives in `src/`, with separate design mockups in `mockups/`. See [build and checks](client2/README.md), [architecture](ARCHITECTURE.md#client2-web-application) and the [replacement plan](docs/client2/ROADMAP.md).
 - `api-server/migrations/`: authoritative embedded, ordered PostgreSQL migrations with checksum tracking.
 - `db-server/sql/postgreSQL/`: historical schema/dumps and alternative schemas; do not use these as the current migration mechanism.
 - `Dockerfile.client1`: builds a frontend artifact image. `Dockerfile.apibuild`: builds the client from source by default, or consumes an explicitly selected artifact, and packages it with the API.
@@ -135,6 +135,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - Use the configured API prefix and existing same-origin session cookies. Base visible actions on resource, HTTP method and scope. Keep authorization and ownership checks on the server. Discuss proposed changes to authentication, permissions or API contracts with the owner before implementing them.
 - Use open-source dependencies and assets with no required licence fees or subscriptions. Prefer MIT, Apache 2.0, BSD or ISC. Self-host fonts and icons. Review direct and transitive licences on addition or upgrade, retain required notices, and discuss exceptions or costs with the owner in advance.
 - Verify responsive layouts at desktop and narrow widths, keyboard navigation, focus visibility and permission-dependent actions. Report client2 checks separately from client1 WASM checks.
+- Run `npm ci`, `npm test`, `npm run build` and `npm run test:browser` in `client2/`. The browser check needs Edge or a configured Chromium channel. Keep generated `api-server/client2-dist/` out of source control.
 
 ## WASM frontend
 

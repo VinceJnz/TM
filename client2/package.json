@@ -1,0 +1,28 @@
+{
+  "name": "trip-manager-client2",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test:browser": "node tests/browser.mjs",
+    "build": "vue-tsc --noEmit && vite build && node scripts/notices.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@material-design-icons/font": "0.14.15",
+    "@tanstack/vue-query": "5.109.0",
+    "pinia": "3.0.4",
+    "vue": "3.5.48",
+    "vue-router": "4.6.5",
+    "vuetify": "3.13.8"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.1.2",
+    "playwright-core": "1.66.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vue-tsc": "3.4.5"
+  }
+}

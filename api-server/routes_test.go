@@ -4,11 +4,39 @@ import (
 	"api-server/v2/app/appCore"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/gorilla/mux"
 )
+
+func TestClient2HistoryIsSeparateFromClient1AndAPI(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for dir, shell := range map[string]string{"static": "original", "client2-dist": "vue"} {
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+"/index.html", []byte(shell), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := appCore.New(false)
+	app.Settings.APIprefix = "/custom/v9"
+	router := buildRouter(app)
+	for path, want := range map[string]string{
+		"/":                 "original",
+		"/client2/":         "vue",
+		"/client2/trips/12": "vue",
+		"/client-config.js": `window.TM_CONFIG={"apiBase":"/custom/v9"};`,
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || w.Body.String() != want {
+			t.Errorf("%s got %d %q", path, w.Code, w.Body)
+		}
+	}
+}
 
 func TestEveryProtectedRouteDeclaresItsCapability(t *testing.T) {
 	app := appCore.New(false)

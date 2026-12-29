@@ -2,6 +2,8 @@
 .vscode/
 client1_rust/
 client2-NoSRP/
+client2/node_modules/
+api-server/client2-dist/
 db-server/
 web-server/
 .gitignore

@@ -203,6 +203,8 @@ func buildRouter(app *appCore.Config) *mux.Router {
 	handlerTM2Bookings.RegisterCancellations(app, protected)
 
 	// Static handlers
+	r.Handle("/client2", http.RedirectHandler("/client2/", http.StatusTemporaryRedirect)).Methods("GET", "HEAD")
+	r.PathPrefix("/client2/").Handler(http.StripPrefix("/client2", httpserver.Client2("./client2-dist"))).Methods("GET", "HEAD")
 	r.PathPrefix("/").Handler(httpserver.Static("./static"))
 
 	return r
