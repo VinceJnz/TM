@@ -16,6 +16,7 @@ const offer = { id: 6, product_id: 7, product_name: 'Hut', variant_name: 'Adult'
 const user = { user_id: 51, name: 'Sam Example' }
 let active = false
 let admin = true
+let historyReads = 0
 let adminWrite = false
 let eventDraft
 let reservations = []
@@ -62,6 +63,7 @@ await context.route('**/*', async route => {
     ...['tm2Catalogue', 'tripCosts', 'tripCostGroups'].map(resource =>
       ({ user_id: 51, resource, access_scope: admin ? 'any' : 'own', access_level: 'GET' })),
     { user_id: 51, resource: 'trips', access_scope: admin ? 'any' : 'own', access_level: 'GET' },
+    ...(write ? [{ user_id: 51, resource: 'bookingPeople', access_scope: admin ? 'any' : 'own', access_level: 'GET' }] : []),
     ...['payments', 'refunds'].map(resource => ({ user_id: 51, resource, access_scope: admin ? 'any' : 'own', access_level: 'GET' })),
     ...(admin ? [{ user_id: 51, resource: 'bookings', access_scope: 'any', access_level: 'GET' }] : []),
     ...(write ? [{ user_id: 51, resource: 'myBookings', access_scope: 'own', access_level: 'GET' }] : []),
@@ -80,6 +82,17 @@ await context.route('**/*', async route => {
       { id: 1, name: 'Two person', price_minor: 1050, currency: 'NZD', charge_unit: 'day',
         stock_code: 'TENT-2', stock_pool_id: 1, rates: [{ age_group_id: 3, is_member: true }] },
     ] }])
+  if (endpoint === '/bookings/8/bookingPeople' || endpoint === '/payments/booking/8') return send([])
+  if (endpoint === '/bookings/7/bookingPeople') {
+    assert.equal(req.method(), 'GET')
+    return send([{ id: 1, booking_id: 7, person_name: 'Archive Walker' }])
+  }
+  if (endpoint === '/payments/booking/7' || endpoint === '/refunds/payment/9') {
+    historyReads++
+    assert.equal(req.method(), 'GET')
+    return send(endpoint === '/payments/booking/7' ? [{ id: 9, booking_id: 7, amount: 12.5, payment_date: '2025-04-12' }]
+      : [{ id: 10, payment_id: 9, amount: 0.05, refund_date: null }])
+  }
   if (endpoint === '/payments' || endpoint === '/refunds') {
     assert.equal(req.method(), 'GET')
     assert.equal(url.searchParams.get('after'), '0')
@@ -89,16 +102,17 @@ await context.route('**/*', async route => {
   if (endpoint === '/trips' || endpoint === '/bookings') {
     assert.equal(req.method(), 'GET')
     assert.equal(url.searchParams.get('after'), '0')
-    return send([{ id: 7, trip_name: endpoint === '/trips' ? 'Original trip' : 'Club booking',
+    return send([{ id: 7, trip_name: endpoint === '/trips' ? 'Original trip' : 'Club booking', participants: 3,
       from_date: '2025-06-13T00:00:00Z', to_date: '2025-06-15T00:00:00Z' }])
   }
   if (endpoint === '/myBookings') {
     assert.equal(req.method(), 'GET')
     assert.equal(url.searchParams.get('limit'), '25')
     const item = { id: 7, trip_name: 'Old alpine weekend', from_date: '2025-06-13T00:00:00Z',
-      to_date: '2025-06-15T00:00:00Z', booking_status: 'Confirmed', has_payment_history: true }
+      to_date: '2025-06-15T00:00:00Z', booking_status: 'Confirmed', has_payment_history: true,
+      trip_id: 3, booking_price: '12.50', currency: null, booking_cost: '999.99', trip_to_date: '2025-06-14' }
     return url.searchParams.get('after') === '0' ? route.fulfill({ headers: { 'X-Next-Cursor': '7' }, json: [item] })
-      : send([{ ...item, id: 8, trip_name: 'Second archived trip' }])
+      : send([{ ...item, id: 8, trip_name: 'Second archived trip', booking_price: null, to_date: item.from_date }])
   }
   if (endpoint === '/tm2/events') {
     if (url.searchParams.get('after') === '0') return route.fulfill({ headers: { 'X-Next-Cursor': '11' },
@@ -155,7 +169,7 @@ await context.route('**/*', async route => {
     hire = req.postDataJSON()
     return send({ booking_id: 18, amount_minor: 2500, currency: 'NZD' })
   }
-  if (endpoint === '/tm2/bookings') return send([{ id: 17, event_id: 12, title: trip.name,
+  if (endpoint === '/tm2/bookings') return send([{ id: 7, event_id: 12, title: trip.name,
     state: 'draft', start_date: '2027-05-01', end_date: '2027-05-03', amount_minor: 5000, currency: 'NZD' }])
   faults.push(path)
   return route.fulfill({ status: 404 })
@@ -182,6 +196,9 @@ async function confirmAction(label) {
 }
 async function checkTripAdmin() {
   await page.goto(base + 'admin/events')
+  await page.getByText('Original trip', { exact: true }).waitFor()
+  await button('View details').click()
+  await page.getByText('Participants · 3').waitFor()
   await page.getByText('Booking window', { exact: true }).click()
   assert.equal(await page.getByText('Create trip', { exact: true }).count(), 0)
   await page.goto(base + 'admin/events/new')
@@ -298,12 +315,30 @@ try {
   assert.equal(hire.price_minor, 2500)
   await page.goto(base + 'bookings')
   await page.getByText('NZ$50.00').waitFor()
+  await page.getByText('Old alpine weekend').waitFor()
+  assert.equal(historyReads, 0)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await button('View details').focus()
+  await page.keyboard.press('Enter')
+  await page.getByText('Recorded price 12.50').waitFor()
+  await page.getByText(/Currency not recorded/).waitFor()
+  await page.getByText(/Booking dates fall outside/).waitFor()
+  await page.getByText('Archive Walker').waitFor()
+  await button('View refunds').click()
+  await page.getByText(/Refund #10.*0\.05/).waitFor()
+  assert.equal(historyReads, 2)
+  assert.equal(await page.getByText(/999\.99/).count(), 0)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await page.locator('main a[href$="/history"]').click()
+  await page.getByRole('heading', { name: 'Previous records', exact: true }).waitFor()
   await page.getByText('Old alpine weekend').waitFor()
   await page.setViewportSize({ width: 375, height: 812 })
   await button('Next').focus()
   await page.keyboard.press('Enter')
   await page.getByText('Second archived trip').waitFor()
+  await button('View details').click()
+  await page.getByText('Price not recorded').waitFor()
+  await page.getByText('Check the original booking dates.').waitFor()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await button('Previous').click()
   await page.getByText('Old alpine weekend').waitFor()
@@ -333,7 +368,17 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await page.setViewportSize({ width: 1200, height: 840 })
   await checkTripAdmin()
-  admin = write = false
+  admin = false
+  const reads = historyReads
+  await page.goto(base + 'bookings')
+  await button('View details').click()
+  await page.getByText('Archive Walker').waitFor()
+  assert.equal(await button('View refunds').count(), 0)
+  assert.equal(historyReads, reads)
+  write = false
+  await page.goto(base + 'bookings')
+  await page.getByText('NZ$50.00').waitFor()
+  assert.equal(await page.getByText('Old alpine weekend').count(), 0)
   await page.goto(base + 'admin/fees')
   await page.getByText('Access unavailable').waitFor()
   assert.equal(await page.getByText('Fees and stock').count(), 0)

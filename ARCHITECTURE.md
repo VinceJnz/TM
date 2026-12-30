@@ -732,11 +732,15 @@ isolated tests. Resource names, routes and provider metadata keep their
 existing TM2 identifiers.
 
 Migration 0083 moves tables, dependencies and functions in one transaction.
-0084 binds the questionnaire insert to an explicit table alias. Apply through 0087
+0084 binds the questionnaire insert to an explicit table alias. Apply through 0088
 before starting the matching API. Keep the two financial ledgers, pinned
 questionnaires, ownership and identifiers separate. Only signed-in users
 with the original read capabilities see the corresponding **Previous records**
-lists. The retired experiment is outside application access.
+lists. Migration 0088 captures a restricted reconciliation register and
+exposes read-only history through two invoker views. Client2 includes these
+records in My bookings and Manage trips without creating live events,
+inventory or ledger entries. See [historical conversion](docs/client2/DATABASE.md#phase-3).
+The retired experiment is outside application access.
 
 See the [cutover and reconciliation guide](docs/client2/DATABASE.md) for
 upgrade checks, naming and rollback.

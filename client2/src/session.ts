@@ -19,6 +19,8 @@ export const useSession = defineStore('session', () => {
   const tripFeeAccess = computed(() => permits(grants.value, 'tripCosts', 'GET', 'any') &&
     permits(grants.value, 'tripCostGroups', 'GET', 'any'))
   const feeAccess = computed(() => catalogueAccess.value || tripFeeAccess.value)
+  const ownRoster = computed(() => permits(grants.value, 'bookingPeople', 'GET', 'own'))
+  const anyRoster = computed(() => permits(grants.value, 'bookingPeople', 'GET', 'any'))
   const historySources = [
     { resource: 'myBookings', label: 'My bookings', scope: 'own' },
     { resource: 'trips', label: 'Trips', scope: 'any' },
@@ -96,5 +98,5 @@ export const useSession = defineStore('session', () => {
     if (!document.hidden && user.value) void refresh()
   })
   if (channel) channel.onmessage = () => { clear('loading'); void refresh() }
-  return { user, state, historyAccess, catalogueAccess, tripFeeAccess, feeAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
+  return { user, state, ownRoster, anyRoster, historyAccess, catalogueAccess, tripFeeAccess, feeAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
 })

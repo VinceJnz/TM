@@ -11,6 +11,8 @@ import (
 // Explicit capabilities: adding a table never silently grants runtime access.
 func runtimePolicy() map[string]string {
 	policy := map[string]string{
+		"vt_tm2_history_events":          "SELECT",
+		"vt_tm2_history_bookings":        "SELECT",
 		"at_tm2_membership_cycles":       "SELECT,INSERT",
 		"at_tm2_events":                  "SELECT",
 		"at_tm2_questionnaires":          "SELECT",
@@ -78,7 +80,7 @@ func GrantRuntimeAccess(ctx context.Context, db *sqlx.DB, role string) error {
 		return err
 	}
 	var tables []string
-	if err = tx.SelectContext(ctx, &tables, `SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND (left(table_name,3) IN ('at_','et_','st_') OR left(table_name,6)='trial_' OR table_name='schema_migrations')`); err != nil {
+	if err = tx.SelectContext(ctx, &tables, `SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND (left(table_name,3) IN ('at_','et_','st_') OR left(table_name,6)='trial_' OR left(table_name,15)='vt_tm2_history_' OR table_name='schema_migrations')`); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA "+namespace+" FROM "+name); err != nil {

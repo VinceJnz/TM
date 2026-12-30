@@ -21,7 +21,7 @@ The browser test uses the built files with intercepted requests and synthetic fi
 
 Run the updated Go server from `api-server/` with the existing development configuration and a disposable database. Use the club's test inbox. The server reads the built files on request, so rebuild after UI changes. Visiting the HTML file directly bypasses the API configuration and secure session cookie.
 
-For an existing local Compose development setup, include `-f docker-compose.client2.yml` after the usual Compose files. Rebuild the API image for the Go route changes. The overlay mounts the local build read-only at `/app/client2-dist`. The default release image still targets Client1. Use the [database cutover guide](../docs/client2/DATABASE.md) to apply migrations through 0087, refresh database runtime privileges and verify the matching API before startup.
+For an existing local Compose development setup, include `-f docker-compose.client2.yml` after the usual Compose files. Rebuild the API image for the Go route changes. The overlay mounts the local build read-only at `/app/client2-dist`. The default release image still targets Client1. Use the [database cutover guide](../docs/client2/DATABASE.md) to apply migrations through 0088, refresh database runtime privileges and verify the matching API before startup.
 
 The shell reads `/client-config.js`, `/site-brand.js`, `/site-theme.css` and the optional published logo. Client2 uses the configured API path, host-only session and server grants. The server authorises each operation. Signing out, losing a session or switching accounts clears the query cache. The existing Google return URL controls which client receives the popup. A test environment configured to return to Client2 should use its HTTPS `/client2/` URL.
 
@@ -30,7 +30,7 @@ The shell reads `/client-config.js`, `/site-brand.js`, `/site-theme.css` and the
 - Sign in with email codes or password plus code, request a password reset, open the existing Google flow, and sign out. Verify the database session before showing private data.
 - Browse open TM2 events, search by name or description, filter by event-local month, and open details in another tab.
 - Save TM2 event drafts for yourself, another visible account or guests. The server supplies eligible rates, booking dates, questionnaire revision and the quote. The end date on the booking form is exclusive.
-- **Previous records** provides paginated, read-only access to original trips, bookings, payments and refunds according to existing GET permissions. Archived experiment records stay offline.
+- **Previous records** provides paginated, read-only access to original trips, bookings, payments and refunds according to existing GET permissions. **My bookings** and **Manage trips** also show the corresponding original records. Expand a booking to see the recorded price, date warnings and permitted participant, payment and refund details. Archived experiment records stay offline.
 - View personal TM2 bookings and create direct hire drafts. A draft does not reserve inventory, confirm attendance or collect payment.
 - **Fees and stock** at `/client2/admin/fees` shows original trip schedules to accounts with both trip pricing read grants, and catalogue pricing and stock to catalogue readers. All three grants require any scope. This is a read-only review page.
 - Under **Manage trips**, accounts with any-scope `tm2Events` GET can review trip details, booking windows and product reservations. Creating drafts, reserving products and publishing also require any-scope POST.

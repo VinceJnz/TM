@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { collection } from './api'
 import { dateAt, matchTrip, tripDates, type Trip } from './domain'
 import { useSession } from './session'
+import History from './History.vue'
 import LoadState from './LoadState.vue'
 import EventBooking from './EventBooking.vue'
 
@@ -125,4 +126,5 @@ function close() {
         @update:model-value="filter('page', String($event))" />
     </template>
   </LoadState>
+  <History v-if="admin && !details && session.historyAccess.some(s => s.resource === 'trips')" class="mt-6" embedded="trips" />
 </template>

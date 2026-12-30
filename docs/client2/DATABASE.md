@@ -85,6 +85,55 @@ against the new physical table names.
 - Original provider callbacks, vouchers, pricing, user sessions and
   questionnaires still have operational dependencies. Keep them intact.
 
+## Phase 3
+
+Migration 0088 converts the original trip, booking, participant, payment,
+refund and questionnaire revision references into a read-only history model
+in the same schema. `at_tm2_history_import` records the cutover in one
+transaction. Keys such as `legacy:booking:42` cannot collide with a new
+booking numbered 42. The register holds source and parent references,
+revision IDs, dates, normalized states, amounts and review reasons. It omits
+contact details, answers and payment provider credentials. The runtime role
+has no access to this register. A fresh installation captures only records
+already present when 0088 runs.
+
+The API reads `vt_tm2_history_events` and `vt_tm2_history_bookings` with
+the caller's database privileges. These views track current ownership,
+status and recorded amounts even if an original payment callback arrives
+later. The register is a fixed snapshot. Never use it to authorize a read or
+as a second ledger. The original records retain their full timestamps,
+questionnaires, answer archives and financial associations. The retired
+`trial_*` experiment remains offline.
+
+Client2 displays this history in **My bookings**, **Manage trips** and
+**Previous records**. The personal list always uses the session account.
+Participant names require the corresponding bookingPeople read scope.
+Club-wide bookings, trips, payments and refunds each require their own
+any-scope read permission. Opening a historical entry cannot create live
+inventory, an event, a booking, a charge, a refund or a new answer.
+
+Keep the original decimal value. Convert to minor units only for explicit
+NZD amounts representable exactly as nonnegative bigint cents. Never infer
+a missing price from a receipt, paid percentage or current fee. Surface
+missing currencies, absent prices and questionable dates for review. The
+following owner-only checks report counts without personal data.
+
+```sql
+SELECT kind, count(*) FROM at_tm2_history_import GROUP BY kind ORDER BY kind;
+SELECT kind, reason, count(*)
+FROM at_tm2_history_import, unnest(review_reasons) reason
+GROUP BY kind, reason ORDER BY kind, reason;
+```
+
+Pause writers before copying 0087. Migrate the restored copy with the
+matching tool, refresh the runtime grants and check them. The migration
+locks the six sources for conversion and rejects differences in counts or
+original amounts. Run [the history comparison](../../scripts/verify-client2-history.sql)
+as owner using `psql -X -qAt` on both paused databases and compare privately.
+Every pre-existing table, view, sequence and aggregate must match. Review
+any flagged records without altering their source values. Follow the
+operator checks below for cutover and rollback.
+
 ## Migration and permissions
 
 - Fresh installs still use `tm-migrate -fresh-baseline`. The historical chain
@@ -95,7 +144,7 @@ against the new physical table names.
   constraints retain their identities and names. Empty namespaces are removed
   with RESTRICT. A conflict, incomplete archive, unexpected owner or remaining
   object stops that migration. Investigate differences before retrying.
-- 0084 gives the questionnaire insert an explicit alias. Run through 0087
+- 0084 gives the questionnaire insert an explicit alias. Run through 0088
   before starting the API. No compatibility floor is declared.
 - The runtime has direct SELECT on events, questionnaires, questionnaire
   revisions and membership cycles, plus INSERT on cycles. The identity

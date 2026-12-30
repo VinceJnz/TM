@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { collection } from './api'
 import { dateRange, money } from './domain'
 import { useSession } from './session'
+import History from './History.vue'
 import LoadState from './LoadState.vue'
 
 interface Booking {
@@ -32,7 +33,7 @@ const { data, isPending, error, refetch } = useQuery({
   </header>
   <LoadState :pending="isPending" :error="error" @retry="refetch()">
     <v-card v-if="!data?.length" class="pa-6">
-      <p class="mb-4">You have no bookings here yet.</p>
+      <p class="mb-4">You have no new bookings.</p>
       <v-btn to="/trips" color="primary">Explore trips</v-btn>
     </v-card>
     <div class="stack">
@@ -48,4 +49,5 @@ const { data, isPending, error, refetch } = useQuery({
       </v-card>
     </div>
   </LoadState>
+  <History v-if="session.historyAccess.some(s => s.resource === 'myBookings')" class="mt-6" embedded="myBookings" />
 </template>
