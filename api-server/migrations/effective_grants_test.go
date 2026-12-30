@@ -8,7 +8,7 @@ import (
 )
 
 func TestRuntimeRejectsUnexpectedEffectiveGrants(t *testing.T) {
-	for _, kind := range []string{"public", "inherited", "column", "sequence", "grant-option"} {
+	for _, kind := range []string{"public", "inherited", "column", "sequence", "grant-option", "protected-table", "internal-function", "trial"} {
 		t.Run(kind, func(t *testing.T) {
 			db := testdb.Open(t, "")
 			ctx := context.Background()
@@ -28,6 +28,12 @@ func TestRuntimeRejectsUnexpectedEffectiveGrants(t *testing.T) {
 			})
 			query := ""
 			switch kind {
+			case "protected-table":
+				query = "GRANT SELECT ON at_tm2_participant_answers TO PUBLIC"
+			case "internal-function":
+				query = "GRANT EXECUTE ON FUNCTION quote_membership(bigint,bigint,date) TO PUBLIC"
+			case "trial":
+				query = "CREATE TABLE trial_at_trips (id int); GRANT SELECT ON trial_at_trips TO PUBLIC"
 			case "public":
 				query = "GRANT DELETE ON at_checkout_quotes TO PUBLIC"
 			case "inherited":

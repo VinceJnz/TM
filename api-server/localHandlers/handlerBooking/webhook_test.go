@@ -51,15 +51,15 @@ func TestSignedMembershipWebhookExtendsCoverageOnce(t *testing.T) {
 		INSERT INTO st_users (name, username, email, member_status_id, membership_validity)
 		VALUES ('Synthetic', 'signed-membership', 'synthetic@example.test', 1, '[2026-10-01,2027-10-01)') RETURNING id
 	), cycle AS (
-		INSERT INTO `+namespace+`.membership_cycles (starts_on, ends_on)
+		INSERT INTO `+namespace+`.at_tm2_membership_cycles (starts_on, ends_on)
 		VALUES ('2027-10-01', '2028-10-01') RETURNING id
 	), product AS (
-		INSERT INTO `+namespace+`.products (name) VALUES ('Synthetic annual dues') RETURNING id
+		INSERT INTO `+namespace+`.at_tm2_products (name) VALUES ('Synthetic annual dues') RETURNING id
 	), variant AS (
-		INSERT INTO `+namespace+`.variants (product_id, name, price_minor, currency, charge_unit, stock_code)
+		INSERT INTO `+namespace+`.at_tm2_variants (product_id, name, price_minor, currency, charge_unit, stock_code)
 		SELECT id, 'Annual', 6000, 'NZD', 'membership_term', 'SYNTHETIC' FROM product RETURNING id
 	)
-	INSERT INTO `+namespace+`.membership_purchases
+	INSERT INTO `+namespace+`.at_tm2_membership_purchases
 	    (user_id, cycle_id, variant_id, product_name, variant_name, valid_dates, full_price_minor, amount_minor, currency, accepted_at, expires_at)
 	SELECT account.id, cycle.id, variant.id, 'Synthetic annual dues', 'Annual',
 	    '[2027-10-01,2028-10-01)', 6000, 6000, 'NZD', '2026-12-04 00:00+00', '2026-12-05 00:00+00'
@@ -91,7 +91,7 @@ func TestSignedMembershipWebhookExtendsCoverageOnce(t *testing.T) {
 	}
 	var settled bool
 	if err := db.Get(&settled, `SELECT membership_validity = '[2026-10-01,2028-10-01)'::daterange
-		AND (SELECT count(*) FROM `+namespace+`.membership_terms WHERE purchase_id = $1) = 1
+		AND (SELECT count(*) FROM `+namespace+`.at_tm2_membership_terms WHERE purchase_id = $1) = 1
 		FROM st_users WHERE username = 'signed-membership'`, id); err != nil || !settled {
 		t.Fatalf("expected one paid term and extended coverage: %t, %v", settled, err)
 	}

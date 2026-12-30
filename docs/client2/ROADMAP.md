@@ -10,6 +10,10 @@ Keep existing sessions, ownership checks and capability-based permissions. Discu
 
 The agreed visual direction uses the alpine theme, a collapsible side menu, separate member and administration layouts, a shared header and account menu. The design includes full trip details in a separate tab, equipment hire, payment, group editing, guest selection, variable trip lengths, independent trips generated in batches and CSV exchange. Membership requires approval. An administrator or system administrator can control same-transaction member pricing. A pending application cannot qualify someone for a discount.
 
+## Database consolidation
+
+The [single-schema cutover](DATABASE.md) preserves the original and TM2 records. Client2 now provides read-only historical trip, booking, payment and refund lists using existing permissions. Legacy edits, finance workflows and new bookings on legacy departures remain separate release decisions.
+
 ## Proposed scope for review
 
 | Stage | Count | Recommendation |

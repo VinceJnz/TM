@@ -34,13 +34,13 @@ func TestEventPublicationPinsTM2QuestionnaireRevision(t *testing.T) {
 	if _, err := db.Exec(`
 		INSERT INTO st_users (id,name,username,email,user_account_status_id,member_status_id,membership_validity)
 		VALUES (10,'Test leader','test-leader','leader@example.test',2,1,daterange(current_date-30,current_date+90,'[)'));
-		INSERT INTO ` + ns + `.events (name, leader_user_id, committee_group_id, time_zone, starts_at, ends_at,
+		INSERT INTO ` + ns + `.at_tm2_events (name, leader_user_id, committee_group_id, time_zone, starts_at, ends_at,
 		    booking_opens_at, booking_closes_at, cancellation_cutoff_at)
 		VALUES ('Synthetic event',10,2,'Pacific/Auckland', now()+interval '10 days',now()+interval '12 days',
 		    now()-interval '1 day',now()+interval '9 days',now()+interval '3 days');
-		INSERT INTO ` + ns + `.products (name,state,visibility) VALUES ('Lodge','published','authenticated');
-		INSERT INTO ` + ns + `.stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
-		INSERT INTO ` + ns + `.variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
+		INSERT INTO ` + ns + `.at_tm2_products (name,state,visibility) VALUES ('Lodge','published','authenticated');
+		INSERT INTO ` + ns + `.at_tm2_stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
+		INSERT INTO ` + ns + `.at_tm2_variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
 		VALUES (1,1,'Member bed',3000,'NZD','night','MEMBER');`); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestEventPublicationPinsTM2QuestionnaireRevision(t *testing.T) {
 		t.Fatalf("published revision changed: %s: %v", oldBody, err)
 	}
 	var pinned int64
-	if err := db.Get(&pinned, "SELECT questionnaire_revision_id FROM "+ns+".events WHERE id = 1"); err != nil || pinned != revision.ID {
+	if err := db.Get(&pinned, "SELECT questionnaire_revision_id FROM "+ns+".at_tm2_events WHERE id = 1"); err != nil || pinned != revision.ID {
 		t.Fatalf("event no longer pins the original revision: %d: %v", pinned, err)
 	}
 }

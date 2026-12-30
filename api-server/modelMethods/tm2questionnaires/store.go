@@ -42,7 +42,7 @@ func (s Store) List(ctx context.Context, page resourcequery.Page) ([]Published, 
 	}
 	return resourcequery.SelectPage[Published](ctx, s.DB, page,
 		"SELECT r.id, r.questionnaire_id, q.name, r.revision, (q.retired_at IS NOT NULL) AS retired FROM "+
-			ns+".questionnaire_revisions r JOIN "+ns+".questionnaires q ON q.id = r.questionnaire_id")
+			ns+".at_tm2_questionnaire_revisions r JOIN "+ns+".at_tm2_questionnaires q ON q.id = r.questionnaire_id")
 }
 
 func (s Store) Revision(ctx context.Context, id int) (models.Questionnaire, error) {
@@ -53,7 +53,7 @@ func (s Store) Revision(ctx context.Context, id int) (models.Questionnaire, erro
 	var result models.Questionnaire
 	ns, err := s.namespace(ctx)
 	if err == nil {
-		err = s.DB.GetContext(ctx, &row, "SELECT id AS revision, questions FROM "+ns+".questionnaire_revisions WHERE id=$1", id)
+		err = s.DB.GetContext(ctx, &row, "SELECT id AS revision, questions FROM "+ns+".at_tm2_questionnaire_revisions WHERE id=$1", id)
 	}
 	if err != nil {
 		return result, err

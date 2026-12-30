@@ -36,13 +36,13 @@ func TestDirectBookingChecksEligibilityExclusivityAndOwner(t *testing.T) {
 	           (12,'Non-member','guest-test','guest@example.test','1990-01-01',0,NULL);
 	    INSERT INTO st_group (id,name) VALUES (22,'Lodge access');
 	    INSERT INTO st_user_group (user_id,group_id) VALUES (11,22);
-	    INSERT INTO ` + ns + `.products (name,state,visibility) VALUES ('Member lodge','published','restricted');
-	    INSERT INTO ` + ns + `.product_groups (product_id,group_id) VALUES (1,22);
-	    INSERT INTO ` + ns + `.stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
-	    INSERT INTO ` + ns + `.variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
+	    INSERT INTO ` + ns + `.at_tm2_products (name,state,visibility) VALUES ('Member lodge','published','restricted');
+	    INSERT INTO ` + ns + `.at_tm2_product_groups (product_id,group_id) VALUES (1,22);
+	    INSERT INTO ` + ns + `.at_tm2_stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
+	    INSERT INTO ` + ns + `.at_tm2_variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
 	    VALUES (1,1,'Member bed',3000,'NZD','night','MEMBER');
-	    INSERT INTO ` + ns + `.variant_rates (product_id,variant_id,age_group_id,is_member) VALUES (1,1,1,true);
-	    INSERT INTO ` + ns + `.events (name, leader_user_id, committee_group_id, time_zone, starts_at, ends_at,
+	    INSERT INTO ` + ns + `.at_tm2_variant_rates (product_id,variant_id,age_group_id,is_member) VALUES (1,1,1,true);
+	    INSERT INTO ` + ns + `.at_tm2_events (name, leader_user_id, committee_group_id, time_zone, starts_at, ends_at,
 	        booking_opens_at, booking_closes_at, cancellation_cutoff_at)
 	    VALUES ('Event',11,22,'Pacific/Auckland',now()+interval '5 days',now()+interval '7 days',
 	        now(),now()+interval '4 days',now()+interval '3 days');
@@ -50,7 +50,7 @@ func TestDirectBookingChecksEligibilityExclusivityAndOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	var blocked string
-	if err := db.Get(&blocked, "SELECT min(use_date)::text FROM "+ns+".event_reserved_dates"); err != nil {
+	if err := db.Get(&blocked, "SELECT min(use_date)::text FROM "+ns+".at_tm2_event_reserved_dates"); err != nil {
 		t.Fatal(err)
 	}
 	var dates struct {

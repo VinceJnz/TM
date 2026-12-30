@@ -23,19 +23,19 @@ func TestTM2StockHoldsSerializeSharedCapacity(t *testing.T) {
 	if _, err := db.Exec(`
 		INSERT INTO st_users (id,name,username,email) VALUES
 		    (11,'First member','first-test','first@example.test'), (12,'Second member','second-test','second@example.test');
-		INSERT INTO ` + ns + `.products (name,state,visibility) VALUES ('Synthetic lodge','published','authenticated');
-		INSERT INTO ` + ns + `.stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Bed','bed_night',1);
-		INSERT INTO ` + ns + `.variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
+		INSERT INTO ` + ns + `.at_tm2_products (name,state,visibility) VALUES ('Synthetic lodge','published','authenticated');
+		INSERT INTO ` + ns + `.at_tm2_stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Bed','bed_night',1);
+		INSERT INTO ` + ns + `.at_tm2_variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
 		VALUES (1,1,'Adult',6000,'NZD','night','ADULT'),(1,1,'Youth',3000,'NZD','night','YOUTH');
-		INSERT INTO ` + ns + `.bookings (owner_user_id,start_date,end_date)
+		INSERT INTO ` + ns + `.at_tm2_bookings (owner_user_id,start_date,end_date)
 		VALUES (11,'2027-06-04','2027-06-05'), (12,'2027-06-04','2027-06-05'), (11,'2027-06-05','2027-06-06');
-		INSERT INTO ` + ns + `.booking_lines (booking_id,product_id,variant_id,stock_pool_id,start_date,end_date,
+		INSERT INTO ` + ns + `.at_tm2_booking_lines (booking_id,product_id,variant_id,stock_pool_id,start_date,end_date,
 		    quantity,charge_unit,charged_units,unit_price_minor,currency)
 		VALUES
 		    (1,1,1,1,'2027-06-04','2027-06-05',1,'night',1,6000,'NZD'),
 		    (2,1,2,1,'2027-06-04','2027-06-05',1,'night',1,3000,'NZD'),
 		    (3,1,1,1,'2027-06-05','2027-06-06',1,'night',1,6000,'NZD');
-		INSERT INTO ` + ns + `.events (name, leader_user_id, committee_group_id, time_zone, starts_at, ends_at,
+		INSERT INTO ` + ns + `.at_tm2_events (name, leader_user_id, committee_group_id, time_zone, starts_at, ends_at,
 		    booking_opens_at,booking_closes_at,cancellation_cutoff_at)
 		VALUES ('Synthetic event',11,2,'Pacific/Auckland','2027-06-05 12:00+12','2027-06-06 12:00+12',
 		    '2027-04-01','2027-06-01','2027-05-29');`); err != nil {

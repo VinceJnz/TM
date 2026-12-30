@@ -32,13 +32,13 @@ func TestDirectCheckoutRetriesAndSettlesOnce(t *testing.T) {
 	ns := pq.QuoteIdentifier(namespace)
 	if _, err := db.Exec(`
 	    INSERT INTO st_users (id,name,username,email) VALUES (11,'Test member','member-test','member@example.test');
-	    INSERT INTO ` + ns + `.products (name,state,visibility) VALUES ('Lodge','published','authenticated');
-	    INSERT INTO ` + ns + `.stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
-	    INSERT INTO ` + ns + `.variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
+	    INSERT INTO ` + ns + `.at_tm2_products (name,state,visibility) VALUES ('Lodge','published','authenticated');
+	    INSERT INTO ` + ns + `.at_tm2_stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
+	    INSERT INTO ` + ns + `.at_tm2_variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
 	    VALUES (1,1,'Bed',3000,'NZD','night','BED');
-	    INSERT INTO ` + ns + `.bookings (owner_user_id,start_date,end_date)
+	    INSERT INTO ` + ns + `.at_tm2_bookings (owner_user_id,start_date,end_date)
 	    VALUES (11,current_date+20,current_date+21);
-	    INSERT INTO ` + ns + `.booking_lines (booking_id,product_id,variant_id,stock_pool_id,start_date,end_date,
+	    INSERT INTO ` + ns + `.at_tm2_booking_lines (booking_id,product_id,variant_id,stock_pool_id,start_date,end_date,
 	        quantity,charge_unit,charged_units,unit_price_minor,currency)
 	    VALUES (1,1,1,1,current_date+20,current_date+21,1,'night',1,3000,'NZD');`); err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestDirectCheckoutRetriesAndSettlesOnce(t *testing.T) {
 		}
 	}
 	var confirmed bool
-	if err := db.Get(&confirmed, "SELECT state = 'confirmed' AND (SELECT count(*) FROM "+ns+".payments WHERE booking_id = 1)=1 FROM "+ns+".bookings WHERE id = 1"); err != nil || !confirmed {
+	if err := db.Get(&confirmed, "SELECT state = 'confirmed' AND (SELECT count(*) FROM "+ns+".at_tm2_payments WHERE booking_id = 1)=1 FROM "+ns+".at_tm2_bookings WHERE id = 1"); err != nil || !confirmed {
 		t.Fatalf("booking did not settle exactly once: %t, %v", confirmed, err)
 	}
 }

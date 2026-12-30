@@ -90,7 +90,7 @@ func TestCatalogueAdminPublishesSharedStockAndRejectsOverlappingRates(t *testing
 		variants[0].PoolID <= 0 || variants[0].PoolID != variants[1].PoolID {
 		t.Fatalf("variants did not share stock: %s, %v", products[0].Variants, err)
 	}
-	if _, err := db.Exec("DELETE FROM " + pq.QuoteIdentifier(namespace) + ".products"); err == nil {
+	if _, err := db.Exec("DELETE FROM " + pq.QuoteIdentifier(namespace) + ".at_tm2_products"); err == nil {
 		t.Fatal("runtime can modify catalogue tables outside the restricted functions")
 	}
 }

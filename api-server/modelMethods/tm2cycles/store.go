@@ -9,8 +9,7 @@ import (
 	"github.com/lib/pq"
 )
 
-const NamespaceQuery = `SELECT CASE current_schema()
-	WHEN 'public' THEN 'tm2' ELSE 'tm2_' || md5(current_schema()) END`
+const NamespaceQuery = `SELECT current_schema()`
 
 type Cycle struct {
 	ID       int64  `json:"id" db:"id"`
@@ -25,7 +24,7 @@ func (s Store) table(ctx context.Context) (string, error) {
 	if err := s.DB.GetContext(ctx, &namespace, NamespaceQuery); err != nil {
 		return "", err
 	}
-	return pq.QuoteIdentifier(namespace) + ".membership_cycles", nil
+	return pq.QuoteIdentifier(namespace) + ".at_tm2_membership_cycles", nil
 }
 
 const columns = "id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on"

@@ -37,27 +37,27 @@ func TestParticipantCancellationRefundsAndCommitteeExceptions(t *testing.T) {
 	    INSERT INTO st_group (id,name) VALUES (30,'Event committee');
 	    INSERT INTO st_user_group (user_id,group_id) VALUES (12,30);
 	    SELECT __test__.publish_questionnaire(0,0,'Event questions','[]',11);
-	    INSERT INTO __test__.events (name,leader_user_id,committee_group_id,time_zone,starts_at,ends_at,
+	    INSERT INTO __test__.at_tm2_events (name,leader_user_id,committee_group_id,time_zone,starts_at,ends_at,
 	        booking_opens_at,booking_closes_at,cancellation_cutoff_at,cancellation_penalty_bps,state,questionnaire_revision_id)
 	    SELECT event_name,11,30,'Pacific/Auckland',event_start,event_start+interval '2 days',
 	        event_start-interval '14 days',event_start-interval '1 hour',event_start-interval '7 days',2500,'published',1
 	    FROM (VALUES ('Early',now()+interval '10 days'),('Late',now()+interval '2 days'),
 	        ('Started',now()-interval '1 hour')) AS dates(event_name,event_start);
-	    INSERT INTO __test__.bookings (owner_user_id,event_id,questionnaire_revision_id,start_date,end_date,
+	    INSERT INTO __test__.at_tm2_bookings (owner_user_id,event_id,questionnaire_revision_id,start_date,end_date,
 	        state,cancellation_cutoff_at,cancellation_penalty_bps)
 	    SELECT 11,id,1,starts_at::date,ends_at::date,'confirmed',cancellation_cutoff_at,cancellation_penalty_bps
-	    FROM __test__.events ORDER BY id;
-	    INSERT INTO __test__.participants (booking_id,display_name)
+	    FROM __test__.at_tm2_events ORDER BY id;
+	    INSERT INTO __test__.at_tm2_participants (booking_id,display_name)
 	    VALUES (1,'Early participant'),(2,'Late participant'),(3,'Started participant'),(3,'Other participant');
-	    INSERT INTO __test__.products (name,state,visibility) VALUES ('Beds','published','authenticated');
-	    INSERT INTO __test__.stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
-	    INSERT INTO __test__.variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
+	    INSERT INTO __test__.at_tm2_products (name,state,visibility) VALUES ('Beds','published','authenticated');
+	    INSERT INTO __test__.at_tm2_stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
+	    INSERT INTO __test__.at_tm2_variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
 	    VALUES (1,1,'Bed',1001,'NZD','night','CANCEL-BED');
-	    INSERT INTO __test__.booking_lines (booking_id,participant_id,product_id,variant_id,stock_pool_id,start_date,end_date,
+	    INSERT INTO __test__.at_tm2_booking_lines (booking_id,participant_id,product_id,variant_id,stock_pool_id,start_date,end_date,
 	        quantity,charge_unit,charged_units,unit_price_minor,currency)
 	    SELECT person.booking_id,person.id,1,1,1,booking.start_date,booking.start_date+1,1,'night',1,1001,'NZD'
-	    FROM __test__.participants AS person JOIN __test__.bookings AS booking ON booking.id=person.booking_id;
-	    INSERT INTO __test__.payments (booking_id,provider,provider_reference,amount_minor,currency)
+	    FROM __test__.at_tm2_participants AS person JOIN __test__.at_tm2_bookings AS booking ON booking.id=person.booking_id;
+	    INSERT INTO __test__.at_tm2_payments (booking_id,provider,provider_reference,amount_minor,currency)
 	    VALUES (1,'stripe','cs_early',1001,'NZD'),(2,'stripe','cs_late',1001,'NZD'),(3,'stripe','cs_started',2002,'NZD');
 	`, "__test__", ns)
 	if _, err := db.Exec(fixture); err != nil {
@@ -91,11 +91,11 @@ func TestParticipantCancellationRefundsAndCommitteeExceptions(t *testing.T) {
 	cancel(3, 3, 11, 1001, http.StatusNoContent)
 	cancel(3, 3, 11, 1001, http.StatusNoContent)
 	var state string
-	if err := db.Get(&state, "SELECT state FROM "+ns+".bookings WHERE id=3"); err != nil || state != "confirmed" {
+	if err := db.Get(&state, "SELECT state FROM "+ns+".at_tm2_bookings WHERE id=3"); err != nil || state != "confirmed" {
 		t.Fatalf("a partial cancellation changed the remaining booking: %s: %v", state, err)
 	}
 	var refunds int
-	if err := db.Get(&refunds, "SELECT count(*) FROM "+ns+".refunds"); err != nil || refunds != 2 {
+	if err := db.Get(&refunds, "SELECT count(*) FROM "+ns+".at_tm2_refunds"); err != nil || refunds != 2 {
 		t.Fatalf("full-fee cancellation must not queue a refund, got %d: %v", refunds, err)
 	}
 	request(http.MethodGet, "/tm2/bookings/3/participants", 13, "", http.StatusNotFound)

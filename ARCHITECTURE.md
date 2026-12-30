@@ -719,6 +719,28 @@ Verification on 4 December 2026 covered the API and PostgreSQL tests, Go vet, th
 
 ## 11. TM2 schema foundation
 
+### Current Client2 storage
+
+From 0083, all application objects live in the configured schema, normally
+`public`. Earlier migration descriptions below record how the models were
+introduced. New development uses `at_tm2_*`, original operations retain
+their existing tables and only upgraded installations with a retired
+experiment have `trial_*`. The API uses the configured schema even in
+isolated tests. Resource names, routes and provider metadata keep their
+existing TM2 identifiers.
+
+Migration 0083 moves tables, dependencies and functions in one transaction.
+0084 binds the questionnaire insert to an explicit table alias. Run both
+before starting the matching API. Keep the two financial ledgers, pinned
+questionnaires, ownership and identifiers separate. Only signed-in users
+with the original read capabilities see the corresponding **Previous records**
+lists. The retired experiment is outside application access.
+
+See the [cutover and reconciliation guide](docs/client2/DATABASE.md) for
+upgrade checks, naming and rollback.
+
+### Migration history
+
 Migrations 0062 and 0063 introduce the parallel TM2 schema. The `public`
 application schema uses `tm2`. Other application schemas use `tm2_` followed by
 the MD5 of the application schema name so disposable installations can coexist.

@@ -14,13 +14,15 @@ const showLogo = ref(window.TM_BRAND?.logo)
 const logoVersion = window.TM_BRAND?.version
 const name = window.TM_BRAND?.name || 'Trip Manager'
 const admin = computed(() => route.meta.access === 'admin')
-const permitted = computed(() => admin.value ? session.adminAccess : session.memberAccess)
+const permitted = computed(() => route.meta.access === 'history' ? session.historyAccess.length > 0 :
+  admin.value ? session.adminAccess : session.memberAccess)
 const links = computed(() => [
   ...(session.memberAccess ? [
     { to: '/trips', title: 'Trips', icon: 'landscape' },
     { to: '/bookings', title: 'My bookings', icon: 'event_available' },
     { to: '/hire', title: 'Equipment hire', icon: 'backpack' },
   ] : []),
+  ...(session.historyAccess.length ? [{ to: '/history', title: 'Previous records', icon: 'history' }] : []),
   ...(session.adminAccess ? [{ to: '/admin/events', title: 'Manage trips', icon: 'settings' }] : []),
 ])
 watch(narrow, small => { open.value = !small })

@@ -83,7 +83,7 @@ func (s Store) List(ctx context.Context, page resourcequery.Page) ([]Event, reso
 	return resourcequery.SelectPage[Event](ctx, s.DB, page, `SELECT id, name, description,
 		leader_user_id, committee_group_id, starts_at, ends_at, time_zone,
 		booking_opens_at, booking_closes_at, cancellation_cutoff_at, cancellation_penalty_bps,
-		response_retention_months, state, version, questionnaire_revision_id FROM `+ns+`.events`)
+		response_retention_months, state, version, questionnaire_revision_id FROM `+ns+`.at_tm2_events`)
 }
 
 func (s Store) Publish(ctx context.Context, id int, revision, version int64) (string, error) {

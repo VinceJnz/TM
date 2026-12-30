@@ -7,10 +7,17 @@ x-client2: &client2
   bind:
     create_host_path: false
 
+# Select a migrated copy independently of the database service's original database.
+x-client2-env: &client2-env
+  DB_NAME: ${TM_CLIENT2_DB_NAME:-${TM_DB_NAME:-mydatabase}}
+
 services:
   apiserver:
+    environment: *client2-env
     volumes: [*client2]
   apiserver-debug:
+    environment: *client2-env
     volumes: [*client2]
   apiserver-interactive:
+    environment: *client2-env
     volumes: [*client2]

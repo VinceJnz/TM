@@ -37,16 +37,16 @@ func TestEventBookingAppliesEventEligibilityAndParticipantDates(t *testing.T) {
 	               daterange((now() AT TIME ZONE 'Pacific/Auckland')::date+10,(now() AT TIME ZONE 'Pacific/Auckland')::date+60,'[)'),false),
 	           (12,'Hidden profile','event-hidden','hidden@example.test','1990-01-01',2,0,NULL,true);
 	    INSERT INTO st_group (id,name) VALUES (30,'Event committee');
-	    INSERT INTO __test__.products (name,state,visibility) VALUES ('Event beds','published','authenticated');
-	    INSERT INTO __test__.stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
-	    INSERT INTO __test__.variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
+	    INSERT INTO __test__.at_tm2_products (name,state,visibility) VALUES ('Event beds','published','authenticated');
+	    INSERT INTO __test__.at_tm2_stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
+	    INSERT INTO __test__.at_tm2_variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
 	    VALUES (1,1,'Member bed',3000,'NZD','night','EVENT-MEMBER'),
 	           (1,1,'Guest bed',2000,'NZD','night','EVENT-GUEST');
-	    INSERT INTO __test__.variant_rates (product_id,variant_id,age_group_id,is_member)
+	    INSERT INTO __test__.at_tm2_variant_rates (product_id,variant_id,age_group_id,is_member)
 	    SELECT 1,1,id,true FROM et_user_age_groups WHERE lower(age_group)='adult';
-	    INSERT INTO __test__.variant_rates (product_id,variant_id,age_group_id,is_member)
+	    INSERT INTO __test__.at_tm2_variant_rates (product_id,variant_id,age_group_id,is_member)
 	    SELECT 1,2,id,false FROM et_user_age_groups WHERE lower(age_group)='youth';
-	    INSERT INTO __test__.events (name,leader_user_id,committee_group_id,time_zone,starts_at,ends_at,
+	    INSERT INTO __test__.at_tm2_events (name,leader_user_id,committee_group_id,time_zone,starts_at,ends_at,
 	        booking_opens_at,booking_closes_at,cancellation_cutoff_at)
 	    SELECT 'Event',11,30,'Pacific/Auckland',
 	        (local_day+10+time '16:00') AT TIME ZONE 'Pacific/Auckland',
@@ -56,7 +56,7 @@ func TestEventBookingAppliesEventEligibilityAndParticipantDates(t *testing.T) {
 	    SELECT __test__.reserve_event_product(1,1,ARRAY[1,2]::bigint[],true);
 	    SELECT __test__.publish_questionnaire(0,0,'Event questions',
 	        '[{"key":"emergency_contact","label":"Emergency contact","type":"text","required":true}]',11);
-	    SELECT __test__.publish_event(1,1,version) FROM __test__.events WHERE id=1;
+	    SELECT __test__.publish_event(1,1,version) FROM __test__.at_tm2_events WHERE id=1;
 	`, "__test__", ns)
 	if _, err := db.Exec(fixture); err != nil {
 		t.Fatal(err)

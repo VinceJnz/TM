@@ -15,6 +15,15 @@ export const useSession = defineStore('session', () => {
   const memberAccess = computed(() => permits(grants.value, 'tm2Bookings', 'GET', 'own'))
   const canBook = computed(() => permits(grants.value, 'tm2Bookings', 'POST', 'own'))
   const adminAccess = computed(() => permits(grants.value, 'tm2Events', 'GET', 'any'))
+  const historySources = [
+    { resource: 'myBookings', label: 'My bookings', scope: 'own' },
+    { resource: 'trips', label: 'Trips', scope: 'any' },
+    { resource: 'bookings', label: 'All bookings', scope: 'any' },
+    { resource: 'payments', label: 'Payments', scope: 'any' },
+    { resource: 'refunds', label: 'Refunds', scope: 'any' },
+  ] as const
+  const historyAccess = computed(() => historySources.filter(source =>
+    permits(grants.value, source.resource, 'GET', source.scope)))
   const canManageTrips = computed(() => adminAccess.value && permits(grants.value, 'tm2Events', 'POST', 'any'))
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('tm-session') : null
 
@@ -83,5 +92,5 @@ export const useSession = defineStore('session', () => {
     if (!document.hidden && user.value) void refresh()
   })
   if (channel) channel.onmessage = () => { clear('loading'); void refresh() }
-  return { user, state, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
+  return { user, state, historyAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
 })

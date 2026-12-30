@@ -59,12 +59,36 @@ await context.route('**/*', async route => {
   }
   if (endpoint === '/auth/logout/') { active = false; return route.fulfill({ status: 202 }) }
   if (endpoint === '/auth/menuList/') return send([
+    { user_id: 51, resource: 'trips', access_scope: admin ? 'any' : 'own', access_level: 'GET' },
+    ...['payments', 'refunds'].map(resource => ({ user_id: 51, resource, access_scope: admin ? 'any' : 'own', access_level: 'GET' })),
+    ...(admin ? [{ user_id: 51, resource: 'bookings', access_scope: 'any', access_level: 'GET' }] : []),
+    ...(write ? [{ user_id: 51, resource: 'myBookings', access_scope: 'own', access_level: 'GET' }] : []),
     { user_id: 51, resource: 'tm2Bookings', access_scope: 'own', access_level: 'GET' },
     ...(write ? [{ user_id: 51, resource: 'tm2Bookings', access_scope: 'own', access_level: 'POST' }] : []),
     ...(admin ? [{ user_id: 51, resource: 'tm2Events', access_scope: 'any', access_level: 'GET' }] : []),
     ...(adminWrite ? [{ user_id: 51, resource: 'tm2Events', access_scope: 'any', access_level: 'POST' }] : []),
   ])
   if (expired) return route.fulfill({ status: 401 })
+  if (endpoint === '/payments' || endpoint === '/refunds') {
+    assert.equal(req.method(), 'GET')
+    assert.equal(url.searchParams.get('after'), '0')
+    return send(endpoint === '/payments' ? [{ id: 9, booking_id: 7, amount: 12.5, payment_date: '2025-04-12' }]
+      : [{ id: 10, payment_id: 9, amount: 0.05, refund_date: null }])
+  }
+  if (endpoint === '/trips' || endpoint === '/bookings') {
+    assert.equal(req.method(), 'GET')
+    assert.equal(url.searchParams.get('after'), '0')
+    return send([{ id: 7, trip_name: endpoint === '/trips' ? 'Original trip' : 'Club booking',
+      from_date: '2025-06-13T00:00:00Z', to_date: '2025-06-15T00:00:00Z' }])
+  }
+  if (endpoint === '/myBookings') {
+    assert.equal(req.method(), 'GET')
+    assert.equal(url.searchParams.get('limit'), '25')
+    const item = { id: 7, trip_name: 'Old alpine weekend', from_date: '2025-06-13T00:00:00Z',
+      to_date: '2025-06-15T00:00:00Z', booking_status: 'Confirmed', has_payment_history: true }
+    return url.searchParams.get('after') === '0' ? route.fulfill({ headers: { 'X-Next-Cursor': '7' }, json: [item] })
+      : send([{ ...item, id: 8, trip_name: 'Second archived trip' }])
+  }
   if (endpoint === '/tm2/events') {
     if (url.searchParams.get('after') === '0') return route.fulfill({ headers: { 'X-Next-Cursor': '11' },
       json: [{ ...trip, id: 11, name: 'Lake Rotoiti' }] })
@@ -263,9 +287,32 @@ try {
   assert.equal(hire.price_minor, 2500)
   await page.goto(base + 'bookings')
   await page.getByText('NZ$50.00').waitFor()
+  await page.locator('main a[href$="/history"]').click()
+  await page.getByText('Old alpine weekend').waitFor()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await button('Next').focus()
+  await page.keyboard.press('Enter')
+  await page.getByText('Second archived trip').waitFor()
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await button('Previous').click()
+  await page.getByText('Old alpine weekend').waitFor()
+  await page.setViewportSize({ width: 1200, height: 840 })
+  await choose('Show records', 'Trips')
+  await page.getByText('Original trip', { exact: true }).waitFor()
+  await choose('Show records', 'All bookings')
+  await page.getByText('Club booking', { exact: true }).waitFor()
+  await choose('Show records', 'Payments')
+  await page.getByText('Amount 12.50').waitFor()
+  await page.getByText('Booking #7', { exact: true }).waitFor()
+  await choose('Show records', 'Refunds')
+  await page.getByText('Amount 0.05').waitFor()
+  await page.getByText('Payment #9', { exact: true }).waitFor()
   await checkTripAdmin()
   admin = write = false
-  await page.reload()
+  await page.goto(base + 'history')
+  await page.getByText('Access unavailable').waitFor()
+  assert.equal(await page.getByText('Old alpine weekend').count(), 0)
+  await page.goto(base + 'admin/events')
   await page.getByText('Access unavailable').waitFor()
   await page.goto(base + 'trips/12')
   await page.getByRole('heading', { name: trip.name }).waitFor()

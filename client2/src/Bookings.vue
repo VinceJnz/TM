@@ -27,6 +27,7 @@ const { data, isPending, error, refetch } = useQuery({
 <template>
   <header class="actions mb-5">
     <h1>My bookings</h1>
+    <v-btn v-if="session.historyAccess.some(s => s.resource === 'myBookings')" to="/history" prepend-icon="history" variant="tonal">Previous records</v-btn>
     <v-btn prepend-icon="refresh" variant="text" @click="refetch()">Refresh</v-btn>
   </header>
   <LoadState :pending="isPending" :error="error" @retry="refetch()">

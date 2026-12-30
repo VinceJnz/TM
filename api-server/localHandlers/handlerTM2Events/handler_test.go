@@ -35,9 +35,9 @@ func TestEventAdminDraftAndProductReservation(t *testing.T) {
 	    VALUES (10,'Active Leader','test-active','active@example.test',2,1,'[2026-01-01,2027-01-01)'),
 	           (11,'Expired Leader','test-expired','expired@example.test',2,1,'[2025-01-01,2026-01-01)');
 	    INSERT INTO st_group (name) VALUES ('Test Committee');
-	    INSERT INTO ` + ns + `.products (name,state) VALUES ('Lodge','published');
-	    INSERT INTO ` + ns + `.stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
-	    INSERT INTO ` + ns + `.variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
+	    INSERT INTO ` + ns + `.at_tm2_products (name,state) VALUES ('Lodge','published');
+	    INSERT INTO ` + ns + `.at_tm2_stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
+	    INSERT INTO ` + ns + `.at_tm2_variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
 	    VALUES (1,1,'Member bed',3000,'NZD','night','MEMBER');`); err != nil {
 		t.Fatal(err)
 	}

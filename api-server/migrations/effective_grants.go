@@ -34,7 +34,7 @@ func CheckRuntimeRole(ctx context.Context, db *sqlx.DB) error {
 	var tables []string
 	if err := tx.SelectContext(ctx, &tables, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 		WHERE n.nspname=current_schema() AND c.relkind IN ('r','p')
-		AND (left(c.relname,3) IN ('at_','et_','st_') OR c.relname='schema_migrations')`); err != nil {
+		AND (left(c.relname,3) IN ('at_','et_','st_') OR left(c.relname,6)='trial_' OR c.relname='schema_migrations')`); err != nil {
 		return err
 	}
 	policy := runtimePolicy()
@@ -46,7 +46,7 @@ func CheckRuntimeRole(ctx context.Context, db *sqlx.DB) error {
 			continue
 		}
 		missing--
-		if !strings.Contains(privileges, "INSERT") {
+		if !needsSequenceAccess(table, privileges) {
 			continue
 		}
 		sequences, err := insertSequences(ctx, tx, pq.QuoteIdentifier(schema)+"."+pq.QuoteIdentifier(table))
@@ -68,7 +68,7 @@ func CheckRuntimeRole(ctx context.Context, db *sqlx.DB) error {
 	if !canRedact {
 		return errors.New("runtime role lacks notification redaction permission")
 	}
-	if err := checkTM2CycleAccess(ctx, tx, role); err != nil {
+	if err := checkTM2Functions(ctx, tx, role); err != nil {
 		return err
 	}
 	return verifyRuntimePrivileges(ctx, tx, role, tables, expectedSequences)

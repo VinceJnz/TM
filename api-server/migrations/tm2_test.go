@@ -14,12 +14,12 @@ func TestTM2AgeRangesAndNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	var namespace string
-	if err := db.Get(&namespace, "SELECT 'tm2_' || md5(current_schema())"); err != nil {
+	if err := db.Get(&namespace, "SELECT current_schema()"); err != nil {
 		t.Fatal(err)
 	}
 	var valid bool
 	if err := db.Get(&valid, `SELECT to_regclass($1) IS NOT NULL
-		AND to_regclass($2) IS NULL`, namespace+".events", namespace+".age_ranges"); err != nil || !valid {
+		AND to_regnamespace('tm2_' || md5(current_schema())) IS NULL AND to_regclass($2) IS NULL`, namespace+".at_tm2_events", namespace+".age_ranges"); err != nil || !valid {
 		t.Fatalf("unexpected TM2 schema: valid=%t: %v", valid, err)
 	}
 	var boundary string

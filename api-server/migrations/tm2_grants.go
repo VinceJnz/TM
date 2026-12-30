@@ -3,8 +3,8 @@ package migrations
 import (
 	"context"
 	"errors"
+	"fmt"
 
-	"api-server/v2/modelMethods/tm2cycles"
 	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
@@ -53,101 +53,89 @@ var tm2RuntimeFunctions = []string{
 	"record_manual_membership_payment(bigint,integer,bigint,date,text)",
 }
 
-var tm2ReadTables = []string{"events", "questionnaires", "questionnaire_revisions"}
-
-func grantTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
-	var namespace string
-	if err := tx.GetContext(ctx, &namespace, tm2cycles.NamespaceQuery); err != nil {
-		return err
-	}
-	schema, name := pq.QuoteIdentifier(namespace), pq.QuoteIdentifier(role)
-	table := schema + ".membership_cycles"
-	if _, err := tx.ExecContext(ctx, "REVOKE ALL ON SCHEMA "+schema+" FROM "+name+
-		"; REVOKE ALL ON "+table+" FROM "+name+
-		"; GRANT USAGE ON SCHEMA "+schema+" TO "+name+
-		"; GRANT SELECT, INSERT ON "+table+" TO "+name); err != nil {
-		return err
-	}
-	for _, table := range tm2ReadTables {
-		object := schema + "." + pq.QuoteIdentifier(table)
-		if _, err := tx.ExecContext(ctx, "REVOKE ALL ON "+object+" FROM "+name+
-			"; GRANT SELECT ON "+object+" TO "+name); err != nil {
-			return err
-		}
-	}
-	for _, function := range tm2RuntimeFunctions {
-		if _, err := tx.ExecContext(ctx, "GRANT EXECUTE ON FUNCTION "+schema+"."+function+" TO "+name); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, "REVOKE EXECUTE ON FUNCTION "+schema+
-		".reserve_event_product_dates(bigint,bigint,bigint[],boolean), "+schema+
-		".finalize_membership_purchase(bigint,text,bigint,text,timestamptz), "+schema+
-		".expire_membership_checkout(bigint,timestamptz), "+schema+
-		".prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz) FROM "+name); err != nil {
-		return err
-	}
-	return checkTM2CycleAccess(ctx, tx, role)
+var tm2InternalFunctions = []string{
+	"reserve_event_product_dates(bigint,bigint,bigint[],boolean)",
+	"prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz)",
+	"event_participant_eligibility(integer,integer,date,date)",
+	"finalize_membership_purchase(bigint,text,bigint,text,timestamptz)",
+	"expire_membership_checkout(bigint,timestamptz)",
+	"claim_booking_stock(bigint,integer,timestamptz)",
+	"event_response_committee(integer,integer)",
+	"event_response_deadline(timestamptz,text,integer)",
+	"participant_cancellation_penalty(bigint,timestamptz,timestamptz,integer)",
+	"prepare_membership_purchase(integer,bigint,bigint,bigint,date,date,timestamptz)",
+	"quote_membership(bigint,bigint,date)",
 }
 
-func checkTM2CycleAccess(ctx context.Context, tx *sqlx.Tx, role string) error {
+// Archived functions exist only on installations that ran the retired experiment.
+func functionPolicy(ctx context.Context, tx *sqlx.Tx) (map[string]bool, error) {
 	var namespace string
-	if err := tx.GetContext(ctx, &namespace, tm2cycles.NamespaceQuery); err != nil {
-		return err
+	if err := tx.GetContext(ctx, &namespace, "SELECT current_schema()"); err != nil {
+		return nil, err
 	}
-	var allowed bool
-	err := tx.GetContext(ctx, &allowed, `SELECT
-		has_schema_privilege($1,$2,'USAGE')
-		AND NOT has_schema_privilege($1,$2,'CREATE')
-		AND NOT has_schema_privilege($1,$2,'USAGE WITH GRANT OPTION')
-		AND has_table_privilege($1,$3,'SELECT')
-		AND has_table_privilege($1,$3,'INSERT')
-		AND NOT has_table_privilege($1,$3,'DELETE,TRUNCATE,TRIGGER,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION')
-		AND NOT has_any_column_privilege($1,$3,'UPDATE,REFERENCES')`,
-		role, namespace, pq.QuoteIdentifier(namespace)+".membership_cycles")
+	schema := pq.QuoteIdentifier(namespace) + "."
+	policy := map[string]bool{}
+	for _, signature := range tm2RuntimeFunctions {
+		policy[schema+signature] = true
+	}
+	for _, signature := range tm2InternalFunctions {
+		policy[schema+signature] = false
+	}
+	var archived []string
+	if err := tx.SelectContext(ctx, &archived, `SELECT quote_ident(n.nspname)||'.'||quote_ident(p.proname)||'('||oidvectortypes(p.proargtypes)||')'
+		FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+		WHERE n.nspname=current_schema() AND p.proname IN ('trial_inventory_rate_covers','trial_protect_published_inventory_rate')`); err != nil {
+		return nil, err
+	}
+	for _, signature := range archived {
+		policy[signature] = false
+	}
+	return policy, nil
+}
+
+func grantTM2Functions(ctx context.Context, tx *sqlx.Tx, role string) error {
+	policy, err := functionPolicy(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if !allowed {
-		return errors.New("unexpected effective privileges for TM2 membership cycles")
-	}
-	for _, table := range tm2ReadTables {
-		err = tx.GetContext(ctx, &allowed, `SELECT has_table_privilege($1,$2,'SELECT')
-			AND NOT has_table_privilege($1,$2,'DELETE,TRUNCATE,TRIGGER,SELECT WITH GRANT OPTION')
-			AND NOT has_any_column_privilege($1,$2,'INSERT,UPDATE,REFERENCES')`,
-			role, pq.QuoteIdentifier(namespace)+"."+pq.QuoteIdentifier(table))
-		if err != nil {
+	for signature, allowed := range policy {
+		stmt := "REVOKE ALL ON FUNCTION " + signature + " FROM " + pq.QuoteIdentifier(role)
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return err
 		}
-		if !allowed {
-			return errors.New("unexpected effective privileges for TM2 read tables")
+		if allowed {
+			if _, err := tx.ExecContext(ctx, "GRANT EXECUTE ON FUNCTION "+signature+" TO "+pq.QuoteIdentifier(role)); err != nil {
+				return err
+			}
 		}
 	}
-	for _, function := range tm2RuntimeFunctions {
-		err := tx.GetContext(ctx, &allowed, `SELECT has_function_privilege($1,$2,'EXECUTE')
-			AND NOT has_function_privilege($1,$2,'EXECUTE WITH GRANT OPTION')`,
-			role, pq.QuoteIdentifier(namespace)+"."+function)
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return errors.New("unexpected effective privileges for TM2 functions")
-		}
-	}
-	err = tx.GetContext(ctx, &allowed, `SELECT NOT EXISTS (
-		SELECT 1 FROM unnest($2::text[]) AS signatures(signature) WHERE has_function_privilege($1,signature,'EXECUTE')
-	)`, role, pq.Array([]string{
-		pq.QuoteIdentifier(namespace) + ".reserve_event_product_dates(bigint,bigint,bigint[],boolean)",
-		pq.QuoteIdentifier(namespace) + ".prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz)",
-		pq.QuoteIdentifier(namespace) + ".event_participant_eligibility(integer,integer,date,date)",
-		pq.QuoteIdentifier(namespace) + ".finalize_membership_purchase(bigint,text,bigint,text,timestamptz)",
-		pq.QuoteIdentifier(namespace) + ".expire_membership_checkout(bigint,timestamptz)",
-	}))
+	return checkTM2Functions(ctx, tx, role)
+}
+
+func checkTM2Functions(ctx context.Context, tx *sqlx.Tx, role string) error {
+	policy, err := functionPolicy(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if !allowed {
-		return errors.New("runtime can bypass TM2 stock, eligibility, or payment checks")
+	var safe bool
+	if err := tx.GetContext(ctx, &safe, `SELECT NOT has_schema_privilege($1,current_schema(),'USAGE WITH GRANT OPTION')`, role); err != nil {
+		return err
+	}
+	if !safe {
+		return errors.New("runtime may delegate schema usage")
+	}
+	for signature, allowed := range policy {
+		err = tx.GetContext(ctx, &safe, `SELECT has_function_privilege($1,p.oid,'EXECUTE') = $3
+			AND NOT has_function_privilege($1,p.oid,'EXECUTE WITH GRANT OPTION')
+			AND NOT EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0)
+			AND (NOT p.prosecdef OR p.proconfig=ARRAY['search_path=pg_catalog'])
+			FROM pg_proc p WHERE p.oid=$2::regprocedure`, role, signature, allowed)
+		if err != nil {
+			return err
+		}
+		if !safe {
+			return fmt.Errorf("unexpected privileges or search path for %s", signature)
+		}
 	}
 	return nil
 }
