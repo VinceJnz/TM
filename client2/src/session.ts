@@ -15,6 +15,10 @@ export const useSession = defineStore('session', () => {
   const memberAccess = computed(() => permits(grants.value, 'tm2Bookings', 'GET', 'own'))
   const canBook = computed(() => permits(grants.value, 'tm2Bookings', 'POST', 'own'))
   const adminAccess = computed(() => permits(grants.value, 'tm2Events', 'GET', 'any'))
+  const catalogueAccess = computed(() => permits(grants.value, 'tm2Catalogue', 'GET', 'any'))
+  const tripFeeAccess = computed(() => permits(grants.value, 'tripCosts', 'GET', 'any') &&
+    permits(grants.value, 'tripCostGroups', 'GET', 'any'))
+  const feeAccess = computed(() => catalogueAccess.value || tripFeeAccess.value)
   const historySources = [
     { resource: 'myBookings', label: 'My bookings', scope: 'own' },
     { resource: 'trips', label: 'Trips', scope: 'any' },
@@ -92,5 +96,5 @@ export const useSession = defineStore('session', () => {
     if (!document.hidden && user.value) void refresh()
   })
   if (channel) channel.onmessage = () => { clear('loading'); void refresh() }
-  return { user, state, historyAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
+  return { user, state, historyAccess, catalogueAccess, tripFeeAccess, feeAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
 })

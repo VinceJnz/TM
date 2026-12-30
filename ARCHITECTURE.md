@@ -214,7 +214,7 @@ See [runtime database permissions](docs/runtime-database-permissions.md),
 [payment operations](docs/payment-operations.md), [notifications](docs/booking-notifications.md)
 and [operational monitoring](docs/operations-monitoring.md).
 
-### Proposed shared Cost Groups and Fee Rates
+### Shared Cost Groups and Fee Rates
 
 Use a shared Cost Group lookup and a typed Fee Rate table for trip fees, membership dues, and equipment hire. A Cost Group belongs to a fee type and identifies a rate schedule. Multiple trips, membership offerings, or hire items can share a group of the appropriate type. Enforce that type when assigning a group.
 
@@ -228,7 +228,9 @@ Each fee rate belongs to a Cost Group and records its amount, currency, charging
 
 Enforce unique pricing combinations within a group. If rates have effective periods, prevent overlapping periods for the same combination. One Fees screen can manage the shared register and show the choices relevant to each type. Keep trip eligibility, membership renewal, and hire availability and billable duration in their respective workflows. Each workflow can produce a common charge line. Preserve the description, quantity, unit price, and currency on confirmed charges.
 
-The existing Trip Cost Groups and Trip Costs are the starting point for migration. Carry over group assignments and rates, then compare booking quotes before switching pricing reads and writes to the shared model. Preserve finalized financial records. This design is for future implementation.
+Migration 0085 implements the shared register in `at_cost_groups` and `at_fee_rates`. The examples above illustrate possible pricing dimensions. Original trip rates retain the existing participant-day calculation. For catalogue items, age and membership determine variant eligibility separately. Inapplicable direct lookup fields have an explicit `not_applicable` choice. New trips reserve products and use their fees. Direct hire uses the same products and pools. Membership terms use the same fee register without consuming stock.
+
+Migration 0086 centralizes dated eligibility and identifies the installation's member status by a protected foreign key. Migration 0087 standardizes names for moved objects. See [Phase 2 storage and verification](docs/client2/DATABASE.md#phase-2) for retained objects, migration ordering and rollback.
 
 ## 4. Authentication and group-based permissions
 
@@ -730,7 +732,7 @@ isolated tests. Resource names, routes and provider metadata keep their
 existing TM2 identifiers.
 
 Migration 0083 moves tables, dependencies and functions in one transaction.
-0084 binds the questionnaire insert to an explicit table alias. Run both
+0084 binds the questionnaire insert to an explicit table alias. Apply through 0087
 before starting the matching API. Keep the two financial ledgers, pinned
 questionnaires, ownership and identifiers separate. Only signed-in users
 with the original read capabilities see the corresponding **Previous records**

@@ -15,6 +15,7 @@ const logoVersion = window.TM_BRAND?.version
 const name = window.TM_BRAND?.name || 'Trip Manager'
 const admin = computed(() => route.meta.access === 'admin')
 const permitted = computed(() => route.meta.access === 'history' ? session.historyAccess.length > 0 :
+  route.meta.access === 'fees' ? session.feeAccess :
   admin.value ? session.adminAccess : session.memberAccess)
 const links = computed(() => [
   ...(session.memberAccess ? [
@@ -24,6 +25,7 @@ const links = computed(() => [
   ] : []),
   ...(session.historyAccess.length ? [{ to: '/history', title: 'Previous records', icon: 'history' }] : []),
   ...(session.adminAccess ? [{ to: '/admin/events', title: 'Manage trips', icon: 'settings' }] : []),
+  ...(session.feeAccess ? [{ to: '/admin/fees', title: 'Fees and stock', icon: 'sell' }] : []),
 ])
 watch(narrow, small => { open.value = !small })
 watch(() => route.path, async () => {
@@ -69,7 +71,7 @@ onMounted(session.refresh)
       :mobile="narrow" :rail="!narrow && rail" :width="234" :rail-width="76">
       <v-list nav class="pa-3">
         <template v-for="link in links" :key="link.to">
-          <div v-if="link.to === '/admin/events' || link.to === '/trips'" class="nav-heading">
+          <div v-if="link.to === '/admin/events' || (!session.adminAccess && link.to === '/admin/fees') || link.to === '/trips'" class="nav-heading">
             <span v-if="narrow || !rail">{{ link.to === '/trips' ? 'Member' : 'Administration' }}</span>
           </div>
           <v-list-item :to="link.to" :title="link.title" :aria-label="link.title"

@@ -4,13 +4,14 @@ import (
 	"testing"
 
 	"api-server/v2/internal/testdb"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
-func TestConsolidatePopulatedSchema(t *testing.T) {
+func schemaBefore(t *testing.T, cutover string) *sqlx.DB {
+	t.Helper()
 	db := testdb.Open(t, `CREATE TABLE schema_migrations(version text PRIMARY KEY, checksum text NOT NULL,
         applied_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP);`+freshBaseline)
-	const cutover = "0083_single_application_schema.sql"
 	for _, name := range Names() {
 		if name <= freshBaselineThrough || name >= cutover {
 			continue
@@ -23,6 +24,12 @@ func TestConsolidatePopulatedSchema(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
+	return db
+}
+
+func TestConsolidatePopulatedSchema(t *testing.T) {
+	const cutover = "0083_single_application_schema.sql"
+	db := schemaBefore(t, cutover)
 	var src string
 	if err := db.Get(&src, "SELECT 'tm2_'||md5(current_schema())"); err != nil {
 		t.Fatal(err)

@@ -82,8 +82,8 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 
 ## PostgreSQL and financial integrity
 
-- For future membership dues, trip fees, and equipment hire pricing, follow the proposed [shared Cost Group and Fee Rate design](ARCHITECTURE.md#proposed-shared-cost-groups-and-fee-rates). Use typed enum or lookup choices with a stored N/A value for inapplicable fields. Enforce valid choices and unique rate combinations in PostgreSQL. Keep eligibility, renewal, hire duration, and availability rules in their respective workflows.
-- When adopting shared fee rates, carry over existing trip cost groups, assignments, and rates. Verify booking quote parity before switching over and preserve finalized financial history.
+- Use the [shared Cost Group and Fee Rate design](ARCHITECTURE.md#shared-cost-groups-and-fee-rates) introduced in 0085. Keep at_cost_groups and at_fee_rates as the pricing source. Preserve the scoped compatibility views and avoid grants on their backing tables. Use typed enum or lookup choices with a stored N/A value for inapplicable fields. Enforce valid choices and unique rate combinations in PostgreSQL. Keep eligibility, renewal, hire duration, and availability rules in their respective workflows.
+- Verify price changes against original trip quotes and catalogue unit rates. Keep finalized payments, refunds, booking lines and purchased terms unchanged. Use is_member_on for dated decisions and the protected st_membership_policy mapping for the member status.
 - Use parameterized SQL. Allowlist any dynamic identifiers or sort expressions; never interpolate user input into SQL.
 - Prefer explicit selected columns over `SELECT *` in new queries. Add bounded pagination to potentially large collections when within scope.
 - Use transactions for logically indivisible changes, including payment/refund records and derived booking payment status. Check commit errors and roll back failed transactions.

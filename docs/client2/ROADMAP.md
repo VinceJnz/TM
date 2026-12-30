@@ -12,7 +12,7 @@ The agreed visual direction uses the alpine theme, a collapsible side menu, sepa
 
 ## Database consolidation
 
-The [single-schema cutover](DATABASE.md) preserves the original and TM2 records. Client2 now provides read-only historical trip, booking, payment and refund lists using existing permissions. Legacy edits, finance workflows and new bookings on legacy departures remain separate release decisions.
+The [single-schema cutover](DATABASE.md) preserves the original and TM2 records. Client2 now provides read-only historical trip, booking, payment and refund lists using existing permissions. **Fees and stock** displays the shared fee register through existing pricing and catalogue permissions. Legacy edits, finance workflows and new bookings on legacy departures remain separate release decisions.
 
 ## Proposed scope for review
 

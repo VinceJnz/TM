@@ -20,6 +20,7 @@ INSERT INTO st_group_resource(group_id,resource_id,access_level_id,access_scope_
 SELECT 1,r.id,a.id,s.id FROM et_resource r CROSS JOIN et_access_level a CROSS JOIN et_access_scope s
 WHERE r.name='tripType' AND a.name='GET' AND s.name='any' ON CONFLICT DO NOTHING;
 INSERT INTO at_trip_cost_groups(id,description) VALUES(1,'Synthetic prices');
+SELECT setval(pg_get_serial_sequence('at_cost_groups','id'),1,true);
 INSERT INTO at_trip_costs(trip_cost_group_id,member_status_id,user_age_group_id,season_id,amount) VALUES(1,1,1,1,10);
 WITH questionnaire AS (
   INSERT INTO at_questionnaires(name) VALUES('Synthetic booking questions') RETURNING id

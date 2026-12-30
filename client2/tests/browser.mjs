@@ -59,6 +59,8 @@ await context.route('**/*', async route => {
   }
   if (endpoint === '/auth/logout/') { active = false; return route.fulfill({ status: 202 }) }
   if (endpoint === '/auth/menuList/') return send([
+    ...['tm2Catalogue', 'tripCosts', 'tripCostGroups'].map(resource =>
+      ({ user_id: 51, resource, access_scope: admin ? 'any' : 'own', access_level: 'GET' })),
     { user_id: 51, resource: 'trips', access_scope: admin ? 'any' : 'own', access_level: 'GET' },
     ...['payments', 'refunds'].map(resource => ({ user_id: 51, resource, access_scope: admin ? 'any' : 'own', access_level: 'GET' })),
     ...(admin ? [{ user_id: 51, resource: 'bookings', access_scope: 'any', access_level: 'GET' }] : []),
@@ -69,6 +71,15 @@ await context.route('**/*', async route => {
     ...(adminWrite ? [{ user_id: 51, resource: 'tm2Events', access_scope: 'any', access_level: 'POST' }] : []),
   ])
   if (expired) return route.fulfill({ status: 401 })
+  if (endpoint === '/tripCostGroups') return send([{ id: 1, description: 'Winter weekends' }])
+  if (endpoint === '/tripCosts') return send([{ id: 1, trip_cost_group_id: 1, member_status: 'Member',
+    user_age_group: 'Adult', season: 'Winter', amount: 27.25 }])
+  if (endpoint === '/tm2/catalogue/admin/choices') return send({ age_groups: [{ id: 3, name: 'Adult' }] })
+  if (endpoint === '/tm2/catalogue/admin') return send([{ id: 1, name: 'Club tents', state: 'published',
+    stock_pools: [{ id: 1, name: 'Tents', quantity: 5 }], variants: [
+      { id: 1, name: 'Two person', price_minor: 1050, currency: 'NZD', charge_unit: 'day',
+        stock_code: 'TENT-2', stock_pool_id: 1, rates: [{ age_group_id: 3, is_member: true }] },
+    ] }])
   if (endpoint === '/payments' || endpoint === '/refunds') {
     assert.equal(req.method(), 'GET')
     assert.equal(url.searchParams.get('after'), '0')
@@ -307,8 +318,25 @@ try {
   await choose('Show records', 'Refunds')
   await page.getByText('Amount 0.05').waitFor()
   await page.getByText('Payment #9', { exact: true }).waitFor()
+  await page.goto(base + 'admin/fees')
+  await page.getByText('2 schedules').waitFor()
+  await page.locator('summary').filter({ hasText: 'Winter weekends' }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByText('NZ$27.25 per day').waitFor()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await choose('Fee type', 'Equipment hire')
+  await page.getByLabel('Search schedules or stock codes').fill('tent-2')
+  await page.getByText('1 schedule', { exact: true }).waitFor()
+  await page.locator('summary').filter({ hasText: 'Club tents' }).click()
+  await page.getByText('NZ$10.50 per day').waitFor()
+  await page.getByText(/Adult member.*pool capacity 5/).waitFor()
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await page.setViewportSize({ width: 1200, height: 840 })
   await checkTripAdmin()
   admin = write = false
+  await page.goto(base + 'admin/fees')
+  await page.getByText('Access unavailable').waitFor()
+  assert.equal(await page.getByText('Fees and stock').count(), 0)
   await page.goto(base + 'history')
   await page.getByText('Access unavailable').waitFor()
   assert.equal(await page.getByText('Old alpine weekend').count(), 0)

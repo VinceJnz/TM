@@ -130,6 +130,12 @@ func needsSequenceAccess(table, privileges string) bool {
 
 // Include default-expression dependencies and serial or identity ownership.
 func insertSequences(ctx context.Context, tx *sqlx.Tx, qualified string) ([]string, error) {
+	// Filtered compatibility views use the owning table's serial or identity default.
+	for view, table := range map[string]string{"at_trip_costs": "at_fee_rates", "at_trip_cost_groups": "at_cost_groups"} {
+		if strings.HasSuffix(qualified, "."+pq.QuoteIdentifier(view)) {
+			qualified = strings.TrimSuffix(qualified, pq.QuoteIdentifier(view)) + pq.QuoteIdentifier(table)
+		}
+	}
 	var sequences []string
 	err := tx.SelectContext(ctx, &sequences, `SELECT DISTINCT quote_ident(n.nspname)||'.'||quote_ident(s.relname)
 FROM pg_class s JOIN pg_namespace n ON n.oid=s.relnamespace

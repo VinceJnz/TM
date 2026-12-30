@@ -54,6 +54,10 @@ var tm2RuntimeFunctions = []string{
 }
 
 var tm2InternalFunctions = []string{
+	"assign_catalogue_rate(bigint,text,text,bigint,text)",
+	"insert_catalogue_variant()",
+	"touch_fee_modified_at()",
+	"is_member_on(integer,date)",
 	"reserve_event_product_dates(bigint,bigint,bigint[],boolean)",
 	"prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz)",
 	"event_participant_eligibility(integer,integer,date,date)",

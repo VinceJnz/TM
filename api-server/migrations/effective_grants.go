@@ -33,7 +33,7 @@ func CheckRuntimeRole(ctx context.Context, db *sqlx.DB) error {
 	}
 	var tables []string
 	if err := tx.SelectContext(ctx, &tables, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-		WHERE n.nspname=current_schema() AND c.relkind IN ('r','p')
+		WHERE n.nspname=current_schema() AND c.relkind IN ('r','p','v')
 		AND (left(c.relname,3) IN ('at_','et_','st_') OR left(c.relname,6)='trial_' OR c.relname='schema_migrations')`); err != nil {
 		return err
 	}

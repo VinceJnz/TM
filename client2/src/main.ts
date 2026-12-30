@@ -54,6 +54,7 @@ const router = createRouter({
     { path: '/bookings', component: () => import('./Bookings.vue'), meta: { access: 'member' } },
     { path: '/history', component: () => import('./History.vue'), meta: { access: 'history' } },
     { path: '/hire', component: () => import('./Hire.vue'), meta: { access: 'member' } },
+    { path: '/admin/fees', component: () => import('./Fees.vue'), meta: { access: 'fees' } },
     { path: '/admin/events', component: Trips, meta: { access: 'admin' } },
     { path: '/admin/events/new', component: () => import('./CreateTrip.vue'), meta: { access: 'admin' } },
     { path: '/admin/events/:id(\\d+)', component: () => import('./TripSetup.vue'), meta: { access: 'admin' } },
