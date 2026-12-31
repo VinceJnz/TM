@@ -52,7 +52,7 @@ func (s Service) SaveMember(ctx context.Context, actor, id int, v models.UserGro
 	}
 	return result, tx.Commit()
 }
-func (s Service) Delete(ctx context.Context, actor, id int, grant bool) error {
+func (s Service) Delete(ctx context.Context, actor, id int, grant bool, version *int64) error {
 	if actor <= 0 || id <= 0 {
 		return ErrValidation
 	}
@@ -62,9 +62,9 @@ func (s Service) Delete(ctx context.Context, actor, id int, grant bool) error {
 	}
 	defer tx.Rollback()
 	if grant {
-		err = s.Store.DeleteGrant(ctx, tx, id)
+		err = s.Store.DeleteGrant(ctx, tx, id, version)
 	} else {
-		err = s.Store.DeleteMember(ctx, tx, id)
+		err = s.Store.DeleteMember(ctx, tx, id, version)
 	}
 	if err != nil {
 		return err

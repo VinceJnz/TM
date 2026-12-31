@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue'
 import { ApiError, apiUrl, request } from './api'
+import Register from './Register.vue'
 import { useSession } from './session'
 
 const session = useSession()
@@ -9,8 +10,8 @@ const password = ref('')
 const code = ref('')
 const remember = ref(false)
 const busy = ref(false)
-const feedback = ref(new URLSearchParams(location.search).has('oauth-register')
-  ? 'This Google account needs registration. Contact the club to arrange access before signing in.' : '')
+const feedback = ref('')
+const registration = ref<'email'|'google'|null>(new URLSearchParams(location.search).has('oauth-register') ? 'google' : null)
 const error = ref('')
 const step = ref<'credentials' | 'verify' | 'recover' | 'reset'>('credentials')
 const withPassword = ref(false)
@@ -79,7 +80,8 @@ function resend() {
   if (reset || !withPassword.value) void submit()
 }
 
-function google() {
+function google(signup = false) {
+  registration.value = null
   error.value = ''
   popup = window.open(apiUrl('/auth/oauth/login'), 'tm-google', 'popup,width=560,height=720')
   if (!popup) {
@@ -89,11 +91,17 @@ function google() {
   busy.value = true
   const expires = Date.now() + 180000
   timer = window.setInterval(async () => {
-    if (!popup?.closed && Date.now() < expires) return
+    if (!popup?.closed && Date.now() < expires) {
+      try {
+        if (popup && popup.location.origin === location.origin && new URLSearchParams(popup.location.search).has('oauth-register')) signup = true
+        else return
+      } catch { return } // The popup is still at Google.
+    }
     stopGoogle()
     await session.signedIn()
     busy.value = false
-    if (!session.user) error.value = 'Google sign-in did not finish. Try again with an active club account.'
+    if (!session.user && signup) registration.value = 'google'
+    else if (!session.user) error.value = 'Google sign-in did not finish. Try again with an active club account.'
   }, 750)
 }
 </script>
@@ -101,7 +109,8 @@ function google() {
 <template>
   <v-card class="sign-in">
     <div class="scenery" />
-    <form class="pa-6" @submit.prevent="submit">
+    <Register v-if="registration" :google="registration === 'google'" @back="registration = null; change('credentials')" @restart="google(true)" />
+    <form v-else class="pa-6" @submit.prevent="submit">
       <h1>{{ title }}</h1>
       <p v-if="step === 'credentials'">Use your club account to view trips and bookings.</p>
       <p v-else-if="step === 'verify' || step === 'reset'">
@@ -121,7 +130,9 @@ function google() {
       <v-checkbox v-if="step === 'verify'" v-model="remember" label="Remember me on this device" hide-details />
       <v-btn type="submit" color="primary" :loading="busy" block>{{ action }}</v-btn>
       <template v-if="step === 'credentials'">
-        <v-btn variant="outlined" :disabled="busy" block @click="google">Sign in with Google</v-btn>
+        <v-btn variant="outlined" :disabled="busy" block @click="google()">Sign in with Google</v-btn>
+        <v-btn variant="tonal" :disabled="busy" block @click="change('credentials'); registration = 'email'">Create account</v-btn>
+        <v-btn variant="text" :disabled="busy" block @click="google(true)">Register with Google</v-btn>
         <v-btn variant="text" :disabled="busy" @click="withPassword = !withPassword; password = ''">
           {{ withPassword ? 'Use email code only' : 'Use password and code' }}
         </v-btn>

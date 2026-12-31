@@ -14,6 +14,12 @@ The agreed visual direction uses the alpine theme, a collapsible side menu, sepa
 
 The [single-schema cutover](DATABASE.md) preserves the original and TM2 records. [Phase 3](DATABASE.md#phase-3) maps original records into read-only history in My bookings and Manage trips. Previous records retains paginated access to the original lists. Participant, payment and refund details use existing permissions. **Fees and stock** displays the shared fee register through existing pricing and catalogue permissions. Legacy edits, finance workflows and new bookings on legacy departures remain separate release decisions.
 
+## Phase 4 administration
+
+The [Client2 administration screens](../../client2/README.md#accounts-and-system-administration) reuse the existing authentication, profile, account, security, catalogue, appearance, email and operations APIs. The dashboard is assembled from current grants. Keep the approval email separate from account activation and from membership purchases.
+
+The approved Phase 4 API changes add a bounded security audit list, transactional version checks for security removals and any-scope GET grants for SysAdmin on securityAudit and operations. The audit omits stored snapshots, raw actor details, private responses and financial information. See [administration cutover](DATABASE.md#phase-4).
+
 ## Proposed scope for review
 
 | Stage | Count | Recommendation |

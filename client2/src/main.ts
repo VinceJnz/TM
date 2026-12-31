@@ -35,6 +35,7 @@ const vuetify = createVuetify({
   },
   theme: {
     themes: { light: { colors: {
+      success: '#176339',
       primary: color('primary', '#096b60'),
       background: color('bg', '#f3f7f6'),
       surface: color('surface', '#ffffff'),
@@ -52,6 +53,15 @@ const router = createRouter({
     { path: '/trips', component: Trips, meta: { access: 'member' } },
     { path: '/trips/:id(\\d+)', component: Trips, meta: { access: 'member' } },
     { path: '/bookings', component: () => import('./Bookings.vue'), meta: { access: 'member' } },
+    { path: '/profile', component: () => import('./Profile.vue'), meta: { access: 'profile' } },
+    { path: '/system', component: () => import('./System.vue'), meta: { access: 'system' } },
+    { path: '/system/users', component: () => import('./Users.vue'), meta: { access: 'system', tool: 'users' } },
+    { path: '/system/groups', component: () => import('./Records.vue'), meta: { access: 'system', tool: 'groups' } },
+    { path: '/system/lists', component: () => import('./Records.vue'), meta: { access: 'system', tool: 'lists' } },
+    { path: '/system/appearance', component: () => import('./Appearance.vue'), meta: { access: 'system', tool: 'appearance' } },
+    { path: '/system/email', component: () => import('./Diagnostics.vue'), meta: { access: 'system', tool: 'email' } },
+    { path: '/system/audit', component: () => import('./Audit.vue'), meta: { access: 'system', tool: 'audit' } },
+    { path: '/system/operations', component: () => import('./Diagnostics.vue'), meta: { access: 'system', tool: 'operations' } },
     { path: '/history', component: () => import('./History.vue'), meta: { access: 'history' } },
     { path: '/hire', component: () => import('./Hire.vue'), meta: { access: 'member' } },
     { path: '/admin/fees', component: () => import('./Fees.vue'), meta: { access: 'fees' } },

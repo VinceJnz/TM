@@ -156,6 +156,7 @@ func generate() (map[string][]byte, error) {
 		}
 	}
 	addProfilePaths(paths)
+	addSecurityContracts(paths)
 	decorateOperations(paths)
 	paths["/trips/{id}/bookings"] = map[string]any{"parameters": []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer", "minimum": 1}}}, "get": paths["/bookings"].(map[string]any)["get"]}
 	doc := map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Trip Manager resource API", "version": "1", "description": "Paths are relative to configured API prefix. Manual writes never issue provider charges or refunds. Additional legacy fields are ignored by write DTOs."}, "paths": paths, "security": []any{map[string]any{"session": []string{}}}, "components": map[string]any{"schemas": schemas, "securitySchemes": map[string]any{"session": map[string]any{"type": "apiKey", "in": "cookie", "name": "session"}}}}

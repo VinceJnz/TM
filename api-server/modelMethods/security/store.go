@@ -82,19 +82,27 @@ func (s Store) SaveMember(ctx context.Context, tx *sqlx.Tx, id int, v models.Use
 	}
 	return result, err
 }
-func (s Store) DeleteGrant(ctx context.Context, tx *sqlx.Tx, id int) error {
-	return remove(ctx, tx, "DELETE FROM st_group_resource WHERE id=$1", id)
+func (s Store) DeleteGrant(ctx context.Context, tx *sqlx.Tx, id int, version *int64) error {
+	return remove(ctx, tx, "DELETE FROM st_group_resource WHERE id=$1", id, version)
 }
-func (s Store) DeleteMember(ctx context.Context, tx *sqlx.Tx, id int) error {
-	return remove(ctx, tx, "DELETE FROM st_user_group WHERE id=$1", id)
+func (s Store) DeleteMember(ctx context.Context, tx *sqlx.Tx, id int, version *int64) error {
+	return remove(ctx, tx, "DELETE FROM st_user_group WHERE id=$1", id, version)
 }
-func remove(ctx context.Context, tx *sqlx.Tx, query string, id int) error {
-	r, err := tx.ExecContext(ctx, query, id)
+func remove(ctx context.Context, tx *sqlx.Tx, query string, id int, version *int64) error {
+	args := []any{id}
+	if version != nil {
+		query += " AND version=$2"
+		args = append(args, *version)
+	}
+	r, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
 	n, err := r.RowsAffected()
 	if err == nil && n == 0 {
+		if version != nil {
+			return models.ErrStaleRecord
+		}
 		return sql.ErrNoRows
 	}
 	return err

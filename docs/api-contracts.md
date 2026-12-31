@@ -1,5 +1,24 @@
 # API contracts
 
+## Security administration
+
+`GET /securityAudit?limit=25&before=0` requires the securityAudit GET
+capability with any scope. Rows are ordered by descending audit ID.
+Use the opaque decimal string from X-Next-Cursor as before. An absent
+cursor indicates the final page. Limits range from 1 to 100. Audit IDs
+and user actor IDs are decimal strings. Other actors have a null actor ID.
+Only approved resource and action names are returned. Responses carry
+`Cache-Control: no-store`.
+
+For DELETE on securityGroup, securityGroupResource and securityUserGroup
+records, Client2 passes `?version=<positive integer>`. The write transaction
+checks that version. A stale or already removed record returns 409 with
+`stale_record`. Invalid or repeated versions return 400. An omitted version
+retains legacy behaviour. Group references, protected groups and the last
+administrator checks continue to apply.
+
+## Generated contracts
+
 The payment/refund path uses server write DTOs as its source of mutable fields.
 From api-server, run `go run ./cmd/contracts` after an intentional contract
 change. Commit the generated frontend DTOs and `contracts/finance.openapi.json`.

@@ -21,7 +21,7 @@ The browser test uses the built files with intercepted requests and synthetic fi
 
 Run the updated Go server from `api-server/` with the existing development configuration and a disposable database. Use the club's test inbox. The server reads the built files on request, so rebuild after UI changes. Visiting the HTML file directly bypasses the API configuration and secure session cookie.
 
-For an existing local Compose development setup, include `-f docker-compose.client2.yml` after the usual Compose files. Rebuild the API image for the Go route changes. The overlay mounts the local build read-only at `/app/client2-dist`. The default release image still targets Client1. Use the [database cutover guide](../docs/client2/DATABASE.md) to apply migrations through 0088, refresh database runtime privileges and verify the matching API before startup.
+For an existing local Compose development setup, include `-f docker-compose.client2.yml` after the usual Compose files. Rebuild the API image for the Go route changes. The overlay mounts the local build read-only at `/app/client2-dist`. The default release image still targets Client1. Use the [database cutover guide](../docs/client2/DATABASE.md) to apply migrations through 0089, refresh database runtime privileges and verify the matching API before startup.
 
 The shell reads `/client-config.js`, `/site-brand.js`, `/site-theme.css` and the optional published logo. Client2 uses the configured API path, host-only session and server grants. The server authorises each operation. Signing out, losing a session or switching accounts clears the query cache. The existing Google return URL controls which client receives the popup. A test environment configured to return to Client2 should use its HTTPS `/client2/` URL.
 
@@ -37,4 +37,27 @@ The shell reads `/client-config.js`, `/site-brand.js`, `/site-theme.css` and the
 - **Create trip** supports single-day and multi-day trips. Select an eligible named leader and a committee, then enter dates in the trip's time zone. If the clock repeats an hour, select which offset applies. The server validates membership on the trip start date.
 - **Set up trip** reserves a product across the trip dates, with the selected variants available for booking. A required product and a questionnaire revision are needed for publication. If the draft has changed, review your selections before confirming a reload.
 
-This is an initial implementation. Registration, legacy record edits, editing existing trips, committee-only planning, batch creation, CSV exchange, payments, membership approvals, system administration and production packaging remain open. Stripe currently returns to a Client1 route. Agree the checkout and return flow before connecting it. Use the [feature register](../docs/client2/FEATURES.md) and [replacement plan](../docs/client2/ROADMAP.md) to review the remaining work.
+## Accounts and system administration
+
+Open **System administration** in the navigation drawer or account menu. The dashboard and each route check the current session's resource, HTTP method and scope. The server remains responsible for every permission and ownership check.
+
+| Route under `/client2/` | Purpose | Read access |
+|---|---|---|
+| `profile` | View or update personal details, privacy, email verification and password recovery | myProfile own |
+| `system/users` | Search and page through users, create and edit accounts, change account status, request approval email, manage group membership | users any |
+| `system/groups` | Edit group definitions and their resource grants | securityGroup any |
+| `system/lists` | Account, age, trip, resource and access definitions | Each catalogue's any-scope grant |
+| `system/appearance` | Preview colours and artwork, publish, restore the previous revision or use defaults | siteAppearance any |
+| `system/email` | Check integration status, refresh or reconnect Gmail and replace credentials | gmailcert any |
+| `system/audit` | Page through security changes by time, user ID, action and record | securityAudit any |
+| `system/operations` | Check queues, failures, connections and integration availability | operations any |
+
+Use the sign-in page to register by email or continue Google registration. Verification leaves new accounts awaiting activation. A member can request a password reset for an existing password. Verified email changes require the myProfile POST grant. Account activation is separate from membership approval.
+
+User listings request 25 records per page. Name and username search uses the server's bounded lookup after two characters. Opening a row loads the selected account and choices. Group memberships use securityUserGroup and securityGroup read permissions. Grant definitions use securityGroupResource and the three security lookup permissions. Each write requires the matching method. Changes to account status, username or email require a reason and revoke the affected account's sessions. Sending the approval email requires a separate confirmation.
+
+Edit conflicts preserve the form. Client2 sends the displayed version on security removals. The API checks it in the write transaction and protects the last active security administrator. Migration 0089 grants SysAdmin read access to security audit and diagnostics. The security audit omits raw actor strings, private record contents and request IDs.
+
+## Remaining work
+
+Legacy record edits, editing existing trips, committee-only planning, batch creation, CSV exchange, payments, membership approvals and production packaging remain open. Stripe currently returns to a Client1 route. Agree the checkout and return flow before connecting it. Use the [feature register](../docs/client2/FEATURES.md) and [replacement plan](../docs/client2/ROADMAP.md) to review the remaining work.

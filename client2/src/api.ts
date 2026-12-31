@@ -21,13 +21,15 @@ export function apiUrl(path: string) {
   return apiPrefix(window.TM_CONFIG?.apiBase) + path
 }
 
-export async function request(path: string, signal?: AbortSignal, body?: unknown) {
+export async function request(path: string, signal?: AbortSignal, body?: unknown, method?: string, reason?: string) {
   const response = await fetch(apiUrl(path), {
     credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal,
-    ...(body === undefined ? {} : {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }),
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: {
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(reason ? { 'X-Change-Reason': reason } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) {
     if (response.status === 401 && !signal?.aborted &&
@@ -44,17 +46,17 @@ export async function json<T>(path: string, signal?: AbortSignal, body?: unknown
   return (await request(path, signal, body)).json()
 }
 
-// Follow the server cursor so month and text filters cover all available trips.
-export async function collection<T>(path: string, signal: AbortSignal) {
+// Some lookup lists contain a valid ID of zero. Cursor pages only include IDs above the cursor.
+export async function collection<T>(path: string, signal: AbortSignal, mode: 'cursor' | 'offset' = 'cursor') {
   const rows: T[] = []
   let after = 0
   do {
     const response = await request(path + (path.includes('?') ? '&' : '?') +
-      'pagination=cursor&limit=200&after=' + after, signal)
+      (mode === 'cursor' ? 'pagination=cursor&limit=200&after=' : 'limit=200&offset=') + after, signal)
     const page: T[] = await response.json()
     if (!Array.isArray(page)) throw Error('Unexpected list response')
     rows.push(...page)
-    const next = response.headers.get('X-Next-Cursor')
+    const next = response.headers.get(mode === 'cursor' ? 'X-Next-Cursor' : 'X-Next-Offset')
     if (!next) return rows
     if (!Number.isSafeInteger(Number(next)) || Number(next) <= after) throw Error('Invalid cursor')
     after = Number(next)

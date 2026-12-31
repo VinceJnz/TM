@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict'
+
+// All requests run through the browser suite's isolated fictional club.
+export function systemFixture() {
+  let stale = true
+  let protectLast = true
+  let memberships = []
+  let grants = []
+  let account = { id: 83, name: 'Test Walker', username: 'walker', version: 4, user_account_status_id: 0,
+    member_status_id: 0, user_age_group_id: 3, user_birth_date: '1994-05-03T00:00:00Z',
+    email: 'walker@example.invalid', user_address: '', member_code: 'M1', user_account_hidden: true }
+  let profile = { ...account, id: 51 }
+  const group = { id: 9, name: 'Trip leaders', version: 3, description: 'Leaders' }
+  const theme = { name: 'Alpine Club', primary: '#096b60', text: '#172f32', background: '#f3f7f6', surface: '#ffffff', font: 'system' }
+  const calls = []
+  const permissions = ['users','securityGroup','securityUserGroup','securityGroupResource','securityResource',
+    'securityAccessLevel','securityAccessScope','userAgeGroups','siteAppearance','securityAudit','operations','gmailcert','myProfile']
+  return {
+    calls,
+    permissions: admin => permissions.filter(name => admin || ['users','myProfile','userAgeGroups'].includes(name))
+      .flatMap(resource => ['GET','POST','PUT','DELETE'].map(access_level => ({
+        user_id: 51, resource, access_level, access_scope: admin && resource !== 'myProfile' ? 'any' : 'own',
+      }))),
+    async handle(route, path, url) {
+      const req = route.request()
+      const method = req.method()
+      const send = json => route.fulfill({ json })
+      if (!permissions.some(key => path === '/' + key || path.startsWith('/' + key + '/')) &&
+          !['/auth/register','/auth/verify-registration'].includes(path)) return false
+      calls.push(method + ' ' + path)
+      if (path === '/userAgeGroups') return send([{ id: 3, age_group: 'Adult', age: '[18,65)' }])
+      if (path === '/auth/register') {
+        assert.equal(req.postDataJSON().user_account_hidden, false)
+        return send({})
+      }
+      if (path === '/auth/verify-registration') return send({ status: 'account_verified' })
+      if (path === '/myProfile') {
+        if (method === 'PUT') {
+          const body = req.postDataJSON()
+          assert.equal(body.version, profile.version)
+          assert.equal('id' in body || 'member_code' in body, false)
+          profile = { ...profile, ...body, version: profile.version+1 }
+        }
+        return send(profile)
+      }
+      if (path === '/users') {
+        if (method === 'POST') {
+          assert.equal(req.postDataJSON().member_status_id, 2)
+          assert.equal(req.postDataJSON().user_account_status_id, 0)
+          return send(84)
+        }
+        assert.equal(url.searchParams.get('limit'), '25')
+        return send([account])
+      }
+      if (path === '/users/lookup') return send([{ id: account.id, name: account.name, username: account.username }])
+      if (path === '/users/83') {
+        if (method === 'GET') return send([account])
+        const body = req.postDataJSON()
+        assert.equal(method, 'PUT')
+        assert.equal(body.version, account.version)
+        assert.equal(body.member_status_id, 0)
+        assert.equal(body.user_account_status_id, 2)
+        assert.equal(req.headers()['x-change-reason'], 'Club review')
+        if (stale) { stale = false; return route.fulfill({ status: 409, json: { error: { code: 'stale_record' } } }) }
+        account = { ...account, ...body, version: 5 }
+        return send(account)
+      }
+      if (path === '/users/83/approval-email') return send({ queued: true })
+      if (path === '/users/account-status-choices') return send([{ id: 0, status: 'New' }, { id: 2, status: 'Active' }])
+      if (path === '/users/member-status-choices') {
+        assert.equal(url.searchParams.get('offset'), '0')
+        return send([{ id: 1, status: 'Yes' }, { id: 2, status: 'No' }])
+      }
+      if (path === '/securityGroup') return send([group])
+      if (path === '/securityUserGroup') {
+        if (method === 'GET') { assert.equal(url.searchParams.get('user_id'), '83'); return send(memberships) }
+        assert.deepEqual(req.postDataJSON(), { user_id: 83, group_id: 9, version: 0 })
+        memberships = [{ id: 7, user_id: 83, group_id: 9, group_name: group.name, version: 1 }]
+        return send(7)
+      }
+      if (path === '/securityUserGroup/7') {
+        assert.equal(url.searchParams.get('version'),'1')
+        if (method === 'DELETE' && protectLast) {
+          protectLast = false
+          return route.fulfill({ status: 409, json: { error: { code: 'security_admin_required' } } })
+        }
+        if (method === 'DELETE') memberships = []
+        return send(memberships)
+      }
+      if (path === '/securityGroupResource') {
+        if (method === 'GET') { assert.equal(url.searchParams.get('group_id'), '9'); return send(grants) }
+        const body = req.postDataJSON()
+        assert.deepEqual(body, { group_id: 9, resource_id: 12, access_level_id: 1, access_scope_id: 2, version: 0 })
+        grants = [{ ...body, id: 25, version: 1, resource: 'trips', access_level: 'get', access_scope: 'any' }]
+        return send(25)
+      }
+      if (path === '/securityResource') return send([{ id: 12, name: 'trips' }])
+      if (path === '/securityAccessLevel') return send([{ id: 1, name: 'get' }])
+      if (path === '/securityAccessScope') return send([{ id: 2, name: 'any' }])
+      if (path === '/siteAppearance') {
+        if (method === 'PUT') {
+          const body = req.postDataJSON()
+          assert.equal(body.version, 2)
+          assert.equal(body.action, 'publish')
+          Object.assign(theme, body.theme)
+        }
+        return send({ theme, version: 2, canRestore: true })
+      }
+      if (path === '/gmailcert') return send({ email_addr: 'club@example.invalid', gmail_loaded: true, can_reconnect: true })
+      if (path === '/securityAudit') {
+        const entry = { recorded_at: '2026-12-30T00:00:00Z', resource: 'st_group', operation: 'UPDATE', actor_id: '51', record_id: 9, id: '901' }
+        if (url.searchParams.get('before') === '0') return route.fulfill({ json: [entry], headers: { 'X-Next-Cursor': '901' } })
+        assert.equal(url.searchParams.get('before'), '901')
+        return send([{ ...entry, id: '900', actor_id: null, operation: 'INSERT' }])
+      }
+      if (path === '/operations') return send({ checked_at: '2026-12-30T00:00:00Z', database_pool: { in_use: 3, idle: 2 }, integration_alerts: ['Delivery unavailable'] })
+      return false
+    },
+  }
+}
+
+export async function checkSystem({ page, base, button, choose, confirmAction, checkWidth, fixture }) {
+  const field = label => page.getByLabel(label, { exact: true })
+  const text = name => page.getByText(name, { exact: true })
+  await page.goto(base + 'system')
+  await page.getByRole('heading', { name: 'System administration' }).waitFor()
+  for (const width of [1366, 375]) await checkWidth(page, width, 'system')
+  await page.getByRole('link', { name: /Users Manage accounts/ }).click()
+  await button('Add user').click()
+  await field('Full name').fill('New Walker')
+  await field('Username').fill('newwalker')
+  await field('Email address').fill('test@example.invalid')
+  await choose('Account status','New')
+  await choose('Membership status','No')
+  await button('Save user').click()
+  await text('Created user #84').waitFor()
+  const searched = page.waitForResponse(r => r.url().includes('/users/lookup'))
+  await field('Search by name or username').fill('wal')
+  await searched
+  await button('Manage user').click()
+  await text('No memberships yet.').waitFor()
+  await checkWidth(page, 320, 'user')
+  await button('Add to group').click()
+  await choose('Security group','Trip leaders')
+  await confirmAction('Save membership')
+  await button('Remove membership').waitFor()
+  await confirmAction('Remove membership')
+  await page.getByText(/At least one active account/).waitFor()
+  await confirmAction('Remove membership')
+  await text('No memberships yet.').waitFor()
+  await field('Full name').fill('Updated Walker')
+  await choose('Account status','Active')
+  await field('Reason for account change').fill('Club review')
+  await button('Save user').click()
+  await page.getByText(/Your edits are still here/).waitFor()
+  assert.equal(await field('Full name').inputValue(), 'Updated Walker')
+  await button('Save user').click()
+  await text('Account updated.').waitFor()
+  await button('Manage user').click()
+  await confirmAction('Send approval email')
+  await text('Approval email queued.').waitFor()
+  await page.goto(base + 'system/groups')
+  await button('Permissions').focus()
+  await page.keyboard.press('Enter')
+  await button('Add grant').click()
+  await choose('Resource','trips')
+  await choose('Method','get')
+  await choose('Scope','any')
+  await confirmAction('Save grant')
+  await text('trips · GET · any').waitFor()
+  await checkWidth(page, 375, 'grants')
+  await page.goto(base + 'system/lists')
+  await text('[18,65)').waitFor()
+  await button('Edit').click()
+  assert.equal(await field('Age range').inputValue(), '[18,65)')
+  await button('Cancel').click()
+  await page.goto(base + 'system/audit')
+  await text('User #51').waitFor()
+  await button('Older').click()
+  await text('No user ID recorded').waitFor()
+  await checkWidth(page, 320, 'audit')
+  await button('Newer').click()
+  await text('Updated').waitFor()
+  await page.goto(base + 'system/operations')
+  await text('Delivery unavailable').waitFor()
+  await page.goto(base + 'system/email')
+  await text('club@example.invalid').waitFor()
+  await checkWidth(page, 320, 'email')
+  await page.goto(base + 'system/appearance')
+  await field('Club name').fill('New alpine name')
+  await field('primary').fill('#ffffff')
+  assert.ok(await button('Publish').isDisabled())
+  await field('primary').fill('#096b60')
+  await checkWidth(page, 320, 'appearance')
+  const published = page.waitForResponse(r => r.url().endsWith('/siteAppearance') && r.request().method() === 'GET')
+  await confirmAction('Publish')
+  await published
+  await field('Club name').waitFor()
+  assert.equal(await field('Club name').inputValue(), 'New alpine name')
+  await page.goto(base + 'profile')
+  await field('Full name').fill('Profile Walker')
+  await button('Save profile').click()
+  await text('Profile updated.').waitFor()
+  assert.ok(fixture.calls.includes('PUT /myProfile'))
+  await page.setViewportSize({ width: 1200, height: 840 })
+}
+
+export async function checkRegistration(page, button, choose) {
+  await button('Create account').click()
+  await page.getByLabel('Full name').fill('Test Example')
+  await page.getByLabel('Username', { exact: true }).fill('example')
+  await page.getByLabel('Email address').fill('example@example.invalid')
+  await page.getByLabel('Date of birth').fill('1994-05-02')
+  await choose('Age group','Adult')
+  await page.getByLabel('Hide my account from public listings').uncheck()
+  await button('Send verification code').click()
+  await page.getByText('example@example.invalid', { exact: true }).waitFor()
+  await button('Resend code').click()
+  await page.getByLabel('Email code').fill('synthetic')
+  await button('Verify registration').click()
+  await page.getByRole('heading', { name: 'Awaiting activation' }).waitFor()
+  await button('Back to sign in').click()
+}

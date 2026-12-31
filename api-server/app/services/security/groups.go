@@ -24,7 +24,7 @@ func (s Service) SaveGroup(ctx context.Context, actor, id int, v models.GroupWri
 	}
 	return result, tx.Commit()
 }
-func (s Service) DeleteGroup(ctx context.Context, actor, id int) error {
+func (s Service) DeleteGroup(ctx context.Context, actor, id int, version *int64) error {
 	if actor <= 0 || id <= 0 {
 		return ErrValidation
 	}
@@ -33,7 +33,7 @@ func (s Service) DeleteGroup(ctx context.Context, actor, id int) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = s.Store.DeleteGroup(ctx, tx, id); err != nil {
+	if err = s.Store.DeleteGroup(ctx, tx, id, version); err != nil {
 		return err
 	}
 	return tx.Commit()

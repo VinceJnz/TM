@@ -116,7 +116,11 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		return
 	}
-	if err := (service.Service{Store: h.store}).DeleteGroup(r.Context(), actor, id); err != nil {
+	version, valid := helpers.SecurityDeleteVersion(w, r)
+	if !valid {
+		return
+	}
+	if err := (service.Service{Store: h.store}).DeleteGroup(r.Context(), actor, id, version); err != nil {
 		h.failure(w, err)
 		return
 	}

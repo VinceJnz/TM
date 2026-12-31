@@ -45,7 +45,7 @@ func TestRuntimeFieldRulesMatchGeneratedSchema(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/myProfile", "/myProfile/email-change", "/myProfile/email-change/confirm", "/securityGroup"} {
+	for _, path := range []string{"/myProfile", "/myProfile/email-change", "/myProfile/email-change/confirm", "/securityGroup", "/securityAudit"} {
 		if doc.Paths[path] == nil {
 			t.Fatal("missing route", path)
 		}

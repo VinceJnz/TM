@@ -32,7 +32,7 @@ func TestSecurityChangesValidateAndAuditAtomically(t *testing.T) {
 	if _, err = s.SaveMember(ctx, 100, v.ID, models.UserGroupWrite{Version: v.Version, UserID: 99999, GroupID: 1}); err == nil {
 		t.Fatal("invalid reference accepted")
 	}
-	if err = s.Delete(ctx, 100, v.ID, false); err != nil {
+	if err = s.Delete(ctx, 100, v.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -72,7 +72,7 @@ func TestGroupDefinitionsUseValidatedAuditedTransactions(t *testing.T) {
 	if _, err = db.Exec(`INSERT INTO st_user_group(user_id,group_id) VALUES(100,$1)`, v.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.DeleteGroup(ctx, 100, v.ID); err == nil {
+	if err = s.DeleteGroup(ctx, 100, v.ID, nil); err == nil {
 		t.Fatal("referenced group was deleted")
 	}
 	if _, err = s.SaveGroup(ctx, 100, v.ID, models.GroupWrite{Name: "Updated", Version: v.Version}); err != nil {
@@ -90,7 +90,7 @@ func TestGroupDefinitionsUseValidatedAuditedTransactions(t *testing.T) {
 	if _, err = db.Exec("DELETE FROM st_user_group WHERE group_id=$1", v.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.DeleteGroup(ctx, 100, v.ID); err != nil {
+	if err = s.DeleteGroup(ctx, 100, v.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 }

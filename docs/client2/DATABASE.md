@@ -134,6 +134,25 @@ Every pre-existing table, view, sequence and aggregate must match. Review
 any flagged records without altering their source values. Follow the
 operator checks below for cutover and rollback.
 
+## Phase 4
+
+Migration 0089 adds the securityAudit resource and grants the protected
+SysAdmin group GET with any scope on securityAudit and operations. Existing
+operations grants are retained. A pre-existing resource named securityAudit,
+an ambiguous lookup or a missing required definition blocks migration.
+The security audit trigger records grant additions. No change to the
+database runtime role is required beyond its existing read privileges.
+
+Pause writers and restore an 0088 backup into a separate database. Record
+the source maximum IDs for et_resource, st_group_resource and at_security_audit.
+Apply the migration and check runtime access with the matching image.
+Run [the administration comparison](../../scripts/verify-client2-admin.sql)
+on both copies with the same source values supplied as psql variables
+`resource_max`, `grant_max` and `audit_max`. Check equality, then verify the
+new resource, any missing grants, their audit events and the 0089 ledger
+entry. Only those three record sequences may advance. Keep both databases
+until the operator checks and rollback window below are complete.
+
 ## Migration and permissions
 
 - Fresh installs still use `tm-migrate -fresh-baseline`. The historical chain
@@ -144,15 +163,15 @@ operator checks below for cutover and rollback.
   constraints retain their identities and names. Empty namespaces are removed
   with RESTRICT. A conflict, incomplete archive, unexpected owner or remaining
   object stops that migration. Investigate differences before retrying.
-- 0084 gives the questionnaire insert an explicit alias. Run through 0088
+- 0084 gives the questionnaire insert an explicit alias. Run through 0089
   before starting the API. No compatibility floor is declared.
 - The runtime has direct SELECT on events, questionnaires, questionnaire
   revisions and membership cycles, plus INSERT on cycles. The identity
   sequence needs no runtime grant. Only the 41 listed TM2 entry points
   are callable. Fifteen internal functions and the trial archive must remain
   inaccessible. Never grant blanket access on the schema.
-- Existing API routes, security group capabilities, cookie settings and
-  Stripe metadata are unchanged.
+- Phase 4 adds one security read route and optional delete preconditions.
+  Cookie settings and Stripe metadata are unchanged.
 
 ## Operator checks
 

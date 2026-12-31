@@ -36,12 +36,19 @@ func (s Store) SaveGroup(ctx context.Context, tx *sqlx.Tx, id int, v models.Grou
 	}
 	return result, err
 }
-func (s Store) DeleteGroup(ctx context.Context, tx *sqlx.Tx, id int) error {
+func (s Store) DeleteGroup(ctx context.Context, tx *sqlx.Tx, id int, version *int64) error {
 	// FOR UPDATE conflicts with the key-share lock taken by FK inserts. It
 	// closes the gap between checking dependencies and the legacy CASCADE delete.
 	var builtIn bool
-	if err := tx.GetContext(ctx, &builtIn, "SELECT system_key IS NOT NULL FROM st_group WHERE id=$1 FOR UPDATE", id); err != nil {
+	var current int64
+	if err := tx.QueryRowxContext(ctx, "SELECT system_key IS NOT NULL,version FROM st_group WHERE id=$1 FOR UPDATE", id).Scan(&builtIn, &current); err != nil {
+		if version != nil && errors.Is(err, sql.ErrNoRows) {
+			return models.ErrStaleRecord
+		}
 		return err
+	}
+	if version != nil && *version != current {
+		return models.ErrStaleRecord
 	}
 	if builtIn {
 		return ErrBuiltInGroup
@@ -53,5 +60,5 @@ func (s Store) DeleteGroup(ctx context.Context, tx *sqlx.Tx, id int) error {
 	if referenced {
 		return ErrReferencedGroup
 	}
-	return remove(ctx, tx, "DELETE FROM st_group WHERE id=$1", id)
+	return remove(ctx, tx, "DELETE FROM st_group WHERE id=$1", id, version)
 }

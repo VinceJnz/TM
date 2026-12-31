@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useQueryClient } from '@tanstack/vue-query'
 import { ApiError, json, request } from './api'
+import { sections as tools, catalogues } from './admin'
 import { permits, type Grant, type Member } from './domain'
 
 export const useSession = defineStore('session', () => {
@@ -12,6 +13,11 @@ export const useSession = defineStore('session', () => {
   const signingOut = ref(false)
   const signOutError = ref(false)
   let current: AbortController | undefined
+  const can = (resource: string, method = 'GET', scope: 'own' | 'any' = 'any') =>
+    permits(grants.value, resource, method, scope)
+  const lists = computed(() => catalogues.filter(item => can(item.resource)))
+  const sections = computed(() => tools.filter(item => item.resource ? can(item.resource) : lists.value.length > 0))
+  const profile = computed(() => can('myProfile', 'GET', 'own'))
   const memberAccess = computed(() => permits(grants.value, 'tm2Bookings', 'GET', 'own'))
   const canBook = computed(() => permits(grants.value, 'tm2Bookings', 'POST', 'own'))
   const adminAccess = computed(() => permits(grants.value, 'tm2Events', 'GET', 'any'))
@@ -98,5 +104,5 @@ export const useSession = defineStore('session', () => {
     if (!document.hidden && user.value) void refresh()
   })
   if (channel) channel.onmessage = () => { clear('loading'); void refresh() }
-  return { user, state, ownRoster, anyRoster, historyAccess, catalogueAccess, tripFeeAccess, feeAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
+  return { user, state, can, lists, sections, profile, ownRoster, anyRoster, historyAccess, catalogueAccess, tripFeeAccess, feeAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
 })

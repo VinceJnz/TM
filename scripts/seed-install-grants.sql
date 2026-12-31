@@ -40,6 +40,8 @@ INSERT INTO install_grants VALUES
     ('sysadmin', 'seasons', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'securityAccessLevel', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'securityAccessScope', 'any', ARRAY['delete', 'get', 'post', 'put']),
+    ('sysadmin', 'operations', 'any', ARRAY['get']),
+    ('sysadmin', 'securityAudit', 'any', ARRAY['get']),
     ('sysadmin', 'securityGroup', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'securityGroupResource', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('sysadmin', 'securityResource', 'any', ARRAY['delete', 'get', 'post', 'put']),

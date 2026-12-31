@@ -14,7 +14,10 @@ const showLogo = ref(window.TM_BRAND?.logo)
 const logoVersion = window.TM_BRAND?.version
 const name = window.TM_BRAND?.name || 'Trip Manager'
 const admin = computed(() => route.meta.access === 'admin')
-const permitted = computed(() => route.meta.access === 'history' ? session.historyAccess.length > 0 :
+const tool = computed(() => session.sections.find(s => s.path === route.meta.tool))
+const permitted = computed(() => route.meta.access === 'profile' ? session.profile :
+  route.meta.access === 'system' ? (route.meta.tool ? !!tool.value : !!session.sections.length) :
+  route.meta.access === 'history' ? session.historyAccess.length > 0 :
   route.meta.access === 'fees' ? session.feeAccess :
   admin.value ? session.adminAccess : session.memberAccess)
 const links = computed(() => [
@@ -24,8 +27,10 @@ const links = computed(() => [
     { to: '/hire', title: 'Equipment hire', icon: 'backpack' },
   ] : []),
   ...(session.historyAccess.length ? [{ to: '/history', title: 'Previous records', icon: 'history' }] : []),
+  ...(session.profile ? [{ to: '/profile', title: 'My profile', icon: 'person' }] : []),
   ...(session.adminAccess ? [{ to: '/admin/events', title: 'Manage trips', icon: 'settings' }] : []),
   ...(session.feeAccess ? [{ to: '/admin/fees', title: 'Fees and stock', icon: 'sell' }] : []),
+  ...(session.sections.length ? [{ to: '/system', title: 'System administration', icon: 'admin_panel_settings' }] : []),
 ])
 watch(narrow, small => { open.value = !small })
 watch(() => route.path, async () => {
@@ -33,8 +38,8 @@ watch(() => route.path, async () => {
   await nextTick()
   document.getElementById('content')?.focus()
 })
-watch(() => route.path, () => {
-  document.title = (links.value.find(l => route.path.startsWith(l.to))?.title || 'Trip Manager') + ' · ' + name
+watch([() => route.path, links, tool], () => {
+  document.title = (tool.value?.title || links.value.find(l => route.path.startsWith(l.to))?.title || 'Trip Manager') + ' · ' + name
 }, { immediate: true })
 onMounted(session.refresh)
 </script>
@@ -62,16 +67,18 @@ onMounted(session.refresh)
         <v-list>
           <v-list-item :title="session.user.name" subtitle="Signed in" />
           <v-divider />
+          <v-list-item v-if="session.profile" title="My profile" to="/profile" prepend-icon="person" />
+          <v-list-item v-if="session.sections.length" title="System administration" to="/system" prepend-icon="admin_panel_settings" />
           <v-list-item title="Sign out" prepend-icon="logout" :disabled="session.signingOut" @click="session.signOut" />
         </v-list>
       </v-menu>
     </v-app-bar>
 
     <v-navigation-drawer v-if="session.user && links.length" v-model="open"
-      :mobile="narrow" :rail="!narrow && rail" :width="234" :rail-width="76">
+      :mobile="narrow" :rail="!narrow && rail" :width="264" :rail-width="76">
       <v-list nav class="pa-3">
         <template v-for="link in links" :key="link.to">
-          <div v-if="link.to === '/admin/events' || (!session.adminAccess && link.to === '/admin/fees') || link.to === '/trips'" class="nav-heading">
+          <div v-if="(!session.adminAccess && !session.feeAccess && link.to === '/system') || link.to === '/admin/events' || (!session.adminAccess && link.to === '/admin/fees') || link.to === '/trips'" class="nav-heading">
             <span v-if="narrow || !rail">{{ link.to === '/trips' ? 'Member' : 'Administration' }}</span>
           </div>
           <v-list-item :to="link.to" :title="link.title" :aria-label="link.title"
@@ -94,6 +101,12 @@ onMounted(session.refresh)
           <v-alert v-if="session.signOutError" type="error" class="mb-4">
             Sign out failed. <v-btn @click="session.signOut">Retry</v-btn>
           </v-alert>
+          <div v-if="permitted && tool" class="actions mb-4">
+            <v-btn to="/system" variant="text" prepend-icon="arrow_back">System administration</v-btn>
+            <v-spacer />
+            <v-select label="Administration area" style="max-width: 300px" :model-value="tool.path"
+              :items="session.sections" item-value="path" hide-details @update:model-value="$router.push('/system/' + $event)" />
+          </div>
           <router-view v-if="permitted" :key="session.user.user_id + route.path" />
           <v-card v-else class="pa-6">
             <h1>Access unavailable</h1>

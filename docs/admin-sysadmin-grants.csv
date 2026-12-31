@@ -60,6 +60,7 @@ SysAdmin,myBookings,post,any
 SysAdmin,myBookings,put,any
 SysAdmin,myProfile,get,own
 SysAdmin,myProfile,put,own
+SysAdmin,operations,get,any
 SysAdmin,payments,delete,any
 SysAdmin,payments,get,any
 SysAdmin,payments,none,any
@@ -85,6 +86,7 @@ SysAdmin,securityAccessScope,get,any
 SysAdmin,securityAccessScope,none,any
 SysAdmin,securityAccessScope,post,any
 SysAdmin,securityAccessScope,put,any
+SysAdmin,securityAudit,get,any
 SysAdmin,securityAccessType,delete,any
 SysAdmin,securityAccessType,get,any
 SysAdmin,securityAccessType,none,any

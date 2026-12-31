@@ -732,7 +732,7 @@ isolated tests. Resource names, routes and provider metadata keep their
 existing TM2 identifiers.
 
 Migration 0083 moves tables, dependencies and functions in one transaction.
-0084 binds the questionnaire insert to an explicit table alias. Apply through 0088
+0084 binds the questionnaire insert to an explicit table alias. Apply through 0089
 before starting the matching API. Keep the two financial ledgers, pinned
 questionnaires, ownership and identifiers separate. Only signed-in users
 with the original read capabilities see the corresponding **Previous records**
@@ -741,6 +741,11 @@ exposes read-only history through two invoker views. Client2 includes these
 records in My bookings and Manage trips without creating live events,
 inventory or ledger entries. See [historical conversion](docs/client2/DATABASE.md#phase-3).
 The retired experiment is outside application access.
+
+Migration 0089 grants SysAdmin any-scope GET for securityAudit and operations.
+Client2 presents a redacted, paginated audit and sends the displayed version
+on group, grant and membership removal. See [Phase 4](docs/client2/DATABASE.md#phase-4)
+and [API contracts](docs/api-contracts.md#security-administration).
 
 See the [cutover and reconciliation guide](docs/client2/DATABASE.md) for
 upgrade checks, naming and rollback.

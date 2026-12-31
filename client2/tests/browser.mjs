@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 // All network requests are intercepted. Use only fictional data in this test.
+import { checkRegistration, checkSystem, systemFixture } from './system.mjs'
+const fixture = systemFixture()
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' })
 const context = await browser.newContext()
 const origin = 'https://club.example.test'
@@ -41,10 +43,12 @@ await context.route('**/*', async route => {
     const file = path.startsWith('/client2/assets/') ? path.slice('/client2/'.length) : 'index.html'
     return route.fulfill({ path: join(root, file) })
   }
+  if (path === '/site-icon') return route.fulfill({ status: 204 })
   if (path === '/client-config.js') return script('window.TM_CONFIG={apiBase:"/custom/v9/"}')
   if (path === '/site-brand.js') return script('window.TM_BRAND={name:"Alpine Club"}')
   if (path === '/site-theme.css') return route.fulfill({ contentType: 'text/css', body: ':root{--tm-primary:#096b60}' })
   const endpoint = path.replace(/^\/custom\/v9/, '')
+  if (await fixture.handle(route, endpoint, url) !== false) return
   if (endpoint === '/auth/status') return send({ authenticated: active, user: active ? user : null })
   if (endpoint === '/auth/login') return route.fulfill({ status: 202, body: 'OTP sent' })
   if (endpoint === '/auth/forgot-password') return route.fulfill({ status: 202 })
@@ -60,6 +64,7 @@ await context.route('**/*', async route => {
   }
   if (endpoint === '/auth/logout/') { active = false; return route.fulfill({ status: 202 }) }
   if (endpoint === '/auth/menuList/') return send([
+    ...fixture.permissions(admin),
     ...['tm2Catalogue', 'tripCosts', 'tripCostGroups'].map(resource =>
       ({ user_id: 51, resource, access_scope: admin ? 'any' : 'own', access_level: 'GET' })),
     { user_id: 51, resource: 'trips', access_scope: admin ? 'any' : 'own', access_level: 'GET' },
@@ -257,6 +262,7 @@ async function checkTripAdmin() {
 }
 try {
   await page.goto(base)
+  await checkRegistration(page, button, choose)
   await page.getByLabel('Username or email').fill('test@example.invalid')
   await button('Send sign-in code').click()
   await page.getByLabel('Email code').fill('synthetic')
@@ -368,7 +374,14 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await page.setViewportSize({ width: 1200, height: 840 })
   await checkTripAdmin()
+  await checkSystem({ page, base, button, choose, confirmAction, checkWidth, fixture })
   admin = false
+  const count = fixture.calls.length
+  for (const path of ['system','system/users','system/groups','system/audit','system/operations','system/lists','system/email','system/appearance']) {
+    await page.goto(base + path)
+    await page.getByText('Access unavailable').waitFor()
+    assert.equal(fixture.calls.length, count)
+  }
   const reads = historyReads
   await page.goto(base + 'bookings')
   await button('View details').click()

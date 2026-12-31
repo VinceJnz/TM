@@ -20,6 +20,7 @@ import (
 	"api-server/v2/localHandlers/handlerPaymentRefunds"
 	"api-server/v2/localHandlers/handlerResource"
 	"api-server/v2/localHandlers/handlerSeasons"
+	"api-server/v2/localHandlers/handlerSecurityAudit"
 	"api-server/v2/localHandlers/handlerSecurityGroup"
 	"api-server/v2/localHandlers/handlerSecurityGroupResource"
 	"api-server/v2/localHandlers/handlerSecurityUserGroup"
@@ -182,6 +183,7 @@ func buildRouter(app *appCore.Config) *mux.Router {
 	handlerTripCostGroup.New(app).RegisterRoutes(protected, "/tripCostGroups")  // TripCostGroup routes
 	handlerResource.New(app).RegisterRoutes(protected, "/securityResource")     // Resource routes
 
+	handlerSecurityAudit.Register(app, protected)
 	handlerSecurityGroup.New(app).RegisterRoutes(protected, "/securityGroup")                 // SecurityGroup routes
 	handlerSecurityGroupResource.New(app).RegisterRoutes(protected, "/securityGroupResource") // SecurityGroupResource routes
 	handlerSecurityUserGroup.New(app).RegisterRoutes(protected, "/securityUserGroup")         // SecurityUserGroup routes
