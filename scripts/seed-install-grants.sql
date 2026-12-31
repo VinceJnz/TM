@@ -19,6 +19,10 @@ CREATE TEMP TABLE install_grants (
 ) ON COMMIT DROP;
 
 INSERT INTO install_grants VALUES
+    ('admin', 'tm2MembershipApprovals', 'any', ARRAY['get','post']),
+    ('admin', 'tm2MembershipPolicy', 'any', ARRAY['get','put']),
+    ('sysadmin', 'tm2MembershipApprovals', 'any', ARRAY['get','post']),
+    ('sysadmin', 'tm2MembershipPolicy', 'any', ARRAY['get','put']),
     ('admin', 'bookingVouchers', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('admin', 'payments', 'any', ARRAY['delete', 'get', 'post', 'put']),
     ('admin', 'questionnaires', 'any', ARRAY['delete', 'get', 'post', 'put']),

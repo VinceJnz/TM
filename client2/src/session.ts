@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { useQueryClient } from '@tanstack/vue-query'
 import { ApiError, json, request } from './api'
 import { sections as tools, catalogues } from './admin'
+import { membershipAreas } from './membership'
 import { permits, type Grant, type Member } from './domain'
 
 export const useSession = defineStore('session', () => {
@@ -17,6 +18,8 @@ export const useSession = defineStore('session', () => {
     permits(grants.value, resource, method, scope)
   const lists = computed(() => catalogues.filter(item => can(item.resource)))
   const sections = computed(() => tools.filter(item => item.resource ? can(item.resource) : lists.value.length > 0))
+  const membership = computed(() => can('tm2MembershipOffers','GET','own'))
+  const membershipTools = computed(() => membershipAreas.filter(area => can(area.resource)))
   const profile = computed(() => can('myProfile', 'GET', 'own'))
   const memberAccess = computed(() => permits(grants.value, 'tm2Bookings', 'GET', 'own'))
   const canBook = computed(() => permits(grants.value, 'tm2Bookings', 'POST', 'own'))
@@ -104,5 +107,5 @@ export const useSession = defineStore('session', () => {
     if (!document.hidden && user.value) void refresh()
   })
   if (channel) channel.onmessage = () => { clear('loading'); void refresh() }
-  return { user, state, can, lists, sections, profile, ownRoster, anyRoster, historyAccess, catalogueAccess, tripFeeAccess, feeAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
+  return { user, state, can, lists, sections, membership, membershipTools, profile, ownRoster, anyRoster, historyAccess, catalogueAccess, tripFeeAccess, feeAccess, memberAccess, canBook, adminAccess, canManageTrips, signOutError, signingOut, refresh, signOut, signedIn }
 })

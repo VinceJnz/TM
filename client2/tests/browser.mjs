@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 
 // All network requests are intercepted. Use only fictional data in this test.
 import { checkRegistration, checkSystem, systemFixture } from './system.mjs'
+import { membershipFixture, checkMembership } from './membership.mjs'
+const membership = membershipFixture()
 const fixture = systemFixture()
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' })
 const context = await browser.newContext()
@@ -48,6 +50,7 @@ await context.route('**/*', async route => {
   if (path === '/site-brand.js') return script('window.TM_BRAND={name:"Alpine Club"}')
   if (path === '/site-theme.css') return route.fulfill({ contentType: 'text/css', body: ':root{--tm-primary:#096b60}' })
   const endpoint = path.replace(/^\/custom\/v9/, '')
+  if (await membership.handle(route, endpoint) !== false) return
   if (await fixture.handle(route, endpoint, url) !== false) return
   if (endpoint === '/auth/status') return send({ authenticated: active, user: active ? user : null })
   if (endpoint === '/auth/login') return route.fulfill({ status: 202, body: 'OTP sent' })
@@ -65,6 +68,7 @@ await context.route('**/*', async route => {
   if (endpoint === '/auth/logout/') { active = false; return route.fulfill({ status: 202 }) }
   if (endpoint === '/auth/menuList/') return send([
     ...fixture.permissions(admin),
+    ...membership.permissions(admin),
     ...['tm2Catalogue', 'tripCosts', 'tripCostGroups'].map(resource =>
       ({ user_id: 51, resource, access_scope: admin ? 'any' : 'own', access_level: 'GET' })),
     { user_id: 51, resource: 'trips', access_scope: admin ? 'any' : 'own', access_level: 'GET' },
@@ -81,7 +85,7 @@ await context.route('**/*', async route => {
   if (endpoint === '/tripCostGroups') return send([{ id: 1, description: 'Winter weekends' }])
   if (endpoint === '/tripCosts') return send([{ id: 1, trip_cost_group_id: 1, member_status: 'Member',
     user_age_group: 'Adult', season: 'Winter', amount: 27.25 }])
-  if (endpoint === '/tm2/catalogue/admin/choices') return send({ age_groups: [{ id: 3, name: 'Adult' }] })
+  if (endpoint === '/tm2/catalogue/admin/choices') return send({ groups: [], age_groups: [{ id: 3, name: 'Adult' }] })
   if (endpoint === '/tm2/catalogue/admin') return send([{ id: 1, name: 'Club tents', state: 'published',
     stock_pools: [{ id: 1, name: 'Tents', quantity: 5 }], variants: [
       { id: 1, name: 'Two person', price_minor: 1050, currency: 'NZD', charge_unit: 'day',
@@ -375,9 +379,10 @@ try {
   await page.setViewportSize({ width: 1200, height: 840 })
   await checkTripAdmin()
   await checkSystem({ page, base, button, choose, confirmAction, checkWidth, fixture })
+  await checkMembership({ page, base, button, choose, confirmAction, checkWidth })
   admin = false
   const count = fixture.calls.length
-  for (const path of ['system','system/users','system/groups','system/audit','system/operations','system/lists','system/email','system/appearance']) {
+  for (const path of ['admin/memberships','admin/memberships/approvals','admin/memberships/policy','admin/memberships/cycles','admin/memberships/fees','admin/memberships/deposits','system','system/users','system/groups','system/audit','system/operations','system/lists','system/email','system/appearance']) {
     await page.goto(base + path)
     await page.getByText('Access unavailable').waitFor()
     assert.equal(fixture.calls.length, count)
@@ -424,7 +429,7 @@ try {
   await page.getByLabel('Username or email').waitFor()
   assert.equal(await page.getByText('NZ$50.00').count(), 0)
   assert.deepEqual(faults, [])
-  console.log('Passed session, trip, booking, hire, administration, expiry and responsive checks')
+  console.log('Passed session, trip, booking, hire, membership, administration, expiry and responsive checks')
 } catch (error) {
   console.error('Page errors', faults)
   throw error

@@ -42,6 +42,9 @@ func TestRecoverySettlesPaidCheckoutAndReleasesOnlyVerifiedAbsentSessions(t *tes
 	    INSERT INTO __test__.at_tm2_variants (product_id,name,price_minor,currency,charge_unit,stock_code)
 	    VALUES (1,'Annual',5000,'NZD','membership_term','RECOVERY');
 	    INSERT INTO __test__.at_tm2_membership_cycles (starts_on,ends_on) VALUES (current_date-30,current_date+335);
+	    INSERT INTO st_users (id,name,username,email) VALUES (12,'Reviewer','reviewer','reviewer@example.test');
+	    INSERT INTO at_tm2_membership_applications(user_id,cycle_id,status,version,decided_by,decided_at)
+	    VALUES (11,1,'approved',2,12,now());
 	    INSERT INTO __test__.at_tm2_membership_purchases (user_id,cycle_id,variant_id,product_name,variant_name,
 	        valid_dates,full_price_minor,amount_minor,currency,accepted_at,expires_at,next_recovery_at)
 	    VALUES (11,1,1,'Membership','Annual',daterange(current_date,current_date+335,'[)'),

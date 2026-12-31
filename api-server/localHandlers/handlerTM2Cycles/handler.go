@@ -19,6 +19,7 @@ const resource = "tm2MembershipCycles"
 
 func Register(app *appCore.Config, router *mux.Router) {
 	h := handler{app: app, store: tm2cycles.Store{DB: app.Db}}
+	h.registerApplications(router)
 	helpers.CapabilityRoute(router, "/tm2/membership-cycles", resource, h.list).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, "/tm2/membership-cycles", resource, h.create).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, "/tm2/membership-offers", "tm2MembershipOffers", h.offers).Methods(http.MethodGet)
@@ -47,6 +48,11 @@ func (h handler) checkout(w http.ResponseWriter, r *http.Request) {
 		service.Provider = h.app.PaymentSvc
 	}
 	result, err := service.Start(r.Context(), user.UserID, input)
+	var approval *pq.Error
+	if errors.As(err, &approval) && approval.Code == "TM205" {
+		helpers.WriteError(w, http.StatusConflict, "membership_approval_required", "Approval is required before checkout.")
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		helpers.WriteError(w, http.StatusConflict, "offer_unavailable", "This offer is unavailable. Refresh membership offers before trying again.")
 		return

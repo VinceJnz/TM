@@ -17,6 +17,8 @@ const admin = computed(() => route.meta.access === 'admin')
 const tool = computed(() => session.sections.find(s => s.path === route.meta.tool))
 const permitted = computed(() => route.meta.access === 'profile' ? session.profile :
   route.meta.access === 'system' ? (route.meta.tool ? !!tool.value : !!session.sections.length) :
+  route.meta.access === 'membership' ? session.membership :
+  route.meta.access === 'memberships' ? (route.meta.area ? session.membershipTools.some(a => a.path === route.meta.area) : !!session.membershipTools.length) :
   route.meta.access === 'history' ? session.historyAccess.length > 0 :
   route.meta.access === 'fees' ? session.feeAccess :
   admin.value ? session.adminAccess : session.memberAccess)
@@ -26,9 +28,11 @@ const links = computed(() => [
     { to: '/bookings', title: 'My bookings', icon: 'event_available' },
     { to: '/hire', title: 'Equipment hire', icon: 'backpack' },
   ] : []),
+  ...(session.membership ? [{ to: '/membership', title: 'My membership', icon: 'card_membership' }] : []),
   ...(session.historyAccess.length ? [{ to: '/history', title: 'Previous records', icon: 'history' }] : []),
   ...(session.profile ? [{ to: '/profile', title: 'My profile', icon: 'person' }] : []),
   ...(session.adminAccess ? [{ to: '/admin/events', title: 'Manage trips', icon: 'settings' }] : []),
+  ...(session.membershipTools.length ? [{ to: '/admin/memberships', title: 'Memberships', icon: 'how_to_reg' }] : []),
   ...(session.feeAccess ? [{ to: '/admin/fees', title: 'Fees and stock', icon: 'sell' }] : []),
   ...(session.sections.length ? [{ to: '/system', title: 'System administration', icon: 'admin_panel_settings' }] : []),
 ])
@@ -78,7 +82,7 @@ onMounted(session.refresh)
       :mobile="narrow" :rail="!narrow && rail" :width="264" :rail-width="76">
       <v-list nav class="pa-3">
         <template v-for="link in links" :key="link.to">
-          <div v-if="(!session.adminAccess && !session.feeAccess && link.to === '/system') || link.to === '/admin/events' || (!session.adminAccess && link.to === '/admin/fees') || link.to === '/trips'" class="nav-heading">
+          <div v-if="link.to === links.find(item => item.to.startsWith('/admin/') || item.to === '/system')?.to || link.to === '/trips'" class="nav-heading">
             <span v-if="narrow || !rail">{{ link.to === '/trips' ? 'Member' : 'Administration' }}</span>
           </div>
           <v-list-item :to="link.to" :title="link.title" :aria-label="link.title"

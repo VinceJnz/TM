@@ -69,6 +69,56 @@ func TestExactManualMembershipPaymentRequiresAdministratorAndSettlesOnce(t *test
 		return w.Body.String()
 	}
 	start := fmt.Sprintf(`{"cycle_id":1,"variant_id":1,"amount_minor":20,"currency":"NZD","starts_on":%q,"ends_on":%q}`, dates.Start, dates.End)
+	const applications = "/tm2/membership-applications"
+	const review = "/tm2/membership-approvals"
+	const policy = "/tm2/membership-policy"
+	const submission = `{"cycle_id":1}`
+	const approve = `{"version":1,"status":"approved"}`
+	request("GET", review, 11, "own", "", 403)
+	request("GET", policy, 11, "own", "", 403)
+	request("PUT", policy, 11, "own", `{"version":1,"same_checkout":true}`, 403)
+	if !strings.Contains(request("GET", policy, 13, "any", "", 200), `"same_checkout":false`) {
+		t.Fatal("pricing should default off")
+	}
+	request("PUT", policy, 13, "any", `{"version":1,"same_checkout":true}`, 204)
+	request("PUT", policy, 13, "any", `{"version":1,"same_checkout":false}`, 409)
+	request("POST", applications, 11, "own", `{"cycle_id":99}`, 409)
+	request("POST", applications, 11, "own", submission, 201)
+	request("POST", applications, 11, "own", submission, 409)
+	if body := request("POST", "/tm2/membership-checkout", 11, "own", start, 409); !strings.Contains(body, "membership_approval_required") {
+		t.Fatal(body)
+	}
+	if strings.Contains(request("GET", applications+"?user_id=11", 12, "any", "", 200), "First member") {
+		t.Fatal("application leaked")
+	}
+	request("POST", review+"/1", 11, "any", approve, 409)
+	request("POST", review+"/1", 13, "own", approve, 403)
+	request("POST", review+"/1", 13, "any", `{"version":1,"status":"declined"}`, 422)
+	request("POST", review+"/1", 13, "any", `{"version":1,"status":"declined","reason":"Check account"}`, 204)
+	request("POST", review+"/1", 13, "any", approve, 409)
+	request("POST", "/tm2/membership-checkout", 11, "own", start, 409)
+	for _, user := range []int{11, 12, 13} {
+		raw := request("POST", applications, user, "own", submission, 201)
+		var result struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(raw), &result); err != nil {
+			t.Fatal(err)
+		}
+		actor := 13
+		if user == 13 {
+			actor = 12
+		}
+		path := fmt.Sprintf("%s/%d", review, result.ID)
+		request("POST", path, actor, "any", `{"status":"approved"}`, 409)
+		request("POST", path, actor, "any", approve, 204)
+	}
+	if !strings.Contains(request("GET", review, 13, "any", "", 200), "Check account") {
+		t.Fatal("missing decision history")
+	}
+	if !strings.Contains(request("GET", "/tm2/membership-summary", 11, "own", "", 200), `"active":false`) {
+		t.Fatal("approval activated membership")
+	}
 	var ids []int64
 	for _, user := range []int{11, 11, 12} {
 		var result struct {
@@ -105,6 +155,18 @@ func TestExactManualMembershipPaymentRequiresAdministratorAndSettlesOnce(t *test
 	request(http.MethodPost, first, 13, "any", amount(20, "synthetic deposit"), http.StatusNoContent)
 	request(http.MethodPost, second, 13, "any", amount(20, "Synthetic Deposit"), http.StatusConflict)
 	request(http.MethodPost, second, 13, "any", amount(20, "second deposit"), http.StatusNoContent)
+	if !strings.Contains(request("GET", "/tm2/membership-summary", 11, "own", "", 200), `"active":true`) {
+		t.Fatal("expected active membership")
+	}
+	if !strings.Contains(request("GET", "/tm2/membership-summary?on="+dates.End, 11, "own", "", 200), `"eligible":false`) {
+		t.Fatal("exclusive end incorrectly eligible")
+	}
+	if raw := request("GET", "/tm2/membership-history", 11, "own", "", 200); strings.Count(raw, `"state":"confirmed"`) != 1 {
+		t.Fatal(raw)
+	}
+	if strings.Contains(request("GET", "/tm2/membership-history?user_id=11", 13, "any", "", 200), "confirmed") {
+		t.Fatal("purchase leaked")
+	}
 	var count int
 	if err := db.Get(&count, `SELECT count(*) FROM st_users WHERE id IN (11,12) AND member_status_id=1
 		AND membership_validity=daterange($1::date,$2::date,'[)')`, dates.Start, dates.End); err != nil || count != 2 {

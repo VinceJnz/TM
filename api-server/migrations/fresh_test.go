@@ -46,7 +46,7 @@ func TestFreshBaseline(t *testing.T) {
 	`).Scan(&admin, &sysadmin); err != nil {
 		t.Fatal(err)
 	}
-	if admin != 42 || sysadmin != 130 {
+	if admin != 46 || sysadmin != 134 {
 		t.Fatalf("unexpected administrative grant counts: Admin %d, SysAdmin %d", admin, sysadmin)
 	}
 	for _, db := range []catalogReader{chain, fresh} {

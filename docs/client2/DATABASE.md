@@ -153,6 +153,23 @@ new resource, any missing grants, their audit events and the 0089 ledger
 entry. Only those three record sequences may advance. Keep both databases
 until the operator checks and rollback window below are complete.
 
+## Phase 5
+
+Migration 0090 adds applications and a separate pricing setting in the application schema.
+It creates two resources, eight any-scope administration grants and their audit events.
+Applications start empty. The single pricing row defaults to off. No membership cycle,
+fee, term, payment or booking is created or rewritten. Existing purchases can still
+settle, expire or be recovered. A trigger requires an approved application before any
+new purchase can commit. The offer query now includes accounts with no matching
+legacy status row and still uses is_member_on to determine eligibility.
+
+Coordinate the API, Client2 and runtime grant refresh. With writers stopped, restore
+the 0089 backup to a separate candidate and use the [membership comparison](../../scripts/verify-client2-membership.sql)
+on both copies with the source maxima described for Phase 4. Check equality of
+all previous records and unaffected sequences. Verify the 0090 ledger entry,
+new resources, grants, audit events and default setting separately. Test new
+purchases on a disposable installation. Preserve the original for rollback.
+
 ## Migration and permissions
 
 - Fresh installs still use `tm-migrate -fresh-baseline`. The historical chain
@@ -163,12 +180,13 @@ until the operator checks and rollback window below are complete.
   constraints retain their identities and names. Empty namespaces are removed
   with RESTRICT. A conflict, incomplete archive, unexpected owner or remaining
   object stops that migration. Investigate differences before retrying.
-- 0084 gives the questionnaire insert an explicit alias. Run through 0089
+- 0084 gives the questionnaire insert an explicit alias. Run through 0090
   before starting the API. No compatibility floor is declared.
 - The runtime has direct SELECT on events, questionnaires, questionnaire
   revisions and membership cycles, plus INSERT on cycles. The identity
-  sequence needs no runtime grant. Only the 41 listed TM2 entry points
-  are callable. Fifteen internal functions and the trial archive must remain
+  sequences need no runtime grant. Applications support select, insert and decision updates.
+  Pricing supports reads and versioned updates. Only the listed TM2 entry points
+  are callable. Internal functions and the trial archive must remain
   inaccessible. Never grant blanket access on the schema.
 - Phase 4 adds one security read route and optional delete preconditions.
   Cookie settings and Stripe metadata are unchanged.

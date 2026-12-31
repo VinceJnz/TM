@@ -18,7 +18,7 @@ func (g *Gateway) CreateMembershipCheckout(ctx context.Context, purchase tm2cycl
 	result, err := g.createTM2Checkout(ctx, tm2Checkout{
 		ID: purchase.ID, Amount: purchase.AmountMinor, Currency: purchase.Currency,
 		Title: purchase.ProductName + " – " + purchase.VariantName, Email: purchase.CheckoutEmail,
-		Expires: purchase.CheckoutExpires, ReturnRoute: "/tm2membershipoffers",
+		Expires: purchase.CheckoutExpires, ReturnRoute: "/client2/membership",
 		KeyPrefix: "tm2-membership-", MetadataKey: "tm2_membership_purchase",
 	})
 	if err != nil {
@@ -54,7 +54,10 @@ func (g *Gateway) createTM2Checkout(ctx context.Context, checkout tm2Checkout) (
 	if err != nil || origin.Scheme != "https" || origin.Host == "" {
 		return nil, errors.New("Stripe return origin unavailable")
 	}
-	origin.Path, origin.RawPath, origin.RawQuery, origin.Fragment = "/", "", "", checkout.ReturnRoute
+	origin.Path, origin.RawPath, origin.RawQuery, origin.Fragment = checkout.ReturnRoute, "", "", ""
+	if checkout.ReturnRoute == "/tm2bookings" {
+		origin.Path, origin.Fragment = "/", checkout.ReturnRoute
+	}
 	id := strconv.FormatInt(checkout.ID, 10)
 	currency := strings.ToLower(checkout.Currency)
 	params := &stripe.CheckoutSessionParams{

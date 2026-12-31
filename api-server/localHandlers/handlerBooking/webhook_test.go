@@ -53,6 +53,12 @@ func TestSignedMembershipWebhookExtendsCoverageOnce(t *testing.T) {
 	), cycle AS (
 		INSERT INTO `+namespace+`.at_tm2_membership_cycles (starts_on, ends_on)
 		VALUES ('2027-10-01', '2028-10-01') RETURNING id
+	), reviewer AS (
+		INSERT INTO st_users (name,username,email) VALUES ('Reviewer','approval-review','review@example.test') RETURNING id
+	), approval AS (
+		INSERT INTO at_tm2_membership_applications(user_id,cycle_id,status,version,decided_by,decided_at)
+		SELECT account.id,cycle.id,'approved',2,reviewer.id,now() FROM account CROSS JOIN cycle CROSS JOIN reviewer
+		RETURNING user_id
 	), product AS (
 		INSERT INTO `+namespace+`.at_tm2_products (name) VALUES ('Synthetic annual dues') RETURNING id
 	), variant AS (
@@ -63,7 +69,7 @@ func TestSignedMembershipWebhookExtendsCoverageOnce(t *testing.T) {
 	    (user_id, cycle_id, variant_id, product_name, variant_name, valid_dates, full_price_minor, amount_minor, currency, accepted_at, expires_at)
 	SELECT account.id, cycle.id, variant.id, 'Synthetic annual dues', 'Annual',
 	    '[2027-10-01,2028-10-01)', 6000, 6000, 'NZD', '2026-12-04 00:00+00', '2026-12-05 00:00+00'
-	FROM account CROSS JOIN cycle CROSS JOIN variant RETURNING id`); err != nil {
+	FROM account CROSS JOIN cycle CROSS JOIN variant CROSS JOIN approval RETURNING id`); err != nil {
 		t.Fatal(err)
 	}
 	app := appCore.New(false)

@@ -86,7 +86,8 @@ function confirmChange() {
     <LoadState :pending="isPending" :error="error" @retry="refetch()">
       <v-card v-if="draft" class="pa-5 stack">
         <div><div class="eyebrow">{{ draft.username }}</div><h2>{{ draft.email }}</h2>
-          <p>Member code · {{ draft.member_code || 'Not assigned' }}</p></div>
+          <p>Member code · {{ draft.member_code || 'Not assigned' }}</p>
+          <router-link v-if="session.membership" to="/membership">My membership</router-link></div>
         <v-alert v-if="problem" type="error" variant="tonal">{{ problem }} <v-btn @click="reload">Reload</v-btn></v-alert>
         <p v-if="notice" role="status">{{ notice }}</p>
         <form v-if="mode === 'profile'" class="stack" @submit.prevent="save" @input="dirty = true">

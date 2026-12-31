@@ -1,5 +1,27 @@
 # API contracts
 
+## Club membership
+
+All paths below use the configured API prefix and a signed-in session.
+Collections return arrays with the usual pagination headers. Offers use offset pagination.
+Dates are club-local ISO calendar dates with exclusive end dates. NZD amounts use integer cents.
+
+| Method and path | Capability | Behaviour |
+|---|---|---|
+| GET `/tm2/membership-summary?on=YYYY-MM-DD` | tm2MembershipOffers | Current active status, inclusive covered_until and eligibility for the requested date or today |
+| GET `/tm2/membership-history` | tm2MembershipOffers | Own unexpired purchase records and state, excluding provider identifiers |
+| GET or POST `/tm2/membership-applications` | tm2MembershipOffers | Own history or submit cycle_id for a currently available offer. Returns 201 with id |
+| GET `/tm2/membership-approvals` | tm2MembershipApprovals | Review applications with account names, IDs, dates and decisions |
+| POST `/tm2/membership-approvals/{id}` | tm2MembershipApprovals | Decide a pending application using version, status (approved or declined) and reason of at most 500 characters. Required for declines |
+| GET or PUT `/tm2/membership-policy` | tm2MembershipPolicy | Read or replace same_checkout using the current version |
+
+The offers resource always uses the session account. Reviews and policy require
+any scope for the method. Decisions and policy updates return 204 or 409
+`stale_record` on a version conflict. The applicant cannot decide their own request.
+Checkout preserves its existing request and result shapes. A new purchase without
+approval returns 409 `membership_approval_required`. Card checkout returns to
+`/client2/membership`. Payment status is authoritative only after server verification.
+
 ## Security administration
 
 `GET /securityAudit?limit=25&before=0` requires the securityAudit GET

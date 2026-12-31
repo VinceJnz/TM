@@ -107,6 +107,11 @@ $check$;
 
 COMMIT;
 
+-- Approved synthetic applicants can exercise each checkout path.
+INSERT INTO public.at_tm2_membership_applications(user_id,cycle_id,status,version,decided_by,decided_at)
+SELECT u.id,c.id,'approved',2,3-u.id,statement_timestamp()
+FROM public.st_users u CROSS JOIN public.at_tm2_membership_cycles c WHERE u.id IN (1,2);
+
 -- Verify ledger transitions without changing the accounts used by browser tests.
 DO $purchase_test$
 DECLARE

@@ -11,6 +11,8 @@ import (
 
 var tm2RuntimeFunctions = []string{
 	"membership_offers(integer,date)",
+	"membership_summary(integer,date)",
+	"membership_history_for(integer)",
 	"start_membership_checkout(integer,bigint,bigint,bigint,text,date,date,timestamptz)",
 	"create_event_draft(text,text,integer,integer,timestamptz,timestamptz,text,timestamptz,timestamptz,timestamptz,integer,integer)",
 	"reserve_event_product(bigint,bigint,bigint[],boolean)",
@@ -58,6 +60,7 @@ var tm2InternalFunctions = []string{
 	"insert_catalogue_variant()",
 	"touch_fee_modified_at()",
 	"is_member_on(integer,date)",
+	"require_membership_approval()",
 	"reserve_event_product_dates(bigint,bigint,bigint[],boolean)",
 	"prepare_booking_checkout_stock(bigint,integer,bigint,text,timestamptz)",
 	"event_participant_eligibility(integer,integer,date,date)",

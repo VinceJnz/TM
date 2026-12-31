@@ -1,4 +1,12 @@
 group_name,resource,method,scope
+Admin,tm2MembershipApprovals,get,any
+Admin,tm2MembershipApprovals,post,any
+Admin,tm2MembershipPolicy,get,any
+Admin,tm2MembershipPolicy,put,any
+SysAdmin,tm2MembershipApprovals,get,any
+SysAdmin,tm2MembershipApprovals,post,any
+SysAdmin,tm2MembershipPolicy,get,any
+SysAdmin,tm2MembershipPolicy,put,any
 Admin,bookingVouchers,delete,any
 Admin,bookingVouchers,get,any
 Admin,bookingVouchers,post,any

@@ -2,8 +2,9 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { collection } from './api'
-import { dateAt, matchTrip, tripDates, type Trip } from './domain'
+import type { Summary } from './membership'
+import { collection, json } from './api'
+import { dateLabel, dateAt, matchTrip, tripDates, type Trip } from './domain'
 import { useSession } from './session'
 import History from './History.vue'
 import LoadState from './LoadState.vue'
@@ -26,6 +27,12 @@ const { data, isPending, error, refetch } = useQuery({
   queryFn: ({ signal }) => collection<ListedTrip>(admin ? '/tm2/events/admin' : '/tm2/events', signal),
 })
 const trip = computed(() => data.value?.find(t => t.id === details))
+const serviceDay = computed(() => trip.value && dateAt(trip.value.starts_at,trip.value.time_zone))
+const { data: membership } = useQuery({
+  queryKey: computed(() => ['membership', session.user?.user_id, 'trip', serviceDay.value]),
+  enabled: computed(() => !!serviceDay.value && !admin && session.membership), staleTime: 0,
+  queryFn: ({signal}) => json<Summary>('/tm2/membership-summary?on=' + serviceDay.value,signal),
+})
 const search = computed(() => String(route.query.q || ''))
 const month = computed(() => String(route.query.month || ''))
 const results = computed(() => (data.value || [])
@@ -80,6 +87,13 @@ function close() {
               <dt>Finish</dt><dd>{{ localTime(trip.ends_at, trip.time_zone) }}</dd>
               <dt>Time zone</dt><dd>{{ trip.time_zone }}</dd>
             </dl>
+            <p v-if="session.membership && membership && !membership.eligible" class="mt-4">
+              <template v-if="membership.active && membership.covered_until && serviceDay && membership.covered_until < serviceDay">
+                Your cover ends on {{ dateLabel(membership.covered_until) }}, before this trip starts.
+              </template>
+              Member prices require valid coverage on the trip start date.
+              <router-link to="/membership">Check membership</router-link>
+            </p>
             <v-btn v-if="session.canBook && !booking" color="primary" class="mt-5"
               prepend-icon="person_add" @click="booking = true">Make a booking</v-btn>
           </section>

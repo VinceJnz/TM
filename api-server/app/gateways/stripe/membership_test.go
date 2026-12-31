@@ -21,7 +21,7 @@ func TestMembershipCheckoutUsesFrozenOffer(t *testing.T) {
 			r.Form.Get("line_items[0][price_data][unit_amount]") != "1479" ||
 			r.Form.Get("payment_method_types[0]") != "card" ||
 			r.Form.Get("customer_email") != "tester@example.test" ||
-			r.Form.Get("success_url") != "https://app.example.test/#/tm2membershipoffers" {
+			r.Form.Get("success_url") != "https://app.example.test/client2/membership" {
 			t.Error("membership session did not use the frozen offer and configured return origin")
 		}
 		w.Header().Set("Content-Type", "application/json")

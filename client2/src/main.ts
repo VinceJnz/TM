@@ -13,6 +13,7 @@ import '@material-design-icons/font/filled.css'
 import 'vuetify/styles'
 import './style.css'
 import App from './App.vue'
+import { membershipAreas } from './membership'
 import Trips from './Trips.vue'
 
 // The opener verifies the session independently after Google returns.
@@ -64,6 +65,11 @@ const router = createRouter({
     { path: '/system/operations', component: () => import('./Diagnostics.vue'), meta: { access: 'system', tool: 'operations' } },
     { path: '/history', component: () => import('./History.vue'), meta: { access: 'history' } },
     { path: '/hire', component: () => import('./Hire.vue'), meta: { access: 'member' } },
+    { path: '/membership', component: () => import('./Membership.vue'), meta: { access: 'membership' } },
+    { path: '/admin/memberships', component: () => import('./MembershipAdmin.vue'), meta: { access: 'memberships' } },
+    ...membershipAreas.map(({path}) => ({
+      path: '/admin/memberships/' + path, component: () => import('./MembershipAdmin.vue'), meta: { access: 'memberships', area: path },
+    })),
     { path: '/admin/fees', component: () => import('./Fees.vue'), meta: { access: 'fees' } },
     { path: '/admin/events', component: Trips, meta: { access: 'admin' } },
     { path: '/admin/events/new', component: () => import('./CreateTrip.vue'), meta: { access: 'admin' } },

@@ -21,7 +21,7 @@ The browser test uses the built files with intercepted requests and synthetic fi
 
 Run the updated Go server from `api-server/` with the existing development configuration and a disposable database. Use the club's test inbox. The server reads the built files on request, so rebuild after UI changes. Visiting the HTML file directly bypasses the API configuration and secure session cookie.
 
-For an existing local Compose development setup, include `-f docker-compose.client2.yml` after the usual Compose files. Rebuild the API image for the Go route changes. The overlay mounts the local build read-only at `/app/client2-dist`. The default release image still targets Client1. Use the [database cutover guide](../docs/client2/DATABASE.md) to apply migrations through 0089, refresh database runtime privileges and verify the matching API before startup.
+For an existing local Compose development setup, include `-f docker-compose.client2.yml` after the usual Compose files. Rebuild the API image for the Go route changes. The overlay mounts the local build read-only at `/app/client2-dist`. The default release image still targets Client1. Use the [database cutover guide](../docs/client2/DATABASE.md) to apply migrations through 0090, refresh database runtime privileges and verify the matching API before startup.
 
 The shell reads `/client-config.js`, `/site-brand.js`, `/site-theme.css` and the optional published logo. Client2 uses the configured API path, host-only session and server grants. The server authorises each operation. Signing out, losing a session or switching accounts clears the query cache. The existing Google return URL controls which client receives the popup. A test environment configured to return to Client2 should use its HTTPS `/client2/` URL.
 
@@ -36,6 +36,16 @@ The shell reads `/client-config.js`, `/site-brand.js`, `/site-theme.css` and the
 - Under **Manage trips**, accounts with any-scope `tm2Events` GET can review trip details, booking windows and product reservations. Creating drafts, reserving products and publishing also require any-scope POST.
 - **Create trip** supports single-day and multi-day trips. Select an eligible named leader and a committee, then enter dates in the trip's time zone. If the clock repeats an hour, select which offset applies. The server validates membership on the trip start date.
 - **Set up trip** reserves a product across the trip dates, with the selected variants available for booking. A required product and a questionnaire revision are needed for publication. If the draft has changed, review your selections before confirming a reload.
+
+## Memberships
+
+Open **Memberships** at `/client2/admin/memberships`. The available sections follow the signed-in account's grants.
+
+1. In **Cycles**, enter the first and last days of cover. Dates are inclusive on screen. The API stores the day after the last day as its exclusive boundary. Include today in the first cycle. Add the immediately following cycle to enable advance renewal.
+2. In **Membership fees**, publish a product with a unique stock code and a full NZD fee per rate. Choose the configured age groups, eligibility and optional visibility groups. Review the amounts before publishing. Cycle dates and published fees cannot be edited here.
+3. Open **My membership** at `/client2/membership` to request approval. The account needs a birth date matching a configured rate. The club can approve or decline an application under **Approvals**. Another reviewer must decide your own application. A decline requires a message visible to the applicant.
+4. Refresh **My membership** after review. Select the current quote for the approved cycle. Free terms confirm immediately. Below NZ$0.50 the club matches an exact bank transfer under **Deposits**. Larger payments use Stripe. On return, refresh to see verified payment status.
+5. **Trip pricing** saves the future combined checkout rule. Separate purchases still use confirmed coverage at the local start of the trip.
 
 ## Accounts and system administration
 

@@ -732,7 +732,7 @@ isolated tests. Resource names, routes and provider metadata keep their
 existing TM2 identifiers.
 
 Migration 0083 moves tables, dependencies and functions in one transaction.
-0084 binds the questionnaire insert to an explicit table alias. Apply through 0089
+0084 binds the questionnaire insert to an explicit table alias. Apply through 0090
 before starting the matching API. Keep the two financial ledgers, pinned
 questionnaires, ownership and identifiers separate. Only signed-in users
 with the original read capabilities see the corresponding **Previous records**
@@ -746,6 +746,15 @@ Migration 0089 grants SysAdmin any-scope GET for securityAudit and operations.
 Client2 presents a redacted, paginated audit and sends the displayed version
 on group, grant and membership removal. See [Phase 4](docs/client2/DATABASE.md#phase-4)
 and [API contracts](docs/api-contracts.md#security-administration).
+
+[Phase 5](docs/client2/DATABASE.md#phase-5) adds an account and cycle approval before
+each new purchase, including renewal, free terms and manual deposits. A decision
+stores its reviewer, date and applicant-visible message. A decline permits a new
+application. Approval does not reserve a price or activate membership. Checkout
+rechecks the offer under the account lock. The membership summary uses
+`is_member_on` for today and for the event-local trip date. Separate member and
+administration endpoints and grants are listed in the [membership contracts](docs/api-contracts.md#club-membership).
+The same-checkout flag is reserved for combined payment and defaults off.
 
 See the [cutover and reconciliation guide](docs/client2/DATABASE.md) for
 upgrade checks, naming and rollback.

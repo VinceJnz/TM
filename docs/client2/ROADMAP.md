@@ -20,6 +20,10 @@ The [Client2 administration screens](../../client2/README.md#accounts-and-system
 
 The approved Phase 4 API changes add a bounded security audit list, transactional version checks for security removals and any-scope GET grants for SysAdmin on securityAudit and operations. The audit omits stored snapshots, raw actor details, private responses and financial information. See [administration cutover](DATABASE.md#phase-4).
 
+## Phase 5 membership
+
+[Membership management](../../client2/README.md#memberships) covers applications, decisions, membership offers and checkout, cycles, fees and manual deposits. Each join or renewal currently needs its own cycle approval. The [0090 migration](DATABASE.md#phase-5) preserves existing purchases. The same-payment pricing setting defaults off. Applying it to a basket remains part of combined checkout.
+
 ## Proposed scope for review
 
 | Stage | Count | Recommendation |
@@ -38,7 +42,7 @@ A later improvement must leave today's operation usable at launch. For example, 
 | Area | Recommended starting position | Decision still needed |
 |---|---|---|
 | [Legacy bookings](FEATURES.md#c2-032) | Use TM2 for newly created trips. Keep existing legacy trips, drafts, approved edits, payments, refunds and vouchers accessible under their current rules in Client2. Identify a record by its source and ID. | Can members make **new bookings on an existing legacy departure** until it closes? Verify outstanding vouchers and future departures before retiring any operation. |
-| [Combined payment](FEATURES.md#c2-005) | Include one basket and one provider payment for eligible items. Allow removal of a pending membership without losing other items. Keep the club pricing switch off initially. | Confirm whether to wait for approval or allow payment for the other items immediately. Decide which renewals need reapproval and how manual deposits interact with a basket. |
+| [Combined payment](FEATURES.md#c2-005) | Include one basket and one provider payment for eligible items. Allow removal of a pending membership without losing other items. Keep the club pricing switch off initially. | Confirm whether to wait for approval or allow payment for the other items immediately. Review the per-cycle approval rule and how manual deposits interact with a basket. |
 | [Trip planning](FEATURES.md#c2-012) | Create separate drafts with a committee planning contact. Require an eligible named leader before publication. Changing one leader affects one trip. | Confirm the publication rule and whether the committee can ever lead a published event. |
 | [CSV and series](FEATURES.md#c2-038) | Preview proposed dates, skipped rows and conflicts. Create valid drafts only after confirmation. Make retry safe per row. | Choose between accepting valid rows and rejecting an entire batch with conflicts. |
 
