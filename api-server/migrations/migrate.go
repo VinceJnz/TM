@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"api-server/v2/modelMethods/permissions"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -21,7 +22,7 @@ import (
 var files embed.FS
 
 const compatibilityBaseline = "0033_schema_compatibility.sql"
-const Latest = "0095_trip_late_penalty.sql"
+const Latest = "0096_permission_keys.sql"
 
 // Future migrations may record the earliest API schema they preserve. An
 // omitted declaration requires a coordinated cutover. Each declaration must
@@ -43,6 +44,10 @@ func Names() []string {
 // Apply never guesses a baseline for an existing database. Adoption is explicit,
 // validates required API columns and records only the baseline before upgrades.
 func Apply(ctx context.Context, db *sqlx.DB, adopt bool) error {
+	return apply(ctx, db, adopt, false)
+}
+
+func apply(ctx context.Context, db *sqlx.DB, adopt, fresh bool) error {
 	conn, err := db.Connx(ctx)
 	if err != nil {
 		return err
@@ -137,6 +142,18 @@ func Apply(ctx context.Context, db *sqlx.DB, adopt bool) error {
 			if _, err := tx.ExecContext(ctx, string(data)); err != nil {
 				tx.Rollback()
 				return fmt.Errorf("migration %s failed: %w", name, err)
+			}
+		}
+		if name == Latest {
+			if fresh {
+				if err := installDefaults(ctx, tx); err != nil {
+					tx.Rollback()
+					return fmt.Errorf("install permission defaults: %w", err)
+				}
+			}
+			if err := permissions.Check(ctx, tx); err != nil {
+				tx.Rollback()
+				return err
 			}
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations(version,checksum) VALUES($1,$2)", name, checksum); err != nil {

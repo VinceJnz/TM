@@ -33,6 +33,10 @@ func WriteDataError(w http.ResponseWriter, err error) {
 		code, kind, message = 422, "invalid_input", "Invalid financial input"
 	case errors.Is(err, paymentLedger.ErrCapacity), errors.Is(err, paymentLedger.ErrConcurrentChange), errors.Is(err, paymentLedger.ErrLedgerConflict):
 		code, kind, message = 409, "conflict", "Operation conflicts with booking capacity, concurrent changes or the ledger balance"
+	case errors.As(err, &databaseError) && databaseError.Constraint == "protected_permission_key":
+		code, kind, message = 409, "protected_permission_key", "This system reference cannot be removed."
+	case errors.As(err, &databaseError) && databaseError.Constraint == "required_sysadmin_grant":
+		code, kind, message = 409, "required_sysadmin_grant", "SysAdmin must retain this permission."
 	case errors.As(err, &databaseError) && databaseError.Constraint == "effective_security_admin_required":
 		code, kind, message = 409, "security_admin_required", "At least one active account must retain security administration permissions."
 	case errors.As(err, &databaseError) && databaseError.Constraint == "et_user_age_groups_age_no_overlap":

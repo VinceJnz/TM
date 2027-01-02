@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { json, request } from './api'
@@ -15,7 +16,7 @@ interface Theme {
 }
 interface Settings { version: number; theme: Theme; canRestore: boolean }
 const session = useSession()
-const writable = computed(() => session.can('siteAppearance','PUT'))
+const writable = computed(() => session.can(Resources.siteAppearance,'PUT'))
 const { busy, dirty, error: problem, run, discard } = useEditor()
 const draft = ref<Theme>()
 const version = ref(0)

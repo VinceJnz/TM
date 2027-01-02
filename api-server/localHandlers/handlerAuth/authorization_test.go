@@ -14,7 +14,7 @@ import (
 func TestAuthenticationAndPermissionStatuses(t *testing.T) {
 	db := testdb.Open(t, testdb.Auth+`
 CREATE TABLE st_group(id integer,name text);CREATE TABLE st_user_group(user_id integer,group_id integer);
-CREATE TABLE et_resource(id integer,name text);CREATE TABLE et_access_level(id integer,name text);CREATE TABLE et_access_scope(id integer,name text);
+CREATE TABLE et_resource(id integer,system_key text);CREATE TABLE et_access_level(id integer,system_key text);CREATE TABLE et_access_scope(id integer,system_key text);
 CREATE TABLE st_group_resource(group_id integer,resource_id integer,access_level_id integer,access_scope_id integer);
 INSERT INTO st_users(id,name,username,email,user_account_status_id) VALUES(1,'Member','member','member@example.test',2);
 INSERT INTO st_group VALUES(1,'Members');INSERT INTO st_user_group VALUES(1,1);
@@ -50,7 +50,7 @@ INSERT INTO et_resource VALUES(1,'bookings');INSERT INTO et_access_level VALUES(
 func TestGlobalTripReportRejectsOwnGrantThroughMiddleware(t *testing.T) {
 	db := testdb.Open(t, testdb.Auth+`
 CREATE TABLE st_group(id integer,name text);CREATE TABLE st_user_group(user_id integer,group_id integer);
-CREATE TABLE et_resource(id integer,name text);CREATE TABLE et_access_level(id integer,name text);CREATE TABLE et_access_scope(id integer,name text);
+CREATE TABLE et_resource(id integer,system_key text);CREATE TABLE et_access_level(id integer,system_key text);CREATE TABLE et_access_scope(id integer,system_key text);
 CREATE TABLE st_group_resource(group_id integer,resource_id integer,access_level_id integer,access_scope_id integer);
 INSERT INTO st_users(id,name,username,email,user_account_status_id) VALUES(1,'Member','member','member@example.test',2);
 INSERT INTO st_group VALUES(1,'Members');INSERT INTO st_user_group VALUES(1,1);

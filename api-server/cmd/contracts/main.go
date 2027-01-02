@@ -168,7 +168,13 @@ func generate() (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string][]byte{"client1/app/api/finance_generated.go": code, "api-server/contracts/finance.openapi.json": append(schema, '\n')}, nil
+	resources, matrix := permissionContracts()
+	return map[string][]byte{
+		"client1/app/api/finance_generated.go":      code,
+		"api-server/contracts/finance.openapi.json": append(schema, '\n'),
+		"client2/src/resources.ts":                  resources,
+		"docs/permission-policy.csv":                matrix,
+	}, nil
 }
 
 func main() {
@@ -182,13 +188,13 @@ func main() {
 	}
 	for name, data := range outputs {
 		path := filepath.Join(*root, filepath.FromSlash(name))
-		if *check {
-			old, err := os.ReadFile(path)
-			if err != nil || !bytes.Equal(bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n")), data) {
-				fmt.Fprintln(os.Stderr, "contract drift:", name)
-				os.Exit(1)
-			}
+		old, err := os.ReadFile(path)
+		if err == nil && bytes.Equal(bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n")), data) {
 			continue
+		}
+		if *check {
+			fmt.Fprintln(os.Stderr, "contract drift:", name)
+			os.Exit(1)
 		}
 		if err = os.MkdirAll(filepath.Dir(path), 0755); err == nil {
 			err = os.WriteFile(path, data, 0644)

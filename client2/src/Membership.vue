@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { collection, json, request } from './api'
@@ -12,7 +13,7 @@ import MembershipDeposits from './MembershipDeposits.vue'
 const session = useSession()
 const cache = useQueryClient()
 const owner = session.user!.user_id
-const canBuy = computed(() => session.can('tm2MembershipOffers','POST','own'))
+const canBuy = computed(() => session.can(Resources.tm2MembershipOffers,'POST','own'))
 const { run, busy, error: problem, notice } = useEditor()
 const { data, error, isPending, isFetching, refetch } = useQuery({
   queryKey: ['membership',owner,'account'], staleTime: 0,

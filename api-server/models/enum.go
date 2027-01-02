@@ -7,6 +7,7 @@ import (
 )
 
 type AccessLevel struct { // -- Example: 'none', 'get', 'post', 'put', 'delete' (OR: 'none', 'select', 'insert', 'update', 'delete')
+	SystemKey   *string     `json:"system_key" db:"system_key"`
 	ID          int         `json:"id" db:"id"`
 	Name        string      `json:"name" db:"name"`
 	Description zero.String `json:"description" db:"description"`
@@ -15,6 +16,7 @@ type AccessLevel struct { // -- Example: 'none', 'get', 'post', 'put', 'delete' 
 }
 
 type AccessScope struct { // -- Example scope: 'any', 'own'
+	SystemKey   *string     `json:"system_key" db:"system_key"`
 	ID          int         `json:"id" db:"id"`
 	Name        string      `json:"name" db:"name"`
 	Description zero.String `json:"description" db:"description"`
@@ -26,6 +28,7 @@ type AccessScope struct { // -- Example scope: 'any', 'own'
 type AccessType = AccessScope
 
 type Resource struct { //-- Example: 'trips', 'users', 'bookings', 'member_status' (the url to to access the resource)
+	SystemKey   *string     `json:"system_key" db:"system_key"`
 	ID          int         `json:"id" db:"id"`
 	Name        string      `json:"name" db:"name"`
 	Description zero.String `json:"description" db:"description"`

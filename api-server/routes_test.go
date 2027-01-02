@@ -2,6 +2,7 @@ package main
 
 import (
 	"api-server/v2/app/appCore"
+	"api-server/v2/app/authorization"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -43,6 +44,7 @@ func TestEveryProtectedRouteDeclaresItsCapability(t *testing.T) {
 	app.Settings.APIprefix = "/custom/v9"
 	r := buildRouter(app)
 	count := 0
+	registered := map[string]bool{}
 	err := r.Walk(func(route *mux.Route, _ *mux.Router, ancestors []*mux.Route) error {
 		path, _ := route.GetPathTemplate()
 		if strings.HasPrefix(path, app.Settings.APIprefix+"/booking-v2") {
@@ -56,6 +58,17 @@ func TestEveryProtectedRouteDeclaresItsCapability(t *testing.T) {
 		}
 		if protected {
 			count++
+			methods, _ := route.GetMethods()
+			resource := strings.TrimPrefix(route.GetName(), "capability:")
+			if len(methods) == 0 {
+				t.Errorf("missing methods for %s", path)
+			}
+			for _, method := range methods {
+				registered[resource+" "+method] = true
+				if !authorization.SupportsScope(resource, method, "any") && !authorization.SupportsScope(resource, method, "own") {
+					t.Errorf("unregistered permission %s %s on %s", resource, method, path)
+				}
+			}
 			if !strings.HasPrefix(route.GetName(), "capability:") {
 				t.Errorf("missing capability on %s", path)
 			}
@@ -67,6 +80,13 @@ func TestEveryProtectedRouteDeclaresItsCapability(t *testing.T) {
 	}
 	if count < 100 {
 		t.Fatalf("only %d protected routes checked", count)
+	}
+	for _, policy := range authorization.Policies() {
+		for _, method := range strings.Fields(policy.Methods) {
+			if !registered[policy.Resource+" "+method] {
+				t.Errorf("permission without a route: %s %s", policy.Resource, method)
+			}
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"api-server/v2/internal/testdb"
+	"api-server/v2/modelMethods/permissions"
 )
 
 func TestFreshBaseline(t *testing.T) {
@@ -39,15 +40,9 @@ func TestFreshBaseline(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("consolidated schema differs from the migration chain")
 	}
-	var admin, sysadmin int
-	if err := fresh.QueryRow(`
-		SELECT count(*) FILTER (WHERE system_key='admin'), count(*) FILTER (WHERE system_key='sysadmin')
-		FROM st_group_resource r JOIN st_group g ON g.id=r.group_id
-	`).Scan(&admin, &sysadmin); err != nil {
-		t.Fatal(err)
-	}
-	if admin != 46 || sysadmin != 134 {
-		t.Fatalf("unexpected administrative grant counts: Admin %d, SysAdmin %d", admin, sysadmin)
+	report, err := permissions.Inspect(ctx, fresh)
+	if err != nil || report.Validate() != nil || report.MissingDefaults != 0 || report.ExtraGrants != 0 || report.Unsupported != 0 || report.ActiveSysAdmin {
+		t.Fatalf("fresh grant policy mismatch: %+v, %v", report, err)
 	}
 	for _, db := range []catalogReader{chain, fresh} {
 		var keys []string

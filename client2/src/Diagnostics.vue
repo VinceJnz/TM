@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { useSession } from './session'
@@ -11,7 +12,17 @@ interface Mail {
   secret_exists: boolean; token_exists: boolean; google_sign_in_loaded: boolean
   stripe_loaded: boolean; stripe_webhook_configured: boolean
 }
+interface PermissionHealth {
+  resources: number; missing_references: number; required: number; missing_required: number
+  missing_defaults: number; extra_grants: number; unsupported: number
+  policy_matches: boolean; active_sysadmin: boolean; effective_admin: boolean
+}
+function permissionStatus(report: PermissionHealth) {
+  return report.policy_matches && !report.missing_references && !report.missing_required &&
+    report.active_sysadmin && report.effective_admin
+}
 interface Health {
+  permissions?: PermissionHealth
   checked_at: string; integration_alerts: string[]; notification_delivery_available: boolean
   notifications_with_retries: number; checkouts_with_failures: number
   pending_account_reviews: number; pending_notifications: number; open_payment_reviews: number
@@ -37,7 +48,7 @@ const { data, isPending, error, refetch, isFetching } = useQuery({
         'Payment reviews': h.open_payment_reviews, 'Pending refunds': h.pending_refunds, 'Failed refunds': h.refunds_with_failures,
         'Overdue checkouts': h.overdue_checkouts, 'Checkout failures': h.checkouts_with_failures,
         'Notifications with retries': h.notifications_with_retries, 'Database connections in use': h.database_pool.in_use, 'Idle connections': h.database_pool.idle },
-      integrations: h.integrations }
+      integrations: h.integrations, permissions: h.permissions }
   },
 })
 function reconnect() {
@@ -80,7 +91,7 @@ function upload(event: Event, type: string) {
             {{ key }}<v-spacer /><v-chip :color="value ? 'primary' : 'warning'">{{ value ? 'Configured' : 'Unavailable' }}</v-chip>
           </div>
         </v-card>
-        <v-card v-if="session.can('gmailcert','PUT')" class="pa-5 stack">
+        <v-card v-if="session.can(Resources.gmailcert,'PUT')" class="pa-5 stack">
           <h2>Gmail authorisation</h2>
           <div class="actions"><v-btn color="primary" :disabled="busy || !data.renew" @click="reconnect">Reconnect Gmail</v-btn>
             <v-btn variant="tonal" :disabled="busy || !data.refresh" @click="refresh">Refresh authorisation</v-btn></div>
@@ -96,6 +107,37 @@ function upload(event: Event, type: string) {
       </template>
       <template v-if="data?.metrics">
         <p>Checked {{ new Date(data.checked).toLocaleString() }}</p>
+        <v-card class="pa-5 stack">
+          <h2>Permission integrity</h2>
+          <template v-if="data.permissions">
+            <v-alert v-if="permissionStatus(data.permissions)" type="success" variant="tonal">
+              All {{ data.permissions.required }} required SysAdmin permissions are present.
+            </v-alert>
+            <v-alert v-else type="error" variant="tonal">
+              <p v-if="!data.permissions.policy_matches">The database and application require different SysAdmin permissions.</p>
+              <p v-if="data.permissions.missing_references">Missing system references · {{ data.permissions.missing_references }}</p>
+              <p v-if="data.permissions.missing_required">Missing required permissions · {{ data.permissions.missing_required }}</p>
+              <p v-if="!data.permissions.active_sysadmin">There is no active SysAdmin. Check the first administrator setup.</p>
+              <p v-if="!data.permissions.effective_admin">No active account can manage all security settings.</p>
+            </v-alert>
+            <div class="actions">
+              <span>Registered resources · {{ data.permissions.resources }}</span><v-spacer />
+              <span>Active SysAdmin · {{ data.permissions.active_sysadmin ? 'Yes' : 'No' }}</span>
+            </div>
+            <details>
+              <summary>Review differences from a new installation</summary>
+              <div class="stack mt-3">
+                <p>Built-in groups can have different optional permissions. These differences are preserved during upgrades.</p>
+                <p>Optional grants missing · {{ data.permissions.missing_defaults }}</p>
+                <p>Additional grants · {{ data.permissions.extra_grants }}</p>
+                <p>Unsupported grants across all groups · {{ data.permissions.unsupported }}</p>
+                <p v-if="data.permissions.unsupported">These grants include retired resources or unsupported methods and scopes. They do not give access.</p>
+                <v-btn v-if="session.can(Resources.securityGroup) && session.can(Resources.securityGroupResource)" variant="tonal" to="/system/groups">Review groups</v-btn>
+              </div>
+            </details>
+          </template>
+          <p v-else>Permission checks are unavailable.</p>
+        </v-card>
         <v-alert v-if="!data.alerts.length" type="success" variant="tonal">No integration alerts</v-alert>
         <v-alert v-for="alert in data.alerts" :key="alert" type="warning" variant="tonal">{{ alert }}</v-alert>
         <div class="schedule-grid">

@@ -51,7 +51,7 @@ func (s Store) Begin(ctx context.Context, actor int) (*sqlx.Tx, error) {
 	return tx, nil
 }
 func (s Store) GrantShape(ctx context.Context, tx *sqlx.Tx, v models.GroupResourceWrite) (resource, method, scope string, err error) {
-	err = tx.QueryRowxContext(ctx, `SELECT r.name,l.name,s.name FROM et_resource r CROSS JOIN et_access_level l CROSS JOIN et_access_scope s WHERE r.id=$1 AND l.id=$2 AND s.id=$3`, v.ResourceID, v.AccessLevelID, v.AccessScopeID).Scan(&resource, &method, &scope)
+	err = tx.QueryRowxContext(ctx, `SELECT COALESCE(r.system_key,''),COALESCE(l.system_key,''),COALESCE(s.system_key,'') FROM et_resource r CROSS JOIN et_access_level l CROSS JOIN et_access_scope s WHERE r.id=$1 AND l.id=$2 AND s.id=$3`, v.ResourceID, v.AccessLevelID, v.AccessScopeID).Scan(&resource, &method, &scope)
 	return
 }
 func (s Store) SaveGrant(ctx context.Context, tx *sqlx.Tx, id int, v models.GroupResourceWrite) (models.GroupResource, error) {

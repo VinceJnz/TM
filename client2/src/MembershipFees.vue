@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { collection, json, request } from './api'
@@ -73,13 +74,13 @@ function publish() {
   <section class="stack">
     <header class="actions"><h2>Membership fees</h2>
       <v-spacer />
-      <v-btn v-if="session.can('tm2Catalogue','POST') && !adding && data?.ages.length" color="primary" prepend-icon="add" @click="adding = true">Add membership fee</v-btn>
+      <v-btn v-if="session.can(Resources.tm2Catalogue,'POST') && !adding && data?.ages.length" color="primary" prepend-icon="add" @click="adding = true">Add membership fee</v-btn>
     </header>
     <p>Set prices for a full membership cycle. People apply through My membership. The club calendar determines the fee for the remaining days.</p>
     <LoadState :pending="isPending" :error="error" @retry="refetch()">
       <v-alert v-if="!available" type="warning" variant="tonal">Publish a fee for each eligible age group to enable applications and renewals.</v-alert>
       <p v-if="!data?.ages.length">Configure age ranges in System administration before creating fees.</p>
-      <v-card v-if="adding && session.can('tm2Catalogue','POST')" class="pa-5">
+      <v-card v-if="adding && session.can(Resources.tm2Catalogue,'POST')" class="pa-5">
         <form class="stack" @submit.prevent="publish" @input="dirty = true">
           <v-text-field v-model="name" label="Membership name" maxlength="255" required :disabled="busy" />
           <v-autocomplete v-model="groups" label="Restrict to groups (optional)" multiple chips closable-chips

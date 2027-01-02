@@ -1,10 +1,13 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
--- This replaces only the built-in administrative grants on a new installation.
+-- Only for reconstructing the historical 0039 snapshot before applying 0040.
 LOCK TABLE st_users IN SHARE MODE;
 DO $$
 BEGIN
+    IF EXISTS (SELECT 1 FROM schema_migrations WHERE version >= '0040') THEN
+        RAISE EXCEPTION 'Historical snapshot only. Use tm-migrate -fresh-baseline on an empty database.';
+    END IF;
     IF EXISTS (SELECT 1 FROM st_users) THEN
         RAISE EXCEPTION 'Apply initial grants before registering any accounts';
     END IF;

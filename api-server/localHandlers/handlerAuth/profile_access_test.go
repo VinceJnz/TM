@@ -19,9 +19,9 @@ func TestOwnProfileAccessRequiresGroupGrants(t *testing.T) {
 ALTER TABLE st_users ADD COLUMN IF NOT EXISTS version bigint NOT NULL DEFAULT 1;CREATE TABLE st_group(id integer, name text, system_key text);
 CREATE TABLE et_user_age_groups(id integer,age_group text);
 CREATE TABLE st_user_group(user_id integer, group_id integer);
-CREATE TABLE et_resource(id integer, name text);
-CREATE TABLE et_access_level(id integer, name text);
-CREATE TABLE et_access_scope(id integer, name text);
+CREATE TABLE et_resource(id integer, system_key text);
+CREATE TABLE et_access_level(id integer, system_key text);
+CREATE TABLE et_access_scope(id integer, system_key text);
 ALTER TABLE st_users ADD COLUMN IF NOT EXISTS version bigint NOT NULL DEFAULT 1;CREATE TABLE st_group_resource(group_id integer, resource_id integer, access_level_id integer, access_scope_id integer);
 INSERT INTO st_users(id, name, username, email, user_account_status_id) VALUES
 	(1, 'Member', 'member', 'member@example.test', 2),

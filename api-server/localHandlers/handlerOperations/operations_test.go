@@ -40,6 +40,17 @@ func TestOperationsRequiresGlobalCapabilityScopeAndReturnsAggregates(t *testing.
 			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body["database_pool"] == nil || body["pending_refunds"] != float64(0) {
 				t.Fatal(body, err)
 			}
+			p, ok := body["permissions"].(map[string]any)
+			if !ok || p["policy_matches"] != true || p["missing_required"] != float64(0) || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("missing permission integrity report", p)
+			}
+			for key, value := range p {
+				switch value.(type) {
+				case bool, float64:
+				default:
+					t.Errorf("unexpected permission details: %s", key)
+				}
+			}
 		}
 	}
 }

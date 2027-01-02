@@ -1,3 +1,5 @@
+import { Resources } from './resources.ts'
+
 // Membership end dates are exclusive. Arithmetic stays in calendar days, including DST changes.
 export function shiftDay(day: string, count: number) {
   const date = new Date(day + 'T00:00:00Z')
@@ -39,11 +41,11 @@ export interface Purchase extends Omit<Offer,'full_price_minor'> {
   id: number; state: 'checkout' | 'manual' | 'confirmed' | 'revoked'
 }
 export const membershipAreas = [
-  { path: 'approvals', title: 'Approvals', resource: 'tm2MembershipApprovals' },
-  { path: 'cycles', title: 'Cycles', resource: 'tm2MembershipCycles' },
-  { path: 'fees', title: 'Membership fees', resource: 'tm2Catalogue' },
-  { path: 'deposits', title: 'Deposits', resource: 'tm2ManualMembershipPayments' },
-  { path: 'policy', title: 'Trip pricing', resource: 'tm2MembershipPolicy' },
+  { path: 'approvals', title: 'Approvals', resource: Resources.tm2MembershipApprovals },
+  { path: 'cycles', title: 'Cycles', resource: Resources.tm2MembershipCycles },
+  { path: 'fees', title: 'Membership fees', resource: Resources.tm2Catalogue },
+  { path: 'deposits', title: 'Deposits', resource: Resources.tm2ManualMembershipPayments },
+  { path: 'policy', title: 'Trip pricing', resource: Resources.tm2MembershipPolicy },
 ]
 export interface Period { starts_on: string; ends_on: string }
 export interface Cycle extends Period { id: number }

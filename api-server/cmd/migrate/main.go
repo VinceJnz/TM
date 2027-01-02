@@ -3,6 +3,7 @@ package main
 import (
 	"api-server/v2/app/appCore"
 	"api-server/v2/migrations"
+	"api-server/v2/modelMethods/permissions"
 	"context"
 	"encoding/json"
 	"flag"
@@ -43,7 +44,14 @@ func main() {
 		if err := migrations.CheckRuntimeRole(ctx, db); err != nil {
 			log.Fatal(err)
 		}
-		log.Print("database schema and runtime grants verified")
+		report, err := permissions.Inspect(ctx, db)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := report.Validate(); err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("database schema, runtime grants and %d mandatory SysAdmin grants verified. Active SysAdmin=%t, optional defaults missing=%d, additional grants=%d, unsupported=%d", report.Required, report.ActiveSysAdmin, report.MissingDefaults, report.ExtraGrants, report.Unsupported)
 		return
 	}
 	if *check {

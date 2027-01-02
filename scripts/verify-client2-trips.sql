@@ -2,7 +2,11 @@
 -- Pass -v from0092=true on both sides for an upgrade from 0092.
 -- Check new defaults and the new ledger entries separately.
 -- Use -v from0094=true for an upgrade from 0094.
-\if :{?from0094}
+-- Use -v from0095=true for the 0096 key migration. Ignore only the new
+-- columns and the modified timestamps touched by key assignment.
+\if :{?from0095}
+\set ledger 0095
+\elif :{?from0094}
 \set ledger 0094
 \elif :{?from0092}
 \set ledger 0092
@@ -21,12 +25,16 @@ SELECT format(
          THEN $cols$ - ARRAY['location','trip_type_id','planning_group_id','advertised','capacity','creation_name','creation_start']$cols$
          WHEN :'ledger'='0094' AND relname='at_tm2_booking_policy'
          THEN $cols$ - 'cancellation_penalty_bps'$cols$
+         WHEN :'ledger'='0095' AND relname IN ('et_resource','et_access_level','et_access_scope','et_user_account_status')
+         THEN $cols$ - ARRAY['system_key','modified']$cols$
+         WHEN :'ledger'='0095' AND relname='st_security_admin_guard'
+         THEN $cols$ - 'sysadmin_armed'$cols$
          ELSE '' END,
     relname,
     CASE WHEN relname='schema_migrations' THEN format('WHERE left(version,4) <= %L',:'ledger') ELSE '' END)
 FROM pg_class
 WHERE relnamespace='public'::regnamespace AND relkind IN ('r','v')
-  AND (:'ledger'='0094' OR relname <> 'at_tm2_booking_policy')
+  AND (:'ledger'>='0094' OR relname <> 'at_tm2_booking_policy')
   AND (:'ledger'>='0092' OR relname NOT IN ('at_tm2_trip_updates','at_tm2_trip_replies','at_tm2_trip_volunteers'))
 ORDER BY relname COLLATE "C"
 \gexec

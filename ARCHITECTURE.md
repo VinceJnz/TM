@@ -75,7 +75,13 @@ Migration 0039 protects against security administration lockout. Once an active 
 
 The [Admin and SysAdmin grant export](docs/admin-sysadmin-grants.csv) captures the local configuration on 28 November 2026 for fresh-install review. The export contains 22 Admin grants and 155 SysAdmin grants. Booking Status appears under System Administrator and the captured Admin grants omit that resource.
 
-The fresh-install grant script seeds 22 Admin and 108 SysAdmin grants by stable group key. It filters legacy methods and route aliases from the snapshot, removes the baseline member Booking Status grant, and requires an installation with no registered accounts.
+The old grant script is limited to reproducing the historical 0039 snapshot. The current [permission matrix](docs/permission-policy.csv) is generated from [the Go registry](api-server/app/authorization/scope.go). Each row defines supported methods at one scope, fresh defaults for SysAdmin, Admin and User, and the required SysAdmin subset. Every protected route must match the registry in both directions. Run `go run ./cmd/contracts` from `api-server` after changing the registry. Release checks verify the matrix and [Client2 resource constants](client2/src/resources.ts) with `-check`.
+
+Migration 0096 assigns immutable keys to registered resources, methods, scopes, and the verified and active account statuses. It resolves the old names once. An ambiguous or missing reference stops the upgrade. Later changes to the display name have no effect on authorisation. Unknown legacy entries keep their IDs and grants but cannot authorise a route. Session capabilities, grant validation and the last-administrator check use the keys. The existing account-state enum is still used in authentication, so preflight checks the two status mappings against it.
+
+The built-in SysAdmin needs 20 grants with any scope. These cover management of security groups, grants and memberships, reads of the three security catalogues, user reads, creation and updates, security audit and system health. The transaction guard protects that minimum even during initial setup and retains an active SysAdmin once one exists. Scoped personal access, trip leadership and committee rules continue to apply. No group bypasses the normal capability checks.
+
+For a new permission, update the registry and route tests, regenerate the contracts, and add a forward migration to assign any new keys and update the database's required-grant policy. Review additions for existing groups explicitly. Migration 0096 and later snapshots remain frozen once released. Application startup and `tm-migrate -check-runtime` verify the keys, protected policy and required grants without changing them. The operations API returns aggregate results under its existing any-scope GET permission.
 
 Migration 0040 removes the built-in Admin and User groups' legacy Booking Status catalog grants on existing databases. Booking responses still include each booking's status, and the SysAdmin management grants remain in force.
 
@@ -747,7 +753,7 @@ isolated tests. Resource names, routes and provider metadata keep their
 existing TM2 identifiers.
 
 Migration 0083 moves tables, dependencies and functions in one transaction.
-0084 binds the questionnaire insert to an explicit table alias. Apply through 0095
+0084 binds the questionnaire insert to an explicit table alias. Apply through 0096
 before starting the matching API. Keep the two financial ledgers, pinned
 questionnaires, ownership and identifiers separate. Only signed-in users
 with the original read capabilities see the corresponding **Previous records**

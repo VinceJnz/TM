@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { collection, json, request } from './api'
@@ -16,7 +17,7 @@ const { busy, dirty, discard, error: problem, notice, run } = useEditor()
 const relation = ref<InstanceType<typeof Relationships>>()
 defineExpose({ busy: computed(() => busy.value || relation.value?.busy),
   discard: () => discard() && (!relation.value || relation.value.discard()) })
-const writable = computed(() => session.can('users', props.id ? 'PUT' : 'POST'))
+const writable = computed(() => session.can(Resources.users, props.id ? 'PUT' : 'POST'))
 const blank = { version: 0, name: '', username: '', email: '', user_address: '', user_birth_date: '',
   member_code: '', user_account_status_id: null as number | null,
   member_status_id: null as number | null, user_account_hidden: true }
@@ -98,7 +99,7 @@ async function reload() {
         </fieldset>
         <div class="stack">
           <p>Membership status alone does not give dated cover or member prices. The person applies or renews from My membership and completes checkout after approval.</p>
-          <div v-if="id && session.can('tm2MembershipApprovals')">
+          <div v-if="id && session.can(Resources.tm2MembershipApprovals)">
             <v-btn color="primary" variant="tonal" :to="{path:'/admin/memberships/approvals',query:{account:id}}">View membership applications</v-btn>
           </div>
         </div>
@@ -111,12 +112,12 @@ async function reload() {
         <div class="actions">
           <v-btn v-if="writable" type="submit" color="primary" :disabled="!valid || !!relation?.busy" :loading="busy">Save user</v-btn>
           <v-btn variant="text" @click="emit('close')">Cancel</v-btn>
-          <v-btn v-if="id && data?.record.user_account_status_id === 2 && session.can('users','POST')"
+          <v-btn v-if="id && data?.record.user_account_status_id === 2 && session.can(Resources.users,'POST')"
             variant="outlined" :disabled="busy || dirty" @click="approval">Send approval email</v-btn>
         </div>
         <p v-if="notice" role="status">{{ notice }}</p>
       </form>
-      <Relationships v-if="id && session.can('securityUserGroup') && session.can('securityGroup')" ref="relation" :parent="id" :disabled="busy" />
+      <Relationships v-if="id && session.can(Resources.securityUserGroup) && session.can(Resources.securityGroup)" ref="relation" :parent="id" :disabled="busy" />
     </LoadState>
   </section>
 </template>

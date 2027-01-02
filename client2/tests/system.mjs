@@ -109,9 +109,9 @@ export function systemFixture() {
         grants = [{ ...body, id: 25, version: 1, resource: 'trips', access_level: 'get', access_scope: 'any' }]
         return send(25)
       }
-      if (path === '/securityResource') return send([{ id: 12, name: 'trips' }])
-      if (path === '/securityAccessLevel') return send([{ id: 1, name: 'get' }])
-      if (path === '/securityAccessScope') return send([{ id: 2, name: 'any' }])
+      if (path === '/securityResource') return send([{ id: 12, name: 'Club trips', system_key: 'trips' }])
+      if (path === '/securityAccessLevel') return send([{ id: 1, name: 'Read', system_key: 'GET' }])
+      if (path === '/securityAccessScope') return send([{ id: 2, name: 'All records', system_key: 'any' }, { id: 1, name: 'Own records', system_key: 'own' }])
       if (path === '/siteAppearance') {
         if (method === 'PUT') {
           const body = req.postDataJSON()
@@ -128,7 +128,9 @@ export function systemFixture() {
         assert.equal(url.searchParams.get('before'), '901')
         return send([{ ...entry, id: '900', actor_id: null, operation: 'INSERT' }])
       }
-      if (path === '/operations') return send({ checked_at: '2026-12-30T00:00:00Z', database_pool: { in_use: 3, idle: 2 }, integration_alerts: ['Delivery unavailable'] })
+      if (path === '/operations') return send({ checked_at: '2026-12-30T00:00:00Z', database_pool: { in_use: 3, idle: 2 }, integration_alerts: ['Delivery unavailable'],
+        permissions: { resources: 43, required: 20, missing_required: 0, missing_references: 0, policy_matches: true, effective_admin: true,
+          active_sysadmin: true, missing_defaults: 1, extra_grants: 0, unsupported: 2 } })
       return false
     },
   }
@@ -183,9 +185,9 @@ export async function checkSystem({ page, base, button, choose, confirmAction, c
   await button('Permissions').focus()
   await page.keyboard.press('Enter')
   await button('Add grant').click()
-  await choose('Resource','trips')
-  await choose('Method','get')
-  await choose('Scope','any')
+  await choose('Resource','Club trips')
+  await choose('Method','Read')
+  await choose('Scope','All records')
   await confirmAction('Save grant')
   await text('trips · GET · any').waitFor()
   await checkWidth(page, 375, 'grants')
@@ -203,6 +205,12 @@ export async function checkSystem({ page, base, button, choose, confirmAction, c
   await text('Updated').waitFor()
   await page.goto(base + 'system/operations')
   await text('Delivery unavailable').waitFor()
+  await text('All 20 required SysAdmin permissions are present.').waitFor()
+  await text('Review differences from a new installation').focus()
+  await page.keyboard.press('Enter')
+  await text('Unsupported grants across all groups · 2').waitFor()
+  await checkWidth(page, 1280, 'permission-integrity')
+  await checkWidth(page, 320, 'permission-integrity-mobile')
   await page.goto(base + 'system/email')
   await text('club@example.invalid').waitFor()
   await checkWidth(page, 320, 'email')

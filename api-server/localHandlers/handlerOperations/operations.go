@@ -5,6 +5,7 @@ import (
 	service "api-server/v2/app/services/operations"
 	"api-server/v2/localHandlers/helpers"
 	store "api-server/v2/modelMethods/operations"
+	"api-server/v2/modelMethods/permissions"
 	"context"
 	"net/http"
 	"strings"
@@ -29,10 +30,17 @@ func Read(app *appCore.Config) http.HandlerFunc {
 			return
 		}
 		status.NotificationDeliveryAvailable = app.EmailService() != nil
+		report, err := permissions.Inspect(ctx, app.Db)
+		if err != nil {
+			helpers.WriteDataError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
 		helpers.WriteJSON(w, 200, struct {
 			service.Status
+			Permissions       permissions.Report                   `json:"permissions"`
 			Integrations      map[string]appCore.IntegrationHealth `json:"integrations"`
 			IntegrationAlerts []string                             `json:"integration_alerts"`
-		}{status, app.IntegrationStatus(), app.IntegrationAlerts()})
+		}{status, report, app.IntegrationStatus(), app.IntegrationAlerts()})
 	}
 }

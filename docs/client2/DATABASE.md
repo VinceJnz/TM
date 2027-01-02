@@ -206,6 +206,15 @@ For an upgrade from 0094, use `-v from0094=true` with the comparison query
 on both databases. Check the new ledger entry and the initial zero percentage
 separately. Refresh the runtime role for the new policy column before startup.
 
+Migration 0096 requires a coordinated API and database cutover. Keep a backup and
+the matching 0095 image. Apply to a copy first and verify the registered keys,
+the 20 required SysAdmin grants, and the active administrator using the candidate
+runtime role. Compare [the verification query](../../scripts/verify-client2-trips.sql)
+with `-v from0095=true` on the paused source and migrated copy. No grants,
+bookings or financial records are rewritten on upgrade. Missing references,
+ambiguous names and missing required permissions require owner review. Do not
+seed fresh templates over an existing installation.
+
 ## Migration and permissions
 
 - Fresh installs still use `tm-migrate -fresh-baseline`. The historical chain
@@ -216,7 +225,7 @@ separately. Refresh the runtime role for the new policy column before startup.
   constraints retain their identities and names. Empty namespaces are removed
   with RESTRICT. A conflict, incomplete archive, unexpected owner or remaining
   object stops that migration. Investigate differences before retrying.
-- 0084 gives the questionnaire insert an explicit alias. Run through 0095
+- 0084 gives the questionnaire insert an explicit alias. Run through 0096
   before starting the API. No compatibility floor is declared.
 - The runtime has direct SELECT on events, questionnaires, questionnaire
   revisions and membership cycles, plus INSERT on cycles. The identity

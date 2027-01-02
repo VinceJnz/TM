@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { collection, request } from './api'
@@ -23,7 +24,7 @@ const editing = ref<number>()
 const amount = ref('')
 const date = ref('')
 const reference = ref('')
-const canRecord = computed(() => !props.personal && session.can('tm2ManualMembershipPayments','POST'))
+const canRecord = computed(() => !props.personal && session.can(Resources.tm2ManualMembershipPayments,'POST'))
 function edit(id?: number) {
   if (!discard()) return
   amount.value = date.value = reference.value = problem.value = notice.value = ''

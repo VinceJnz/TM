@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { collection, request } from './api'
@@ -46,11 +47,11 @@ function create() {
 <template>
   <section class="stack">
     <header class="actions"><h2>Membership cycles</h2><v-spacer />
-      <v-btn v-if="session.can('tm2MembershipCycles','POST') && !adding" color="primary" prepend-icon="add" @click="addCycle">Add cycle</v-btn>
+      <v-btn v-if="session.can(Resources.tm2MembershipCycles,'POST') && !adding" color="primary" prepend-icon="add" @click="addCycle">Add cycle</v-btn>
     </header>
     <p>Joining fees are prorated by the days remaining in the current cycle. The next consecutive cycle is offered at full price.</p>
     <LoadState :pending="isPending" :error="error" @retry="refetch()">
-      <v-card v-if="adding && session.can('tm2MembershipCycles','POST')" class="pa-5">
+      <v-card v-if="adding && session.can(Resources.tm2MembershipCycles,'POST')" class="pa-5">
         <form class="stack" @submit.prevent="create" @input="dirty = true">
           <p v-if="nextStart && start===nextStart">This period starts the day after the current one ends, enabling advance renewal. Choose its final day before saving.</p>
           <p>Include the first and last day of cover, using New Zealand dates. Saved dates are permanent.</p>

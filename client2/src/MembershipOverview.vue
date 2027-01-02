@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { collection } from './api'
@@ -10,11 +11,11 @@ import LoadState from './LoadState.vue'
 const session = useSession()
 const today = dateAt(new Date().toISOString(),'Pacific/Auckland')
 const { data, error, isPending, refetch } = useQuery({
-  queryKey: ['membership',session.user?.user_id,'setup',session.can('tm2MembershipCycles'),session.catalogueAccess],
+  queryKey: ['membership',session.user?.user_id,'setup',session.can(Resources.tm2MembershipCycles),session.catalogueAccess],
   staleTime: 0,
   queryFn: async ({signal}) => {
     const [cycles,products] = await Promise.all([
-      session.can('tm2MembershipCycles') ? collection<Cycle>('/tm2/membership-cycles',signal) : null,
+      session.can(Resources.tm2MembershipCycles) ? collection<Cycle>('/tm2/membership-cycles',signal) : null,
       session.catalogueAccess ? collection<FeeProduct>('/tm2/catalogue/admin',signal) : null,
     ])
     const current = cycles?.find(c => c.starts_on <= today && today < c.ends_on)
@@ -35,11 +36,11 @@ const cycle = computed(() => data.value?.current)
       </ol>
       <p>Changing the membership status or security groups in Users cannot create a membership term.</p>
       <div class="actions justify-start">
-        <v-btn v-if="session.can('tm2MembershipApprovals')" color="primary" to="/admin/memberships/approvals">Review applications</v-btn>
+        <v-btn v-if="session.can(Resources.tm2MembershipApprovals)" color="primary" to="/admin/memberships/approvals">Review applications</v-btn>
         <v-btn v-if="session.membership" variant="tonal" color="primary" to="/membership">My membership</v-btn>
       </div>
     </v-card>
-    <template v-if="session.can('tm2MembershipCycles') || session.catalogueAccess">
+    <template v-if="session.can(Resources.tm2MembershipCycles) || session.catalogueAccess">
       <h2>Joining and renewal setup</h2>
       <LoadState :pending="isPending" :error="error" @retry="refetch()">
         <v-card v-if="session.catalogueAccess && data" class="record">
@@ -51,7 +52,7 @@ const cycle = computed(() => data.value?.current)
           </div>
           <v-btn color="primary" variant="tonal" to="/admin/memberships/fees">Review fees</v-btn>
         </v-card>
-        <v-card v-if="session.can('tm2MembershipCycles')" class="record">
+        <v-card v-if="session.can(Resources.tm2MembershipCycles)" class="record">
           <v-icon color="primary">date_range</v-icon>
           <div class="record-body">
             <h3>{{ cycle ? 'Current membership cycle' : 'No current membership cycle' }}</h3>

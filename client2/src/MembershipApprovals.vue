@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -80,9 +81,9 @@ function decide(status: 'approved'|'declined') {
         </div>
         <template v-if="row.status === 'pending'">
           <p v-if="row.user_id === session.user?.user_id">Another reviewer must decide your application.</p>
-          <v-btn v-else-if="session.can('tm2MembershipApprovals','POST') && editing?.id !== row.id" color="primary" :disabled="busy" @click="edit(row)">Review</v-btn>
+          <v-btn v-else-if="session.can(Resources.tm2MembershipApprovals,'POST') && editing?.id !== row.id" color="primary" :disabled="busy" @click="edit(row)">Review</v-btn>
         </template></div>
-        <div v-if="editing?.id === row.id && session.can('tm2MembershipApprovals','POST')" class="stack">
+        <div v-if="editing?.id === row.id && session.can(Resources.tm2MembershipApprovals,'POST')" class="stack">
           <v-textarea v-model="reason" autofocus variant="outlined" rows="2" maxlength="500" :disabled="busy"
             label="Message to applicant" hint="Required to decline. The applicant can read this message." persistent-hint @update:model-value="dirty = true" />
           <v-alert v-if="problem" type="error" variant="tonal">{{ problem }}</v-alert>

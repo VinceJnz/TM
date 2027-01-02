@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources, grantOptions } from './resources.ts'
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useSession } from './session'
@@ -13,7 +14,7 @@ interface Link {
 }
 const props = defineProps<{ parent: number; grants?: boolean; disabled?: boolean }>()
 const session = useSession()
-const resource = props.grants ? 'securityGroupResource' : 'securityUserGroup'
+const resource = props.grants ? Resources.securityGroupResource : Resources.securityUserGroup
 const path = '/' + resource
 const noun = props.grants ? 'grant' : 'membership'
 const { busy, dirty, error, notice, discard, run } = useEditor()
@@ -38,16 +39,30 @@ const { data, isPending, error: loadError, refetch } = useQuery({
 const choices = useQuery({
   queryKey: [...key, 'choices'], enabled: computed(() => !!draft.value && hasChoices.value),
   queryFn: ({ signal }) => Promise.all(fields.map(async field => {
-    const options = await collection<Choice>(field.path, signal)
-    const items = options.filter(item => {
-      if (field.key === 'access_level_id') return ['GET','POST','PUT','DELETE'].includes(item.name.toUpperCase())
-      if (field.key === 'access_scope_id') return ['own','any'].includes(item.name.toLowerCase())
-      return true
-    })
+    const items = await collection<Choice & { system_key?: string | null }>(field.path, signal)
     return { ...field, items: items.sort(byName) }
   })),
 })
-const valid = computed(() => choices.data.value?.every(f => f.items.some(i => i.id === draft.value?.[f.key])))
+const available = computed(() => {
+  const lists = choices.data.value || []
+  if (!props.grants) return lists
+  const selected = (key: keyof Link) => lists.find(f => f.key === key)?.items.find(i => i.id === draft.value?.[key])?.system_key
+  const resource = selected('resource_id')
+  const method = selected('access_level_id')
+  return lists.map(field => ({ ...field, items: field.items.filter(item => grantOptions.some(option => {
+    if (field.key === 'resource_id') return option.resource === item.system_key
+    if (option.resource !== resource) return false
+    if (field.key === 'access_level_id') return option.method === item.system_key
+    return option.method === method && option.scope === item.system_key
+  })) }))
+})
+const valid = computed(() => available.value.length > 0 && available.value.every(f => f.items.some(i => i.id === draft.value?.[f.key])))
+function changed(key: string) {
+  dirty.value = true
+  if (!draft.value || !props.grants) return
+  if (key === 'resource_id') draft.value.access_level_id = undefined
+  if (key !== 'access_scope_id') draft.value.access_scope_id = undefined
+}
 function edit(row?: Link) {
   if (!discard()) return
   draft.value = row ? { ...row } : {}
@@ -107,9 +122,9 @@ function remove(row: Link) {
         </div>
         <form v-if="draft && draft.id === row?.id && hasChoices" class="stack" @submit.prevent="save">
           <LoadState :pending="choices.isPending.value" :error="choices.error.value" @retry="choices.refetch()">
-            <v-autocomplete v-for="field in choices.data.value" :key="field.key" v-model="draft[field.key]"
+            <v-autocomplete v-for="field in available" :key="field.key" v-model="draft[field.key]"
               :label="field.label" :items="field.items" item-title="name" item-value="id" variant="outlined"
-              :disabled="locked" hide-details @update:model-value="dirty = true" />
+              :disabled="locked || !field.items.length" hide-details @update:model-value="changed(field.key)" />
             <p v-if="!valid">Choose an available value in each field.</p>
           </LoadState>
           <div class="actions">

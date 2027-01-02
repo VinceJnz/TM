@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
@@ -11,9 +12,9 @@ import Relationships from './Relationships.vue'
 interface Row { id: number; version?: number; [key: string]: string | number | null | undefined }
 const session = useSession()
 const groups = useRoute().meta.tool === 'groups'
-const selected = ref(session.lists[0]?.resource)
+const selected = ref<string | undefined>(session.lists[0]?.resource)
 const list = computed(() => groups
-  ? { resource: 'securityGroup', label: 'Security groups', fields: ['name','description'], fixed: false }
+  ? { resource: Resources.securityGroup, label: 'Security groups', fields: ['name','description'], fixed: false }
   : session.lists.find(t => t.resource === selected.value) ?? session.lists[0])
 const resource = computed(() => list.value.resource)
 const { busy, dirty, notice, error: problem, discard, run } = useEditor()
@@ -29,7 +30,8 @@ const title = (row: Row) => String(row[list.value.fields[0]] ?? '')
 const rows = computed(() => (data.value || []).filter(r => !filter.value ||
   list.value.fields.some(f => String(r[f] ?? '').toLowerCase().includes(filter.value.trim().toLowerCase())))
   .sort((a,b) => title(a).localeCompare(title(b),'en-NZ',{ sensitivity: 'base' })))
-const can = (method: string) => !list.value.fixed && session.can(resource.value, method)
+const references = computed(() => !groups && resource.value.startsWith('security'))
+const can = (method: string) => !list.value.fixed && !(references.value && method === 'POST') && session.can(resource.value, method)
 const fields: Record<string,string> = { age_group: 'Age group', level_short: 'Short grade', age: 'Age range', level: 'Grade' }
 function close() {
   if (!discard() || (expanded.value && panel.value && !panel.value.discard())) return false
@@ -89,6 +91,7 @@ function remove(row: Row) {
       <v-text-field v-model="filter" label="Filter records" :disabled="busy || !!draft || !!expanded" prepend-inner-icon="search" />
     </div>
     <p v-if="list.fixed">These statuses are defined by the application.</p>
+    <p v-if="references">You can edit display names and descriptions. The application uses permanent keys for access checks. Entries without a key cannot grant access.</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <v-alert v-if="problem" type="error" variant="tonal">{{ problem }}
       <v-btn @click="close() && refetch()">Reload records</v-btn>
@@ -100,15 +103,16 @@ function remove(row: Row) {
           <div v-if="row" class="record">
             <div class="record-body">
               <h2>{{ title(row) }}</h2>
+              <p v-if="references" class="eyebrow">{{ row.system_key ? 'System key · ' + row.system_key : 'Unlinked reference' }}</p>
               <p v-if="groups" class="eyebrow">Group #{{ row.id }} · Version {{ row.version }}</p>
               <p v-for="field in list.fields.slice(1)" :key="field">{{ row[field] }}</p>
             </div>
-            <v-btn v-if="groups && session.can('securityGroupResource')" variant="tonal"
+            <v-btn v-if="groups && session.can(Resources.securityGroupResource)" variant="tonal"
               :aria-expanded="expanded === row.id" :disabled="busy" @click="expand(row.id)">Permissions</v-btn>
             <v-btn v-if="can('PUT') && row.id > 0" :disabled="busy" variant="text" @click="edit(row)">Edit</v-btn>
-            <v-btn v-if="can('DELETE') && row.id > 0" :disabled="busy" variant="text" color="error" @click="remove(row)">Delete</v-btn>
+            <v-btn v-if="can('DELETE') && row.id > 0 && !row.system_key" :disabled="busy" variant="text" color="error" @click="remove(row)">Delete</v-btn>
           </div>
-          <Relationships v-if="row && expanded === row.id && session.can('securityGroupResource')"
+          <Relationships v-if="row && expanded === row.id && session.can(Resources.securityGroupResource)"
             :ref="el => { if (el) panel = el as InstanceType<typeof Relationships> }" class="pa-5" :parent="row.id" grants />
           <form v-if="draft && draft.id === (row?.id ?? -1)" class="stack pa-5" @input="dirty = true" @submit.prevent="save">
             <h3>{{ row ? 'Edit' : 'Add' }} · {{ list.label }}</h3>

@@ -1,3 +1,4 @@
+import { Resources } from './resources.ts'
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -18,28 +19,28 @@ export const useSession = defineStore('session', () => {
     permits(grants.value, resource, method, scope)
   const lists = computed(() => catalogues.filter(item => can(item.resource)))
   const sections = computed(() => tools.filter(item => item.resource ? can(item.resource) : lists.value.length > 0))
-  const membership = computed(() => can('tm2MembershipOffers','GET','own'))
+  const membership = computed(() => can(Resources.tm2MembershipOffers,'GET','own'))
   const membershipTools = computed(() => membershipAreas.filter(area => can(area.resource)))
-  const profile = computed(() => can('myProfile', 'GET', 'own'))
-  const memberAccess = computed(() => permits(grants.value, 'tm2Bookings', 'GET', 'own'))
-  const canBook = computed(() => permits(grants.value, 'tm2Bookings', 'POST', 'own'))
-  const adminAccess = computed(() => permits(grants.value, 'tm2Events', 'GET', 'any'))
-  const catalogueAccess = computed(() => permits(grants.value, 'tm2Catalogue', 'GET', 'any'))
-  const tripFeeAccess = computed(() => permits(grants.value, 'tripCosts', 'GET', 'any') &&
-    permits(grants.value, 'tripCostGroups', 'GET', 'any'))
+  const profile = computed(() => can(Resources.myProfile, 'GET', 'own'))
+  const memberAccess = computed(() => permits(grants.value, Resources.tm2Bookings, 'GET', 'own'))
+  const canBook = computed(() => permits(grants.value, Resources.tm2Bookings, 'POST', 'own'))
+  const adminAccess = computed(() => permits(grants.value, Resources.tm2Events, 'GET', 'any'))
+  const catalogueAccess = computed(() => permits(grants.value, Resources.tm2Catalogue, 'GET', 'any'))
+  const tripFeeAccess = computed(() => permits(grants.value, Resources.tripCosts, 'GET', 'any') &&
+    permits(grants.value, Resources.tripCostGroups, 'GET', 'any'))
   const feeAccess = computed(() => catalogueAccess.value || tripFeeAccess.value)
-  const ownRoster = computed(() => permits(grants.value, 'bookingPeople', 'GET', 'own'))
-  const anyRoster = computed(() => permits(grants.value, 'bookingPeople', 'GET', 'any'))
+  const ownRoster = computed(() => permits(grants.value, Resources.bookingPeople, 'GET', 'own'))
+  const anyRoster = computed(() => permits(grants.value, Resources.bookingPeople, 'GET', 'any'))
   const historySources = [
-    { resource: 'myBookings', label: 'My bookings', scope: 'own' },
-    { resource: 'trips', label: 'Trips', scope: 'any' },
-    { resource: 'bookings', label: 'All bookings', scope: 'any' },
-    { resource: 'payments', label: 'Payments', scope: 'any' },
-    { resource: 'refunds', label: 'Refunds', scope: 'any' },
+    { resource: Resources.myBookings, label: 'My bookings', scope: 'own' },
+    { resource: Resources.trips, label: 'Trips', scope: 'any' },
+    { resource: Resources.bookings, label: 'All bookings', scope: 'any' },
+    { resource: Resources.payments, label: 'Payments', scope: 'any' },
+    { resource: Resources.refunds, label: 'Refunds', scope: 'any' },
   ] as const
   const historyAccess = computed(() => historySources.filter(source =>
     permits(grants.value, source.resource, 'GET', source.scope)))
-  const canManageTrips = computed(() => adminAccess.value && permits(grants.value, 'tm2Events', 'POST', 'any'))
+  const canManageTrips = computed(() => adminAccess.value && permits(grants.value, Resources.tm2Events, 'POST', 'any'))
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('tm-session') : null
 
   function clear(next: 'guest' | 'failed' | 'loading') {

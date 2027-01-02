@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { json, request } from './api'
@@ -13,7 +14,7 @@ interface Profile {
   user_address: string; user_birth_date: string; user_account_hidden: boolean
 }
 const session = useSession()
-const editable = computed(() => session.can('myProfile','PUT','own'))
+const editable = computed(() => session.can(Resources.myProfile,'PUT','own'))
 const { busy, dirty, error: problem, notice, discard, run } = useEditor()
 const draft = ref<Profile>()
 const mode = ref<'profile'|'email'|'password'>('profile')
@@ -101,7 +102,7 @@ function confirmChange() {
           <div class="actions">
             <v-btn v-if="editable" type="submit" color="primary" :loading="busy">Save profile</v-btn>
             <v-btn v-if="dirty" variant="text" :disabled="busy" @click="discard() && reset()">Cancel edits</v-btn>
-            <v-btn v-if="session.can('myProfile','POST','own')" :disabled="dirty || busy" variant="tonal"
+            <v-btn v-if="session.can(Resources.myProfile,'POST','own')" :disabled="dirty || busy" variant="tonal"
               @click="reset(); mode = 'email'">Change email</v-btn>
             <v-btn variant="tonal" :disabled="dirty || busy" @click="reset(); mode = 'password'">Change password</v-btn>
           </div>

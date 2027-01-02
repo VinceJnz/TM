@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { json, request } from './api'
@@ -54,7 +55,7 @@ async function saved(message: string) {
 <template>
   <div class="stack">
     <header class="actions"><h1>Users</h1><v-spacer />
-      <v-btn v-if="session.can('users','POST') && opened !== 0" color="primary" prepend-icon="person_add" :disabled="blocked" @click="open(0)">Add user</v-btn>
+      <v-btn v-if="session.can(Resources.users,'POST') && opened !== 0" color="primary" prepend-icon="person_add" :disabled="blocked" @click="open(0)">Add user</v-btn>
     </header>
     <v-text-field v-model="search" label="Search by name or username" maxlength="100" prepend-inner-icon="search"
       hint="Enter at least two characters. Refine your search if 25 matches appear." persistent-hint :disabled="blocked" />

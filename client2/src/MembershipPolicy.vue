@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Resources } from './resources.ts'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { json, request } from './api'
@@ -8,7 +9,7 @@ import LoadState from './LoadState.vue'
 
 const session = useSession()
 const path = '/tm2/membership-policy'
-const writable = computed(() => session.can('tm2MembershipPolicy','PUT'))
+const writable = computed(() => session.can(Resources.tm2MembershipPolicy,'PUT'))
 const { run, busy, dirty, discard, error: problem, notice } = useEditor()
 const { data, isPending, error, refetch, isFetching } = useQuery({
   queryKey: ['membershipPolicy',session.user?.user_id], staleTime: 0,

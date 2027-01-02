@@ -1,29 +1,30 @@
+import { Resources } from './resources.ts'
 import { onBeforeRouteLeave } from 'vue-router'
 import { onUnmounted, ref } from 'vue'
 import { ApiError } from './api'
 
 export const catalogues = [
-  { resource: 'userAccountStatus', label: 'Account statuses', fields: ['status', 'description'], fixed: true },
-  { resource: 'userAgeGroups', label: 'Age groups', fields: ['age_group', 'age'] },
-  { resource: 'userMemberStatus', label: 'Membership statuses', fields: ['status'] },
-  { resource: 'bookingStatus', label: 'Booking statuses', fields: ['status'] },
-  { resource: 'seasons', label: 'Seasons', fields: ['season'] },
-  { resource: 'tripDifficulty', label: 'Trip grades', fields: ['level', 'level_short', 'description'] },
-  { resource: 'tripStatus', label: 'Trip statuses', fields: ['status'] },
-  { resource: 'tripType', label: 'Trip types', fields: ['type'] },
-  { resource: 'securityResource', label: 'Resources', fields: ['name', 'description'] },
-  { resource: 'securityAccessLevel', label: 'Access levels', fields: ['name', 'description'] },
-  { resource: 'securityAccessScope', label: 'Access scopes', fields: ['name', 'description'] },
+  { resource: Resources.userAccountStatus, label: 'Account statuses', fields: ['status', 'description'], fixed: true },
+  { resource: Resources.userAgeGroups, label: 'Age groups', fields: ['age_group', 'age'] },
+  { resource: Resources.userMemberStatus, label: 'Membership statuses', fields: ['status'] },
+  { resource: Resources.bookingStatus, label: 'Booking statuses', fields: ['status'] },
+  { resource: Resources.seasons, label: 'Seasons', fields: ['season'] },
+  { resource: Resources.tripDifficulty, label: 'Trip grades', fields: ['level', 'level_short', 'description'] },
+  { resource: Resources.tripStatus, label: 'Trip statuses', fields: ['status'] },
+  { resource: Resources.tripType, label: 'Trip types', fields: ['type'] },
+  { resource: Resources.securityResource, label: 'Resources', fields: ['name', 'description'] },
+  { resource: Resources.securityAccessLevel, label: 'Access levels', fields: ['name', 'description'] },
+  { resource: Resources.securityAccessScope, label: 'Access scopes', fields: ['name', 'description'] },
 ]
 
 export const sections = [
-  { path: 'users', title: 'Users', icon: 'people', resource: 'users', text: 'Manage accounts, activation and group memberships.' },
-  { path: 'groups', title: 'Security groups', icon: 'admin_panel_settings', resource: 'securityGroup', text: 'Manage groups and their resource permissions.' },
+  { path: 'users', title: 'Users', icon: 'people', resource: Resources.users, text: 'Manage accounts, activation and group memberships.' },
+  { path: 'groups', title: 'Security groups', icon: 'admin_panel_settings', resource: Resources.securityGroup, text: 'Manage groups and their resource permissions.' },
   { path: 'lists', title: 'Configuration', icon: 'tune', resource: '', text: 'Review reference lists, resources and access scopes.' },
-  { path: 'appearance', title: 'Appearance', icon: 'palette', resource: 'siteAppearance', text: 'Preview club colours, typography and artwork.' },
-  { path: 'email', title: 'Email settings', icon: 'mail', resource: 'gmailcert', text: 'Check delivery configuration and reconnect Gmail.' },
-  { path: 'audit', title: 'Security audit', icon: 'history', resource: 'securityAudit', text: 'Review account, membership and permission changes.' },
-  { path: 'operations', title: 'System health', icon: 'monitor_heart', resource: 'operations', text: 'Check operational alerts and outstanding work.' },
+  { path: 'appearance', title: 'Appearance', icon: 'palette', resource: Resources.siteAppearance, text: 'Preview club colours, typography and artwork.' },
+  { path: 'email', title: 'Email settings', icon: 'mail', resource: Resources.gmailcert, text: 'Check delivery configuration and reconnect Gmail.' },
+  { path: 'audit', title: 'Security audit', icon: 'history', resource: Resources.securityAudit, text: 'Review account, membership and permission changes.' },
+  { path: 'operations', title: 'System health', icon: 'monitor_heart', resource: Resources.operations, text: 'Check operational alerts and outstanding work.' },
 ]
 export function failure(e: unknown) {
   if (e instanceof ApiError) {
@@ -34,7 +35,9 @@ export function failure(e: unknown) {
     if (e.code === 'invalid_profile') return 'Check your profile details. Enter a full name, a valid email address and a date of birth between 1 January 1900 and today.'
     if (e.code === 'built_in_group') return 'Built-in security groups cannot be deleted.'
     if (e.code === 'group_in_use') return 'Remove or reassign all linked memberships and grants first.'
-    if (e.code === 'security_admin_required') return 'At least one active account must retain security administration permissions.'
+    if (e.code === 'security_admin_required') return 'At least one active account must retain security administration permissions. Keep an active SysAdmin.'
+    if (e.code === 'required_sysadmin_grant') return 'This permission is required for system administration. SysAdmin must keep it.'
+    if (e.code === 'protected_permission_key') return 'This reference is managed by the application. You can change its display name.'
     if (e.code === 'invalid_security_change') return 'The selected resource, method and scope cannot be granted together.'
     if (e.code === 'approval_email_unavailable') return 'The account must be active and have a valid email address.'
     if (e.code === 'age_range_overlap') return 'This age range overlaps another group.'

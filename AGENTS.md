@@ -56,8 +56,8 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before architectural work. It records th
 - Keep Booking Status catalog access in the system administration policy. Member bookings obtain their status from the booking response.
 - Preserve an active account with any-scope security group, membership, and grant management capabilities after security administration has been bootstrapped. Keep the check transactional across account, membership, and grant changes.
 
-- Review fresh-install Admin and SysAdmin grant defaults against `docs/admin-sysadmin-grants.csv`. Verify exported resources, methods, and scopes against supported routes before seeding them.
-- Fresh installations use `tm-migrate -fresh-baseline` for the schema and administrative defaults. Use `scripts/seed-install-grants.sql` when recreating the reference database from the historical migration chain.
+- Maintain supported grants, fresh-install templates and mandatory SysAdmin access in `api-server/app/authorization/scope.go`. Regenerate `client2/src/resources.ts` and `docs/permission-policy.csv` with `go run ./cmd/contracts` from the API module. Test protected routes against the registry. Add forward migrations for new immutable keys or required grants and verify the runtime policy. Keep display labels editable.
+- Fresh installations use `tm-migrate -fresh-baseline` for the schema and administrative defaults. Existing installations preserve customised grants. The historical export `docs/admin-sysadmin-grants.csv` and script `scripts/seed-install-grants.sql` apply to the original 0039 snapshot.
 
 - Current authentication uses email OTP, bcrypt password plus email OTP, and Google OAuth, converging on database-backed session cookies. README references to SRP or planned WebAuthn are not proof of active implementation.
 - Permissions are grants for a resource, HTTP method, and access scope through user groups. `any` and `own` scopes have different record-access semantics.

@@ -24,8 +24,9 @@ func TestUnsupportedOwnAndUnknownScopesFailClosed(t *testing.T) {
 			if supportsScope(resource, method, "own") {
 				t.Fatalf("unsupported ownership grant accepted: %s %s", method, resource)
 			}
-			if !supportsScope(resource, method, "any") {
-				t.Fatal("explicit any capability rejected")
+			want := resource != "future-resource" && (resource != "tripsReport" || method == "GET")
+			if supportsScope(resource, method, "any") != want {
+				t.Errorf("incorrect any policy for %s %s", resource, method)
 			}
 		}
 	}

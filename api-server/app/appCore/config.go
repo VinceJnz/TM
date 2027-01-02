@@ -9,6 +9,7 @@ import (
 	"api-server/v2/app/services/tm2checkout"
 	"api-server/v2/migrations"
 	notificationStore "api-server/v2/modelMethods/notifications"
+	"api-server/v2/modelMethods/permissions"
 	"api-server/v2/modelMethods/tm2bookings"
 	"api-server/v2/modelMethods/tm2events"
 	"api-server/v2/models"
@@ -79,8 +80,10 @@ func (c *Config) Run(ctx context.Context) error {
 		return errors.New("database initialization failed")
 	}
 
-	// Start background token cleanup job
 	if err := migrations.Check(ctx, c.Db); err != nil {
+		return err
+	}
+	if err := permissions.Check(ctx, c.Db); err != nil {
 		return err
 	}
 	c.startTokenCleanupJob(ctx)

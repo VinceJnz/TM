@@ -23,7 +23,7 @@ const (
 			stg.ID DESC
 		LIMIT 1`
 
-	sqlMenuList = `SELECT stu.ID AS user_id, etr.Name AS resource, etal.name AS access_level, etas.name AS access_scope
+	sqlMenuList = `SELECT stu.ID AS user_id, etr.system_key AS resource, etal.system_key AS access_level, etas.system_key AS access_scope
 		FROM st_users stu
 			JOIN st_user_group stug ON stug.User_ID=stu.ID
 			JOIN st_group stg ON stg.ID=stug.Group_ID
@@ -33,7 +33,8 @@ const (
 			JOIN et_access_scope etas ON etas.id=stgr.access_scope_id
 		WHERE stu.ID=$1
 			AND stu.user_account_status_id=$2
-		GROUP BY stu.ID, etr.Name, etal.name, etas.name`
+		AND etr.system_key IS NOT NULL AND etal.system_key IS NOT NULL AND etas.system_key IS NOT NULL
+		GROUP BY stu.ID, etr.system_key, etal.system_key, etas.system_key`
 )
 
 func (s Store) MenuUser(ctx context.Context, userID int) (models.MenuUser, error) {
