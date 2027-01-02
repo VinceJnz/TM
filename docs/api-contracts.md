@@ -1,6 +1,31 @@
 # API contracts
 
+## Trip planning
+
+All paths below start with `/tm2`. Use the configured API prefix and session cookie. Collections use the existing pagination headers. No new application grants are needed.
+
+| Method and path | Access and effect |
+| --- | --- |
+| GET `events/admin`, `events/admin/choices`, `events/admin/{id}/volunteers` | Any-scope `tm2Events` GET. Includes trip settings, available choices and the separate volunteer list for a draft. Leader eligibility depends on the trip date. |
+| POST `events/admin`, `events/admin/{id}/edit` | Any-scope `tm2Events` POST. Send the full draft. Include the current version on edits. |
+| POST `events/admin/{id}/advertise`, `/unlist`, `/cancel` under the same event | Any-scope `tm2Events` POST with `version`. Advertising needs a future start, location and type. A trip with bookings cannot be cancelled here. |
+| POST `events/admin/batch` | Any-scope `tm2Events` POST. Send `rows` and `commit` (default false). Each result has a status and a successful creation includes its independent ID. |
+| GET `trip-notices` | `tm2Bookings` GET. Scheduled advertisements and the caller's own volunteer flag. Advertised trips stay listed until bookings open. |
+| POST `trip-notices/{id}/volunteer` | `tm2Bookings` POST. Pass `interested` for the session account. Volunteers need membership today or at the trip start. |
+| GET `trip-updates`, `trip-updates/leading` | `tm2Bookings` GET. Return changes visible to the caller and the booked trips they lead, respectively, until the trip ends. |
+| POST `trip-updates/{id}` | `tm2Bookings` POST. The assigned leader sends `action=notify`, `version` and `details` for the event. A recipient sends `action=accept` or `action=withdraw` with `update_id` once per notice. |
+
+Event administrator choices include `booking_policy`. POST `events/admin/booking-policy` with the current `version`, `open_days`, `close_days` and `cutoff_days` under any-scope `tm2Events` POST. Use calendar days before departure from 0 to 3660. Opening must precede closing. A null `open_days` means opening on publication. An explicit null `booking_opens_at` on a draft selects this behavior. Existing timestamp values retain their meaning.
+
+The policy also includes `cancellation_penalty_bps` as an integer from 0 to 10000. Each 100 basis points equals 1%. A date-only policy update retains the previous rate. New trips inherit the policy when no penalty is supplied, including during batch creation. Edits that omit this field keep the trip's saved rate. An explicit 0 waives the penalty between cutoff and departure.
+
+Draft fields include `location`, `trip_type_id`, optional `capacity`, `planning_group_id` and `leader_user_id`. Supply a planning group or eligible named leader. The required `committee_group_id` remains separate. Product reservation accepts a version and increments it on success. Client2 supplies it. Booking publication requires an eligible leader, location, trip type, a required dated product, active questionnaire revision and valid booking window. Version conflicts return HTTP 409 with `stale_record`.
+
+A batch accepts 1 to 100 rows, up to 64 KiB each and 2 MiB total. Preview writes nothing. Submit only confirmed rows for creation. Each row is rechecked independently for bad inputs, duplicates, assignment and leader overlaps. After an interrupted request, preview again before retrying. A leader notice replaces the description and records one reply slot per booking owner or linked participant in a single transaction. Only the leader sees withdrawal names. A request does not cancel a booking or initiate a refund.
+
 ## Club membership
+
+Joining and renewal use the same published age-based fees. Membership offers ignore the legacy membership flag on membership products. Product visibility, covered dates, cycle checks, approval and payment rules still apply.
 
 All paths below use the configured API prefix and a signed-in session.
 Collections return arrays with the usual pagination headers. Offers use offset pagination.

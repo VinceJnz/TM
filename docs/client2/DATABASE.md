@@ -170,6 +170,42 @@ all previous records and unaffected sequences. Verify the 0090 ledger entry,
 new resources, grants, audit events and default setting separately. Test new
 purchases on a disposable installation. Preserve the original for rollback.
 
+## Phase 6
+
+Apply 0091 and 0092 in order during a coordinated API cutover. The first
+adds trip fields, volunteers and reservation checks in the application schema.
+Existing events retain their leaders, dates and committees. No trip is
+automatically advertised. The second adds in-app changes and replies. Neither
+migration converts bookings or recalculates prices. Refresh the runtime role
+with `tm-migrate -grant-role` and verify with `-check-runtime`. Application
+grants and sessions are unchanged.
+
+Stop writes and preserve a 0090 backup. Restore it into a separate database,
+migrate the copy and compare [the verification query](../../scripts/verify-client2-trips.sql)
+on both databases with `psql -X -Atq`. Confirm matching old rows, sequence
+positions and financial totals. Check the two new migration entries, empty
+volunteer, update and reply tables, and default values for new event columns.
+Point the matching API and Client2 build at the copy only after checks pass.
+Keep the old database, UI and image together for rollback. If writes have
+resumed, reconcile them before switching back.
+
+### Booking policy and membership fees
+
+0093 adds a single booking policy row and supports a draft opening at publication.
+0094 makes existing age-based membership fees available for joining and renewal.
+Existing dates, fee amounts, approvals, paid terms and trip pricing stay intact.
+For a cutover from 0092, use the same backup and restore sequence. Add
+`-v from0092=true` to both comparison commands. Confirm the new policy opens
+bookings at publication, closes them five days before the trip and sets the
+cancellation cutoff five days before the trip. Check both new ledger entries,
+runtime privileges and offer counts. Keep rollback copies of the old release.
+
+Migration 0095 adds the default late cancellation penalty to the policy.
+Start with 0 basis points and preserve all existing trips and booking terms.
+For an upgrade from 0094, use `-v from0094=true` with the comparison query
+on both databases. Check the new ledger entry and the initial zero percentage
+separately. Refresh the runtime role for the new policy column before startup.
+
 ## Migration and permissions
 
 - Fresh installs still use `tm-migrate -fresh-baseline`. The historical chain
@@ -180,7 +216,7 @@ purchases on a disposable installation. Preserve the original for rollback.
   constraints retain their identities and names. Empty namespaces are removed
   with RESTRICT. A conflict, incomplete archive, unexpected owner or remaining
   object stops that migration. Investigate differences before retrying.
-- 0084 gives the questionnaire insert an explicit alias. Run through 0090
+- 0084 gives the questionnaire insert an explicit alias. Run through 0095
   before starting the API. No compatibility floor is declared.
 - The runtime has direct SELECT on events, questionnaires, questionnaire
   revisions and membership cycles, plus INSERT on cycles. The identity

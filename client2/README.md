@@ -21,7 +21,7 @@ The browser test uses the built files with intercepted requests and synthetic fi
 
 Run the updated Go server from `api-server/` with the existing development configuration and a disposable database. Use the club's test inbox. The server reads the built files on request, so rebuild after UI changes. Visiting the HTML file directly bypasses the API configuration and secure session cookie.
 
-For an existing local Compose development setup, include `-f docker-compose.client2.yml` after the usual Compose files. Rebuild the API image for the Go route changes. The overlay mounts the local build read-only at `/app/client2-dist`. The default release image still targets Client1. Use the [database cutover guide](../docs/client2/DATABASE.md) to apply migrations through 0090, refresh database runtime privileges and verify the matching API before startup.
+For an existing local Compose development setup, include `-f docker-compose.client2.yml` after the usual Compose files. Rebuild the API image for the Go route changes. The overlay mounts the local build read-only at `/app/client2-dist`. The default release image still targets Client1. Use the [database cutover guide](../docs/client2/DATABASE.md) to apply migrations through 0095, refresh database runtime privileges and verify the matching API before startup.
 
 The shell reads `/client-config.js`, `/site-brand.js`, `/site-theme.css` and the optional published logo. Client2 uses the configured API path, host-only session and server grants. The server authorises each operation. Signing out, losing a session or switching accounts clears the query cache. The existing Google return URL controls which client receives the popup. A test environment configured to return to Client2 should use its HTTPS `/client2/` URL.
 
@@ -34,16 +34,36 @@ The shell reads `/client-config.js`, `/site-brand.js`, `/site-theme.css` and the
 - View personal TM2 bookings and create direct hire drafts. A draft does not reserve inventory, confirm attendance or collect payment.
 - **Fees and stock** at `/client2/admin/fees` shows original trip schedules to accounts with both trip pricing read grants, and catalogue pricing and stock to catalogue readers. All three grants require any scope. This is a read-only review page.
 - Under **Manage trips**, accounts with any-scope `tm2Events` GET can review trip details, booking windows and product reservations. Creating drafts, reserving products and publishing also require any-scope POST.
-- **Create trip** supports single-day and multi-day trips. Select an eligible named leader and a committee, then enter dates in the trip's time zone. If the clock repeats an hour, select which offset applies. The server validates membership on the trip start date.
-- **Set up trip** reserves a product across the trip dates, with the selected variants available for booking. A required product and a questionnaire revision are needed for publication. If the draft has changed, review your selections before confirming a reload.
+
+## Trip planning
+
+1. Open **Manage trips** at `/client2/admin/events`. Use the calendar or list to review dates, filter by status or find trips that need a leader. You can copy an existing trip into a new draft.
+2. Use **Create trip** to enter a single-day or multi-day trip, a planning group or named leader, and the committee responsible for post-trip answers. A planning group gets no access to answers. Enter local times in the trip zone and choose an offset if a clock hour repeats. An optional participant limit applies across all product variants.
+3. To create a series, open `/client2/admin/events/series`. Set the first start and finish, choose the repeat period and enter a total trip count including the first departure. You can also set an end date. Review the dates and deselect unwanted rows. Confirmed valid rows become independent drafts. Assigning a leader, reserving products or cancelling one has no effect on the others.
+4. **Advertise trip** puts a future trip with dates, location and trip type on the member schedule. Members can volunteer on trips seeking a leader. Review volunteers and edit the individual trip to assign an eligible member.
+5. For booking publication, assign an active leader with membership on the start date, reserve a required dated product with eligible variants and choose a published questionnaire revision. The booking window must still be valid. If a concurrent edit intervenes, review the form before confirming a reload.
+
+### Booking policy
+
+Open **Manage trips → Booking policy** to change club defaults for new trips. Bookings open on publication by default. Both the booking deadline and cancellation cutoff are five calendar days before the local departure time. Use **Adjust dates** on the trip to set an exception agreed with the leader. Set **Default late penalty (%)** for cancellations after the cutoff and before departure. It starts at 0%. Use **Adjust penalty** on a trip or series to enter a different rate or **Use club default** to restore it. Saved trips retain their dates and rates. The privacy setting controls when private questionnaire answers become eligible for deletion after a trip. Open disputes pause deletion.
+
+### CSV exchange
+
+Download the template from `/client2/admin/events/import` or export selected or filtered trips. Preserve the header, format number 1, UTF-8 encoding and column order. Use `publication` in `booking_opens_at` for an opening at publication. Use numeric reference IDs from this installation, local ISO dates and times with an explicit offset for ambiguous hours, and basis points for penalties (100 equals 1%). Quote commas and line breaks and double embedded quotes. Import up to 100 rows and 1 MiB at once. Only trip settings travel with the file. Reservations, participant data, payments and publication state stay behind.
+
+Review skipped rows, correct conflicts in the input and preview again. A retry checks the original name and departure as well as the current schedule. Import creates drafts and never updates existing trips.
+
+### Booked trips
+
+Open **Trip updates** at `/client2/trip-updates`. The assigned leader can replace the description and send the change immediately. Booking owners and linked participants receive in-app notices until the trip ends. Owners pass changes on to guests. Recipients can accept or request withdrawal. The leader sees the names for follow-up. Requests leave bookings, payments and refunds unchanged. Dates, reservations and other trip settings are locked once bookings exist.
 
 ## Memberships
 
 Open **Memberships** at `/client2/admin/memberships`. The available sections follow the signed-in account's grants.
 
 1. In **Cycles**, enter the first and last days of cover. Dates are inclusive on screen. The API stores the day after the last day as its exclusive boundary. Include today in the first cycle. Add the immediately following cycle to enable advance renewal.
-2. In **Membership fees**, publish a product with a unique stock code and a full NZD fee per rate. Choose the configured age groups, eligibility and optional visibility groups. Review the amounts before publishing. Cycle dates and published fees cannot be edited here.
-3. Open **My membership** at `/client2/membership` to request approval. The account needs a birth date matching a configured rate. The club can approve or decline an application under **Approvals**. Another reviewer must decide your own application. A decline requires a message visible to the applicant.
+2. In **Membership fees**, publish a product with a unique stock code and a full NZD fee per rate. Choose age groups and optional visibility groups. The same fee applies when joining or renewing. Review the amounts before publishing. Cycle dates and published fees cannot be edited here.
+3. Open **My membership** at `/client2/membership` and choose **Apply for membership** or **Renew membership**. The account needs a birth date matching a configured rate. The club can approve or decline an application under **Approvals**. Another reviewer must decide your own application. A decline requires a message visible to the applicant.
 4. Refresh **My membership** after review. Select the current quote for the approved cycle. Free terms confirm immediately. Below NZ$0.50 the club matches an exact bank transfer under **Deposits**. Larger payments use Stripe. On return, refresh to see verified payment status.
 5. **Trip pricing** saves the future combined checkout rule. Separate purchases still use confirmed coverage at the local start of the trip.
 
@@ -70,4 +90,4 @@ Edit conflicts preserve the form. Client2 sends the displayed version on securit
 
 ## Remaining work
 
-Legacy record edits, editing existing trips, committee-only planning, batch creation, CSV exchange, payments, membership approvals and production packaging remain open. Stripe currently returns to a Client1 route. Agree the checkout and return flow before connecting it. Use the [feature register](../docs/client2/FEATURES.md) and [replacement plan](../docs/client2/ROADMAP.md) to review the remaining work.
+Legacy record edits, booking checkout, combined payments, changes to booked dates and production packaging remain open. Use the [feature register](../docs/client2/FEATURES.md) and [replacement plan](../docs/client2/ROADMAP.md) to review the remaining work.

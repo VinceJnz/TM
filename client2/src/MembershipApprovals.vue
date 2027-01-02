@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { collection, request } from './api'
 import { dateAt, dateLabel, dateRange } from './domain'
@@ -18,12 +19,14 @@ const { data, isPending, error, refetch } = useQuery({
 const { run, busy, dirty, discard, error: problem, notice } = useEditor()
 const editing = ref<Application>()
 const reason = ref('')
-const search = ref('')
-const filter = ref('Pending')
+const account = String(useRoute().query.account ?? '')
+const search = ref(/^\d+$/.test(account) ? account : '')
+const filter = ref(search.value ? 'All' : 'Pending')
 const page = ref(1)
 const matches = computed(() => (data.value ?? []).filter(row =>
   (filter.value === 'All' || row.status === filter.value.toLowerCase()) &&
-  (row.name + ' ' + row.user_id).toLowerCase().includes(search.value.trim().toLowerCase())))
+  (/^\d+$/.test(search.value.trim()) ? row.user_id === Number(search.value.trim()) :
+    row.name.toLowerCase().includes(search.value.trim().toLowerCase()))))
 watch([search,filter,data],() => { page.value=1 })
 function edit(row?: Application) {
   if (!discard()) return
@@ -47,7 +50,7 @@ function decide(status: 'approved'|'declined') {
     dirty.value = false
     editing.value = undefined
     await cache.invalidateQueries({queryKey:['membership']})
-  },'Application ' + status + '.')
+  },status === 'approved' ? 'Application approved. The applicant can now pay or confirm a free term in My membership.' : 'Application declined.')
 }
 </script>
 <template>
@@ -64,7 +67,7 @@ function decide(status: 'approved'|'declined') {
       <p v-if="notice" role="status">{{ notice }}</p>
       <v-card v-if="!matches.length" class="pa-5">
         <h3>{{ filter === 'Pending' && !search ? 'No applications awaiting review' : 'No matching applications' }}</h3>
-        <p v-if="!data?.length">Set up a cycle covering today and publish membership fees so eligible people can apply from My membership.</p>
+        <p v-if="!data?.length || search">Ask the person to open My membership and apply or renew for the correct dates. <router-link to="/admin/memberships">Check membership setup</router-link></p>
       </v-card>
       <v-card v-for="row in matches.slice((page-1)*12,page*12)" :key="row.id" class="pa-5 stack">
         <div class="actions"><div class="record-body">

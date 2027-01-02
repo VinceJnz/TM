@@ -10,6 +10,8 @@ import (
 )
 
 type Event struct {
+	Location    string    `json:"location" db:"location"`
+	Type        string    `json:"trip_type" db:"trip_type"`
 	ID          int64     `json:"id" db:"id"`
 	Name        string    `json:"name" db:"name"`
 	Description string    `json:"description" db:"description"`
@@ -73,7 +75,8 @@ func (s Store) Events(ctx context.Context, page resourcequery.Page) ([]Event, re
 		return nil, resourcequery.PageInfo{}, err
 	}
 	return resourcequery.SelectPage[Event](ctx, s.DB, page,
-		"SELECT id,name,description,starts_at,ends_at,time_zone FROM "+ns+".bookable_events()")
+		`SELECT b.id,b.name,b.description,b.starts_at,b.ends_at,b.time_zone,e.location,coalesce(t.type,'') AS trip_type
+ FROM `+ns+`.bookable_events() b JOIN at_tm2_events e ON b.id=e.id LEFT JOIN et_trip_type t ON t.id=e.trip_type_id`)
 }
 
 func (s Store) EventForm(ctx context.Context, eventID int) (EventForm, error) {

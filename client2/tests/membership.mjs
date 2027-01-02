@@ -6,7 +6,7 @@ export function membershipFixture() {
   const cycles = [cycle]
   const applications = []
   const queue = [{...cycle,id:72,user_id:90,name:'Robin Example',cycle_id:7,requested_at:'2026-01-01T00:00:00Z',status:'pending',version:1}]
-  const offer = {cycle_id:7,variant_id:9,product_name:'Annual club fee',variant_name:'Adult',currency:'NZD',amount_minor:0,full_price_minor:0,starts_on:cycle.starts_on,ends_on:cycle.ends_on}
+  const offer = {cycle_id:7,variant_id:9,product_name:'Annual club fee',variant_name:'Adult · Members',currency:'NZD',amount_minor:0,full_price_minor:0,starts_on:cycle.starts_on,ends_on:cycle.ends_on}
   let paid = false
   let policy = {same_checkout:false,version:2}
   return {
@@ -44,6 +44,11 @@ export function membershipFixture() {
       if (path === '/tm2/membership-history') return send(paid ? [{...offer,id:77,state:'confirmed'}] : [])
       if (path === '/tm2/membership-applications') {
         if (body) {
+          if (paid) {
+            assert.deepEqual(body,{cycle_id:8})
+            applications.push({...queue[0],id:75,status:'pending',user_id:51,reason:'',cycle_id:8})
+            return send({id:75})
+          }
           assert.deepEqual(body,{cycle_id:7})
           applications.push({...queue[0],id:74,status:'pending',user_id:51,reason:''})
           return send({id:74})
@@ -52,7 +57,7 @@ export function membershipFixture() {
         if (applications.length) applications[0].status = 'approved'
         return response
       }
-      if (path === '/tm2/membership-offers') return send(paid?[]:[offer])
+      if (path === '/tm2/membership-offers') return send(paid?[{...offer,cycle_id:8,starts_on:'2027-01-01',ends_on:'2028-01-01'}]:[offer])
       if (path === '/tm2/membership-checkout') {
         assert.equal(body.amount_minor,0)
         assert.equal(body.cycle_id,7)
@@ -86,7 +91,11 @@ export function membershipFixture() {
 export async function checkMembership({page, base, button, choose, confirmAction, checkWidth}) {
   const go = area => page.goto(base + 'admin/memberships/' + area)
   const fill = (name, value) => page.getByLabel(name,{ exact:true }).fill(value)
-  await go('approvals')
+  await page.goto(base+'admin/memberships')
+  await page.getByText('How someone becomes a member').waitFor()
+  await page.getByText('Membership fees needed').waitFor()
+  await checkWidth(page,320,'membership-overview')
+  await page.getByRole('link',{name:'Review applications'}).click()
   await button('Review').focus()
   await page.keyboard.press('Enter')
   assert.ok(await button('Decline').isDisabled())
@@ -100,7 +109,10 @@ export async function checkMembership({page, base, button, choose, confirmAction
   await confirmAction('Save policy')
   await page.getByText('Pricing policy saved.').waitFor()
   await page.goto(base + 'membership')
-  await confirmAction('Request approval')
+  await button('Apply for membership').waitFor()
+  assert.equal(await page.getByText(/Adult · Members/).count(),0)
+  await checkWidth(page,320,'membership-apply')
+  await confirmAction('Apply for membership')
   await page.getByText('Awaiting approval',{exact:true}).waitFor()
   assert.equal(await button('Confirm free term').count(),0)
   await button('Refresh membership').click()
@@ -109,6 +121,10 @@ export async function checkMembership({page, base, button, choose, confirmAction
   await checkWidth(page,320,'membership')
   await confirmAction('Confirm free term')
   await page.getByText(/Active through/).waitFor()
+  await button('Renew membership').waitFor()
+  await checkWidth(page,1200,'membership-renew')
+  await confirmAction('Renew membership')
+  await page.getByText('Awaiting approval',{exact:true}).waitFor()
   await go('cycles')
   await button('Add cycle').click()
   await fill('First day of cover','2026-12-31')
@@ -120,8 +136,9 @@ export async function checkMembership({page, base, button, choose, confirmAction
   await confirmAction('Create cycle')
   await page.getByText('Membership cycle created.').waitFor()
   await go('fees')
-  await button('Add membership').click()
+  await button('Add membership fee').click()
   await fill('Membership name','Annual')
+  assert.equal(await page.getByLabel('Eligible accounts').count(),0)
   await choose('Age group','Adult')
   await fill('Full fee (NZD)','21.50')
   await fill('Stock code','ANNUAL')

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 
 // All network requests are intercepted. Use only fictional data in this test.
 import { checkRegistration, checkSystem, systemFixture } from './system.mjs'
+import { checkPlanning } from './planning.mjs'
 import { membershipFixture, checkMembership } from './membership.mjs'
 const membership = membershipFixture()
 const fixture = systemFixture()
@@ -23,6 +24,7 @@ let admin = true
 let historyReads = 0
 let adminWrite = false
 let eventDraft
+const bookingPolicy = {open_days:null,close_days:5,cutoff_days:5,version:1,cancellation_penalty_bps:1850}
 let reservations = []
 let stale = true
 let productConflict = true
@@ -123,6 +125,8 @@ await context.route('**/*', async route => {
     return url.searchParams.get('after') === '0' ? route.fulfill({ headers: { 'X-Next-Cursor': '7' }, json: [item] })
       : send([{ ...item, id: 8, trip_name: 'Second archived trip', booking_price: null, to_date: item.from_date }])
   }
+  if (endpoint === '/tm2/trip-updates' || endpoint === '/tm2/trip-updates/leading') return send([])
+  if (endpoint === '/tm2/trip-notices') return send([])
   if (endpoint === '/tm2/events') {
     if (url.searchParams.get('after') === '0') return route.fulfill({ headers: { 'X-Next-Cursor': '11' },
       json: [{ ...trip, id: 11, name: 'Lake Rotoiti' }] })
@@ -133,7 +137,7 @@ await context.route('**/*', async route => {
       choicesUnavailable = false
       return route.fulfill({ status: 503 })
     }
-    return send({ leaders: [{ id: 7, name: 'Alex Example' }], committees: [{ id: 9, name: 'Club committee' }],
+    return send({ booking_policy:bookingPolicy,trip_types:[{id:2,name:'Skiing'}], leaders: [{ id: 7, name: 'Alex Example' }], committees: [{ id: 9, name: 'Club committee' }],
       products: [{ id: 25, name: 'Lodge', variants: [{ id: 81, name: 'Single bunk' }] }],
       questionnaires: [{ id: 39, name: 'Alpine questions v3' }] })
   }
@@ -219,16 +223,28 @@ async function checkTripAdmin() {
   await page.getByText('Create trip', { exact: true }).click()
   await button('Retry').click()
   await page.getByLabel('Trip name').fill('Winter weekend')
+  await page.getByLabel('Location',{exact:true}).fill('Mountain hut')
+  await choose('Trip type','Skiing')
   await choose('Trip leader', 'Alex Example')
   await choose('Committee', 'Club committee')
   const values = ['2032-07-02T18:00', '2032-07-04T17:00', '2032-05-01T08:00', '2032-07-01T12:00', '2032-06-29T17:00']
-  for (const [i, value] of values.entries()) await page.locator('input[type=datetime-local]').nth(i).fill(value)
+  await page.getByLabel('Trip start',{exact:true}).fill(values[0])
+  await page.getByLabel('Trip finish',{exact:true}).fill(values[1])
+  await button('Adjust dates').click()
+  assert.equal(await page.getByLabel('Bookings close',{exact:true}).inputValue(),'2032-06-27T18:00')
+  assert.equal(await page.getByLabel('Cancellation cutoff',{exact:true}).inputValue(),'2032-06-27T18:00')
+  await page.getByRole('checkbox',{name:'Open bookings on publication'}).uncheck()
+  for (const [i, value] of values.slice(2).entries()) await page.locator('input[type=datetime-local]').nth(i+2).fill(value)
+  await button('Hide dates').click()
+  await page.getByText('18.5%',{exact:true}).waitFor()
+  await button('Adjust penalty').click()
   await page.getByLabel('Late penalty (%)').fill('12.35')
   for (const width of [320, 390, 768, 1200]) await checkWidth(page, width, 'create')
   await button('Save trip draft').click()
   await page.getByText('Reserved products', { exact: true }).waitFor()
   assert.equal(eventDraft.starts_at, '2032-07-02T18:00:00+12:00')
   assert.equal(eventDraft.ends_at, '2032-07-04T17:00:00+12:00')
+  assert.equal(eventDraft.booking_opens_at, '2032-05-01T08:00:00+12:00')
   assert.equal(eventDraft.leader_user_id, 7)
   assert.equal(eventDraft.committee_group_id, 9)
   assert.equal(eventDraft.response_retention_months, 6)
@@ -378,6 +394,9 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await page.setViewportSize({ width: 1200, height: 840 })
   await checkTripAdmin()
+  adminWrite = true
+  await checkPlanning({page,base,button,choose,confirmAction,checkWidth,bookingPolicy})
+  adminWrite = false
   await checkSystem({ page, base, button, choose, confirmAction, checkWidth, fixture })
   await checkMembership({ page, base, button, choose, confirmAction, checkWidth })
   admin = false

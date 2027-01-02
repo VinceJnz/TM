@@ -34,10 +34,10 @@ func TestEventPublicationPinsTM2QuestionnaireRevision(t *testing.T) {
 	if _, err := db.Exec(`
 		INSERT INTO st_users (id,name,username,email,user_account_status_id,member_status_id,membership_validity)
 		VALUES (10,'Test leader','test-leader','leader@example.test',2,1,daterange(current_date-30,current_date+90,'[)'));
-		INSERT INTO ` + ns + `.at_tm2_events (name, leader_user_id, committee_group_id, time_zone, starts_at, ends_at,
+		INSERT INTO ` + ns + `.at_tm2_events (name, location, trip_type_id, leader_user_id, committee_group_id, time_zone, starts_at, ends_at,
 		    booking_opens_at, booking_closes_at, cancellation_cutoff_at)
-		VALUES ('Synthetic event',10,2,'Pacific/Auckland', now()+interval '10 days',now()+interval '12 days',
-		    now()-interval '1 day',now()+interval '9 days',now()+interval '3 days');
+		VALUES ('Synthetic event','Track',1,10,2,'Pacific/Auckland', now()+interval '10 days',now()+interval '12 days',
+		    NULL,now()+interval '9 days',now()+interval '3 days');
 		INSERT INTO ` + ns + `.at_tm2_products (name,state,visibility) VALUES ('Lodge','published','authenticated');
 		INSERT INTO ` + ns + `.at_tm2_stock_pools (product_id,name,stock_unit,quantity) VALUES (1,'Beds','bed_night',30);
 		INSERT INTO ` + ns + `.at_tm2_variants (product_id,stock_pool_id,name,price_minor,currency,charge_unit,stock_code)
@@ -75,7 +75,13 @@ func TestEventPublicationPinsTM2QuestionnaireRevision(t *testing.T) {
 	const event = "/tm2/events/admin/1"
 	request(http.MethodPost, event+"/publish", "any", publish, http.StatusUnprocessableEntity)
 	request(http.MethodPost, event+"/products", "any", `{"product_id":1,"variant_ids":[1]}`, http.StatusCreated)
+	request(http.MethodPost, event+"/publish", "any", publish, http.StatusConflict)
+	publish = fmt.Sprintf(`{"questionnaire_revision_id":%d,"version":2}`, revision.ID)
 	request(http.MethodPost, event+"/publish", "any", publish, http.StatusNoContent)
+	var opened bool
+	if err := db.Get(&opened, "SELECT booking_opens_at <= statement_timestamp() FROM "+ns+".at_tm2_events WHERE id=1"); err != nil || !opened {
+		t.Fatalf("booking did not open at publication: %v", err)
+	}
 	request(http.MethodPost, event+"/publish", "any", publish, http.StatusConflict)
 	item := fmt.Sprintf("%s/%d", library, revision.QuestionnaireID)
 	request(http.MethodPut, item, "any", first, http.StatusConflict)

@@ -14,11 +14,11 @@ import (
 // the event's time zone, independently of the administrator's browser.
 type draftInput struct {
 	tm2events.Draft
-	StartsAt             string `json:"starts_at"`
-	EndsAt               string `json:"ends_at"`
-	BookingOpensAt       string `json:"booking_opens_at"`
-	BookingClosesAt      string `json:"booking_closes_at"`
-	CancellationCutoffAt string `json:"cancellation_cutoff_at"`
+	StartsAt             string          `json:"starts_at"`
+	EndsAt               string          `json:"ends_at"`
+	BookingOpensAt       json.RawMessage `json:"booking_opens_at"`
+	BookingClosesAt      string          `json:"booking_closes_at"`
+	CancellationCutoffAt string          `json:"cancellation_cutoff_at"`
 }
 
 func decodeDraft(raw json.RawMessage) (tm2events.Draft, error) {
@@ -35,12 +35,24 @@ func decodeDraft(raw json.RawMessage) (tm2events.Draft, error) {
 	if err != nil {
 		return draft, err
 	}
+	// An explicit null selects publication. An omitted or empty date is invalid.
+	if string(input.BookingOpensAt) != "null" {
+		var opening string
+		if err := json.Unmarshal(input.BookingOpensAt, &opening); err != nil {
+			return draft, err
+		}
+		start, err := parseEventTime(opening, zone)
+		if err != nil {
+			return draft, err
+		}
+		draft.BookingOpensAt = &start
+	}
 	for _, field := range []struct {
 		value string
 		dest  *time.Time
 	}{
 		{input.StartsAt, &draft.StartsAt}, {input.EndsAt, &draft.EndsAt},
-		{input.BookingOpensAt, &draft.BookingOpensAt}, {input.BookingClosesAt, &draft.BookingClosesAt},
+		{input.BookingClosesAt, &draft.BookingClosesAt},
 		{input.CancellationCutoffAt, &draft.CancellationCutoffAt},
 	} {
 		result, err := parseEventTime(field.value, zone)

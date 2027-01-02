@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { collection, json, request } from './api'
 import { useSession } from './session'
 import { byAge, useEditor, type Age } from './admin'
+import BirthDate from './BirthDate.vue'
 import Privacy from './Privacy.vue'
 import Relationships from './Relationships.vue'
 import LoadState from './LoadState.vue'
@@ -92,13 +93,19 @@ async function reload() {
           <v-text-field v-model="draft.username" label="Username" required minlength="3" maxlength="20" />
           <v-text-field v-model="draft.email" label="Email address" type="email" required />
           <v-text-field v-model="draft.user_address" label="Address" maxlength="255" />
-          <v-text-field v-model="draft.user_birth_date" label="Date of birth" type="date" />
+          <BirthDate v-model="draft.user_birth_date" />
           <v-text-field v-model="draft.member_code" label="Member code" maxlength="20" />
           <v-select v-model="draft.user_age_group_id" label="Age group" :items="data?.ages" item-title="age_group" item-value="id" :disabled="busy || !writable" @update:model-value="dirty = true" />
           <v-select v-model="draft.member_status_id" label="Membership status" :items="data?.members" item-title="status" item-value="id" :disabled="busy || !writable" @update:model-value="dirty = true" />
           <v-select v-model="draft.user_account_status_id" label="Account status" :items="data?.accounts" item-title="status" item-value="id" :disabled="busy || !writable" @update:model-value="dirty = true" />
           <Privacy admin v-model="draft.user_account_hidden" />
         </fieldset>
+        <div class="stack">
+          <p>Membership status alone does not give dated cover or member prices. The person applies or renews from My membership and completes checkout after approval.</p>
+          <div v-if="id && session.can('tm2MembershipApprovals')">
+            <v-btn color="primary" variant="tonal" :to="{path:'/admin/memberships/approvals',query:{account:id}}">View membership applications</v-btn>
+          </div>
+        </div>
         <p v-if="sensitive">Changing the username, email or account status signs this account out of existing sessions.</p>
         <v-text-field v-if="sensitive" v-model="reason" label="Reason for account change" required maxlength="500" :disabled="busy" />
         <p v-if="!valid && writable">Choose an available status and age group before saving.</p>

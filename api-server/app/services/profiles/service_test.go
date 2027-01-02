@@ -9,7 +9,20 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestCalendarBirthDateUsesClubDay(t *testing.T) {
+	// The club has already crossed midnight while UTC is still on January 1.
+	now := time.Date(2027, 1, 1, 11, 30, 0, 0, time.UTC)
+	today := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+	if got, err := CalendarBirthDate(today, now); err != nil || got != today {
+		t.Fatal("club's current date rejected", err)
+	}
+	if _, err := CalendarBirthDate(today.AddDate(0, 0, 1), now); !errors.Is(err, ErrValidation) {
+		t.Fatal("future birth date accepted", err)
+	}
+}
 
 type testMailer struct {
 	codes map[string]string

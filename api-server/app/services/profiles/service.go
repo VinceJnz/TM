@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	_ "time/tzdata"
 )
 
 var ErrValidation = errors.New("invalid profile")
@@ -57,6 +58,21 @@ func CanonicalEmail(value string) (string, error) {
 	}
 	return strings.ToLower(value), nil
 }
+
+// CalendarBirthDate keeps the day the user entered, including for clients
+// that send a timestamp with an offset. The club's local day sets the limit.
+func CalendarBirthDate(value, now time.Time) (time.Time, error) {
+	zone, err := time.LoadLocation("Pacific/Auckland")
+	if err != nil {
+		return time.Time{}, err
+	}
+	if value.Year() < 1900 || value.Format(time.DateOnly) > now.In(zone).Format(time.DateOnly) {
+		return time.Time{}, ErrValidation
+	}
+	year, month, day := value.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC), nil
+}
+
 func (s Service) Save(ctx context.Context, id int, v models.ProfileWrite) error {
 	v.Name = strings.TrimSpace(v.Name)
 	if id <= 0 || fieldrules.Validate(v) != nil {
@@ -64,10 +80,14 @@ func (s Service) Save(ctx context.Context, id int, v models.ProfileWrite) error 
 	}
 	dob, err := time.Parse(time.RFC3339, v.BirthDate)
 	if err != nil {
-		dob, err = time.Parse("2006-01-02", v.BirthDate)
+		dob, err = time.Parse(time.DateOnly, v.BirthDate)
 	}
-	if err != nil || dob.Year() < 1900 || dob.After(time.Now()) {
+	if err != nil {
 		return ErrValidation
+	}
+	dob, err = CalendarBirthDate(dob, time.Now())
+	if err != nil {
+		return err
 	}
 	tx, err := s.Store.Begin(ctx, id)
 	if err != nil {
@@ -84,21 +104,8 @@ func (s Service) Save(ctx context.Context, id int, v models.ProfileWrite) error 
 	if v.Email != "" && !strings.EqualFold(strings.TrimSpace(v.Email), current.Email) {
 		return ErrEmailChange
 	}
-	label, err := s.Store.AgeGroup(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	ranges := map[string][2]int{"infant": {0, 1}, "toddler": {1, 3}, "child": {3, 12}, "youth": {12, 18}, "adult": {18, 65}, "senior": {65, 150}, "life": {0, 150}}
-	if band, ok := ranges[strings.ToLower(strings.TrimSpace(label))]; ok {
-		now := time.Now()
-		age := now.Year() - dob.Year()
-		if now.Month() < dob.Month() || (now.Month() == dob.Month() && now.Day() < dob.Day()) {
-			age--
-		}
-		if age < band[0] || age > band[1] {
-			return ErrValidation
-		}
-	}
+	// The legacy age group is managed separately and may be out of date.
+	// TM2 calculates age from the birth date on the relevant service day.
 	if err = s.Store.Save(ctx, tx, id, v, dob); err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { json, request } from './api'
 import { useSession } from './session'
 import { useEditor } from './admin'
+import BirthDate from './BirthDate.vue'
 import Privacy from './Privacy.vue'
 import LoadState from './LoadState.vue'
 
@@ -32,7 +33,7 @@ const { data, isPending, error, refetch } = useQuery({
 function reset() {
   if (!data.value) return
   const row = data.value
-  draft.value = { ...row, user_birth_date: row.user_birth_date?.startsWith('0001') ? '' : row.user_birth_date?.slice(0,10) }
+  draft.value = { ...row, user_birth_date: row.user_birth_date?.startsWith('0001') ? '' : row.user_birth_date?.slice(0,10) || '' }
   address.value = oldCode.value = code.value = password.value = problem.value = notice.value = ''
   dirty.value = verify.value = false
   mode.value = 'profile'
@@ -92,8 +93,8 @@ function confirmChange() {
         <p v-if="notice" role="status">{{ notice }}</p>
         <form v-if="mode === 'profile'" class="stack" @submit.prevent="save" @input="dirty = true">
           <fieldset :disabled="busy || !editable" class="schedule-grid">
-            <v-text-field v-model="draft.name" label="Full name" required maxlength="255" />
-            <v-text-field v-model="draft.user_birth_date" label="Date of birth" type="date" required />
+            <v-text-field v-model="draft.name" label="Full name" required maxlength="255" pattern=".*\S.*" title="Enter your full name." />
+            <BirthDate v-model="draft.user_birth_date" required />
             <v-text-field v-model="draft.user_address" label="Address" maxlength="255" />
             <Privacy v-model="draft.user_account_hidden" />
           </fieldset>

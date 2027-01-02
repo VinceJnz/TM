@@ -32,6 +32,9 @@ p { line-height: 1.55; }
   gap: 16px;
 }
 .schedule-grid > * { min-width: 0; }
+.policy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px),1fr)); gap: 16px; }
+.policy-grid strong { display: block; margin-block: 4px; }
+.policy-grid p { font-size: .94rem; }
 .schedule-grid input[type=datetime-local] { width: 100%; min-width: 0; }
 fieldset { min-width: 0; border: 0; }
 .sign-in.v-card { max-width: 490px; margin: 3vh auto; }

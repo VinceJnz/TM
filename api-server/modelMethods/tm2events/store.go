@@ -2,7 +2,6 @@ package tm2events
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -13,22 +12,28 @@ import (
 )
 
 type Draft struct {
-	Name                    string    `json:"name" db:"name"`
-	Description             string    `json:"description" db:"description"`
-	LeaderID                int       `json:"leader_user_id" db:"leader_user_id"`
-	CommitteeID             int       `json:"committee_group_id" db:"committee_group_id"`
-	StartsAt                time.Time `json:"starts_at" db:"starts_at"`
-	EndsAt                  time.Time `json:"ends_at" db:"ends_at"`
-	TimeZone                string    `json:"time_zone" db:"time_zone"`
-	BookingOpensAt          time.Time `json:"booking_opens_at" db:"booking_opens_at"`
-	BookingClosesAt         time.Time `json:"booking_closes_at" db:"booking_closes_at"`
-	CancellationCutoffAt    time.Time `json:"cancellation_cutoff_at" db:"cancellation_cutoff_at"`
-	CancellationPenaltyBPS  int       `json:"cancellation_penalty_bps" db:"cancellation_penalty_bps"`
-	ResponseRetentionMonths int       `json:"response_retention_months" db:"response_retention_months"`
+	Location                string     `json:"location" db:"location"`
+	TripType                *int       `json:"trip_type_id" db:"trip_type_id"`
+	Name                    string     `json:"name" db:"name"`
+	Description             string     `json:"description" db:"description"`
+	LeaderID                *int       `json:"leader_user_id" db:"leader_user_id"`
+	PlanningID              *int       `json:"planning_group_id" db:"planning_group_id"`
+	Capacity                *int       `json:"capacity" db:"capacity"`
+	CommitteeID             int        `json:"committee_group_id" db:"committee_group_id"`
+	StartsAt                time.Time  `json:"starts_at" db:"starts_at"`
+	EndsAt                  time.Time  `json:"ends_at" db:"ends_at"`
+	TimeZone                string     `json:"time_zone" db:"time_zone"`
+	BookingOpensAt          *time.Time `json:"booking_opens_at" db:"booking_opens_at"`
+	BookingClosesAt         time.Time  `json:"booking_closes_at" db:"booking_closes_at"`
+	CancellationCutoffAt    time.Time  `json:"cancellation_cutoff_at" db:"cancellation_cutoff_at"`
+	CancellationPenaltyBPS  *int       `json:"cancellation_penalty_bps" db:"cancellation_penalty_bps"`
+	ResponseRetentionMonths int        `json:"response_retention_months" db:"response_retention_months"`
 }
 
 type Event struct {
-	ID int64 `json:"id" db:"id"`
+	Advertised  bool  `json:"advertised" db:"advertised"`
+	HasBookings bool  `json:"has_bookings" db:"has_bookings"`
+	ID          int64 `json:"id" db:"id"`
 	Draft
 	State                   string `json:"state" db:"state"`
 	Version                 int64  `json:"version" db:"version"`
@@ -37,7 +42,25 @@ type Event struct {
 
 type Store struct{ DB *sqlx.DB }
 
+type BookingPolicy struct {
+	OpenDays   *int  `json:"open_days"`
+	CloseDays  int   `json:"close_days"`
+	CutoffDays int   `json:"cutoff_days"`
+	PenaltyBPS *int  `json:"cancellation_penalty_bps"`
+	Version    int64 `json:"version"`
+}
+
+func (s Store) UpdateBookingPolicy(ctx context.Context, actor int, p BookingPolicy) error {
+	var version int64
+	return s.DB.GetContext(ctx, &version, `UPDATE at_tm2_booking_policy
+        SET open_days=$1,close_days=$2,cutoff_days=$3,version=version+1,modified_by=$4,modified_at=statement_timestamp(),
+            cancellation_penalty_bps=coalesce($6,cancellation_penalty_bps)
+        WHERE singleton AND version=$5 RETURNING version`, p.OpenDays, p.CloseDays, p.CutoffDays, actor, p.Version, p.PenaltyBPS)
+}
+
 type Choices struct {
+	Policy         json.RawMessage `json:"booking_policy" db:"booking_policy"`
+	Types          json.RawMessage `json:"trip_types" db:"trip_types"`
 	Leaders        json.RawMessage `json:"leaders" db:"leaders"`
 	Committees     json.RawMessage `json:"committees" db:"committees"`
 	Questionnaires json.RawMessage `json:"questionnaires" db:"questionnaires"`
@@ -61,7 +84,12 @@ func (s Store) Choices(ctx context.Context) (Choices, error) {
 	var choices Choices
 	ns, err := s.namespace(ctx)
 	if err == nil {
-		err = s.DB.GetContext(ctx, &choices, "SELECT * FROM "+ns+".event_admin_choices()")
+		err = s.DB.GetContext(ctx, &choices, `SELECT leaders,committees,questionnaires,products,
+ (SELECT jsonb_build_object('open_days',open_days,'close_days',close_days,'cutoff_days',cutoff_days,'version',version,
+   'cancellation_penalty_bps',cancellation_penalty_bps)
+  FROM at_tm2_booking_policy WHERE singleton) AS booking_policy,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',type) ORDER BY lower(type),id) FROM et_trip_type),'[]') AS trip_types
+ FROM `+ns+".event_admin_choices()")
 	}
 	return choices, err
 }
@@ -80,10 +108,11 @@ func (s Store) List(ctx context.Context, page resourcequery.Page) ([]Event, reso
 	if err != nil {
 		return nil, resourcequery.PageInfo{}, err
 	}
-	return resourcequery.SelectPage[Event](ctx, s.DB, page, `SELECT id, name, description,
-		leader_user_id, committee_group_id, starts_at, ends_at, time_zone,
+	return resourcequery.SelectPage[Event](ctx, s.DB, page, `SELECT id, name, description, location, trip_type_id,
+		leader_user_id, planning_group_id, capacity, committee_group_id, starts_at, ends_at, time_zone,
+        `+ns+`.event_has_bookings(id) AS has_bookings,
 		booking_opens_at, booking_closes_at, cancellation_cutoff_at, cancellation_penalty_bps,
-		response_retention_months, state, version, questionnaire_revision_id FROM `+ns+`.at_tm2_events`)
+		response_retention_months, (advertised AND state='draft') AS advertised, state, version, questionnaire_revision_id FROM `+ns+`.at_tm2_events`)
 }
 
 func (s Store) Publish(ctx context.Context, id int, revision, version int64) (string, error) {
@@ -95,24 +124,12 @@ func (s Store) Publish(ctx context.Context, id int, revision, version int64) (st
 	return result, err
 }
 
-func (s Store) CreateDraft(ctx context.Context, draft Draft) (sql.NullInt64, error) {
-	var id sql.NullInt64
-	ns, err := s.namespace(ctx)
-	if err == nil {
-		err = s.DB.GetContext(ctx, &id, "SELECT "+ns+".create_event_draft($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
-			draft.Name, draft.Description, draft.LeaderID, draft.CommitteeID, draft.StartsAt, draft.EndsAt, draft.TimeZone,
-			draft.BookingOpensAt, draft.BookingClosesAt, draft.CancellationCutoffAt,
-			draft.CancellationPenaltyBPS, draft.ResponseRetentionMonths)
-	}
-	return id, err
-}
-
-func (s Store) ReserveProduct(ctx context.Context, eventID int, productID int64, variants []int64, required bool) (int, error) {
+func (s Store) ReserveProduct(ctx context.Context, eventID int, productID int64, variants []int64, required bool, version *int64) (int, error) {
 	var days int
 	ns, err := s.namespace(ctx)
 	if err == nil {
-		err = s.DB.GetContext(ctx, &days, "SELECT "+ns+".reserve_event_product($1,$2,$3::bigint[],$4)",
-			eventID, productID, pq.Array(variants), required)
+		err = s.DB.GetContext(ctx, &days, "SELECT "+ns+".reserve_planned_product($1,$2,$3::bigint[],$4,$5)",
+			eventID, productID, pq.Array(variants), required, version)
 	}
 	return days, err
 }

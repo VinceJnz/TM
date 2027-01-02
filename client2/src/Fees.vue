@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { collection, json } from './api'
+import { membershipLabel } from './membership'
 import { money } from './domain'
 import { useSession } from './session'
 import LoadState from './LoadState.vue'
@@ -79,10 +80,11 @@ async function productSchedules(signal: AbortSignal): Promise<Schedule[]> {
         key, name: product.name, kind: type, icon, state: product.state, rates: [],
       }
       const pool = product.stock_pools.find(p => p.id === variant.stock_pool_id)
-      const criteria = variant.rates.map(r =>
-        (ages.get(r.age_group_id) ?? 'Age group #' + r.age_group_id) + (r.is_member ? ' member' : ' non-member'))
+      const criteria = [...new Set(variant.rates.map(r =>
+        (ages.get(r.age_group_id) ?? 'Age group #' + r.age_group_id) +
+        (variant.charge_unit === 'membership_term' ? '' : r.is_member ? ' member' : ' non-member')))]
       schedule.rates.push({
-        label: variant.name + (variant.retired ? ' (retired)' : ''),
+        label: (variant.charge_unit === 'membership_term' ? membershipLabel(variant.name) : variant.name) + (variant.retired ? ' (retired)' : ''),
         detail: [variant.stock_code, ...criteria, pool && (pool.name + ' · pool capacity ' + pool.quantity)]
           .filter(Boolean).join(' · '),
         price: money(variant.price_minor, variant.currency) + ' ' + unit,

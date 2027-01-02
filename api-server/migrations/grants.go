@@ -11,6 +11,8 @@ import (
 // Explicit capabilities: adding a table never silently grants runtime access.
 func runtimePolicy() map[string]string {
 	policy := map[string]string{
+		"at_tm2_booking_policy":          "SELECT,UPDATE (open_days,close_days,cutoff_days,cancellation_penalty_bps,version,modified_by,modified_at)",
+		"at_tm2_trip_volunteers":         "SELECT",
 		"vt_tm2_history_events":          "SELECT",
 		"vt_tm2_history_bookings":        "SELECT",
 		"at_tm2_membership_applications": "SELECT,INSERT,UPDATE (status,reason,version,decided_by,decided_at)",

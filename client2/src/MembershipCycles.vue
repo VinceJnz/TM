@@ -23,6 +23,13 @@ const today = dateAt(new Date().toISOString(), 'Pacific/Auckland')
 const valid = computed(() => start.value.length === 10 && last.value.length === 10 &&
   start.value >= '0001-01-01' && last.value >= start.value && last.value < '9999-12-31')
 const overlap = computed(() => valid.value && data.value?.some(c => start.value < c.ends_on && last.value >= c.starts_on))
+const current = computed(() => data.value?.find(c => c.starts_on <= today && today < c.ends_on))
+const nextStart = computed(() => current.value && !data.value?.some(c => c.starts_on === current.value!.ends_on)
+  ? current.value.ends_on : '')
+function addCycle() {
+  start.value = nextStart.value
+  adding.value = true
+}
 function close() {
   adding.value = dirty.value = false
   start.value = last.value = problem.value = ''
@@ -39,12 +46,13 @@ function create() {
 <template>
   <section class="stack">
     <header class="actions"><h2>Membership cycles</h2><v-spacer />
-      <v-btn v-if="session.can('tm2MembershipCycles','POST') && !adding" color="primary" prepend-icon="add" @click="adding = true">Add cycle</v-btn>
+      <v-btn v-if="session.can('tm2MembershipCycles','POST') && !adding" color="primary" prepend-icon="add" @click="addCycle">Add cycle</v-btn>
     </header>
     <p>Joining fees are prorated by the days remaining in the current cycle. The next consecutive cycle is offered at full price.</p>
     <LoadState :pending="isPending" :error="error" @retry="refetch()">
       <v-card v-if="adding && session.can('tm2MembershipCycles','POST')" class="pa-5">
         <form class="stack" @submit.prevent="create" @input="dirty = true">
+          <p v-if="nextStart && start===nextStart">This period starts the day after the current one ends, enabling advance renewal. Choose its final day before saving.</p>
           <p>Include the first and last day of cover, using New Zealand dates. Saved dates are permanent.</p>
           <div class="schedule-grid">
             <v-text-field v-model="start" type="date" label="First day of cover" required :disabled="busy" />

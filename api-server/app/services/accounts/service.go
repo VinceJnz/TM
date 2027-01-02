@@ -6,9 +6,7 @@ import (
 	store "api-server/v2/modelMethods/accounts"
 	"api-server/v2/models"
 	"context"
-
 	"errors"
-
 	"strings"
 	"time"
 )
@@ -24,8 +22,17 @@ func (s Service) Save(ctx context.Context, actor, id int, v models.AccountWrite,
 	v.MemberCode = strings.TrimSpace(v.MemberCode)
 	reason = strings.TrimSpace(reason)
 	email, err := profiles.CanonicalEmail(v.Email)
-	if actor <= 0 || id < 0 || err != nil || fieldrules.Validate(v) != nil || v.UserAgeGroupID < 0 || v.MemberStatusID < 0 || v.AccountStatusID < 0 || len(reason) > 500 || (!v.BirthDate.IsZero() && (v.BirthDate.Year() < 1900 || v.BirthDate.After(time.Now()))) {
+	if actor <= 0 || id < 0 || err != nil || fieldrules.Validate(v) != nil || v.UserAgeGroupID < 0 || v.MemberStatusID < 0 || v.AccountStatusID < 0 || len(reason) > 500 {
 		return models.AccountDTO{}, ErrValidation
+	}
+	if !v.BirthDate.IsZero() {
+		v.BirthDate, err = profiles.CalendarBirthDate(v.BirthDate, time.Now())
+		if errors.Is(err, profiles.ErrValidation) {
+			return models.AccountDTO{}, ErrValidation
+		}
+		if err != nil {
+			return models.AccountDTO{}, err
+		}
 	}
 	v.Email = email
 	tx, err := s.Store.Begin(ctx, actor, reason)

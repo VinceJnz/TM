@@ -1,7 +1,6 @@
 package handlerTM2Events
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -22,8 +21,20 @@ type handler struct {
 
 func Register(app *appCore.Config, router *mux.Router) {
 	h := handler{app: app, store: tm2events.Store{DB: app.Db}}
+	helpers.CapabilityRoute(router, "/tm2/trip-updates", "tm2Bookings", h.updates).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, "/tm2/trip-updates/leading", "tm2Bookings", h.leading).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, "/tm2/trip-updates/{id:[0-9]+}", "tm2Bookings", h.respond).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/advertise", resource, h.change("advertise")).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/unlist", resource, h.change("unlist")).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/volunteers", resource, h.volunteers).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, "/tm2/trip-notices", "tm2Bookings", h.notices).Methods(http.MethodGet)
+	helpers.CapabilityRoute(router, "/tm2/trip-notices/{id:[0-9]+}/volunteer", "tm2Bookings", h.volunteer).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, "/tm2/events/admin", resource, h.list).Methods(http.MethodGet)
-	helpers.CapabilityRoute(router, "/tm2/events/admin", resource, h.create).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin", resource, h.change("create")).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/booking-policy", resource, h.saveBookingPolicy).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/batch", resource, h.batch).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/edit", resource, h.change("edit")).Methods(http.MethodPost)
+	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/cancel", resource, h.change("cancel")).Methods(http.MethodPost)
 	helpers.CapabilityRoute(router, "/tm2/events/admin/choices", resource, h.choices).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/products", resource, h.products).Methods(http.MethodGet)
 	helpers.CapabilityRoute(router, "/tm2/events/admin/{id:[0-9]+}/products", resource, h.reserveProduct).Methods(http.MethodPost)
@@ -130,47 +141,6 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteResourcePage(w, events, info)
 }
 
-func (h handler) create(w http.ResponseWriter, r *http.Request) {
-	if !h.authorize(w, r) {
-		return
-	}
-	var raw json.RawMessage
-	if err := helpers.DecodeJSONBody(r, &raw); err != nil {
-		helpers.WriteError(w, http.StatusBadRequest, "invalid_request", "Invalid event draft request.")
-		return
-	}
-	draft, err := decodeDraft(raw)
-	if err != nil {
-		helpers.WriteError(w, http.StatusUnprocessableEntity, "invalid_event_time", "Use valid event dates and an IANA time zone. Use an explicit offset for ambiguous local dates.")
-		return
-	}
-	draft.Name = strings.TrimSpace(draft.Name)
-	draft.TimeZone = strings.TrimSpace(draft.TimeZone)
-	if draft.ResponseRetentionMonths == 0 {
-		draft.ResponseRetentionMonths = 6
-	}
-	if draft.Name == "" || len(draft.Name) > 255 || draft.TimeZone == "" || len(draft.TimeZone) > 255 ||
-		draft.LeaderID <= 0 || draft.CommitteeID <= 0 || draft.StartsAt.IsZero() ||
-		!draft.EndsAt.After(draft.StartsAt) || draft.BookingOpensAt.IsZero() ||
-		!draft.BookingClosesAt.After(draft.BookingOpensAt) || draft.BookingClosesAt.After(draft.StartsAt) ||
-		draft.CancellationCutoffAt.IsZero() || draft.CancellationCutoffAt.After(draft.StartsAt) ||
-		draft.CancellationPenaltyBPS < 0 || draft.CancellationPenaltyBPS > 10000 || draft.ResponseRetentionMonths < 1 {
-		helpers.WriteError(w, http.StatusUnprocessableEntity, "invalid_event", "Check the event dates, name, leader, committee and policy settings.")
-		return
-	}
-	id, err := h.store.CreateDraft(r.Context(), draft)
-	if err != nil {
-		helpers.WriteDataError(w, err)
-		return
-	}
-	if !id.Valid {
-		helpers.WriteError(w, http.StatusUnprocessableEntity, "invalid_event_assignment",
-			"Choose a valid time zone, an active leader with membership on the event start date, and a committee group.")
-		return
-	}
-	helpers.WriteJSON(w, http.StatusCreated, map[string]int64{"id": id.Int64})
-}
-
 func (h handler) reserveProduct(w http.ResponseWriter, r *http.Request) {
 	if !h.authorize(w, r) {
 		return
@@ -180,6 +150,7 @@ func (h handler) reserveProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := struct {
+		Version   *int64  `json:"version"`
 		ProductID int64   `json:"product_id"`
 		Variants  []int64 `json:"variant_ids"`
 		Required  bool    `json:"required_per_participant"`
@@ -192,7 +163,7 @@ func (h handler) reserveProduct(w http.ResponseWriter, r *http.Request) {
 		helpers.WriteError(w, http.StatusUnprocessableEntity, "invalid_event_product", "Select a product and at least one variant.")
 		return
 	}
-	days, err := h.store.ReserveProduct(r.Context(), eventID, input.ProductID, input.Variants, input.Required)
+	days, err := h.store.ReserveProduct(r.Context(), eventID, input.ProductID, input.Variants, input.Required, input.Version)
 	var pg *pq.Error
 	if errors.As(err, &pg) && (pg.Code == "23P01" || pg.Code == "23505") {
 		helpers.WriteError(w, http.StatusConflict, "event_product_conflict", "This product is already assigned or a booking overlaps the reservation dates.")
@@ -200,6 +171,10 @@ func (h handler) reserveProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		helpers.WriteDataError(w, err)
+		return
+	}
+	if days < 0 {
+		helpers.WriteError(w, 409, "stale_record", "Reload the draft before reserving products.")
 		return
 	}
 	if days == 0 {

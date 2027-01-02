@@ -2,7 +2,16 @@ import type { Trip } from './domain.ts'
 
 export const eventPath = '/tm2/events/admin'
 export interface Choice { id: number; name: string }
+export interface BookingPolicy {
+  open_days: number | null
+  close_days: number
+  cutoff_days: number
+  cancellation_penalty_bps: number
+  version: number
+}
 export interface AdminChoices {
+  booking_policy: BookingPolicy
+  trip_types?: Choice[]
   leaders: Choice[]
   committees: Choice[]
   questionnaires: Choice[]
@@ -21,8 +30,15 @@ export const timeFields = {
 }
 type TimeField = keyof typeof timeFields
 type Times = Record<TimeField, string>
-export interface AdminEvent extends Trip, Times {
-  leader_user_id: number
+export interface AdminEvent extends Trip, Omit<Times,'booking_opens_at'> {
+  booking_opens_at: string | null
+  leader_user_id: number | null
+  planning_group_id?: number | null
+  capacity?: number | null
+  has_bookings?: boolean
+  advertised?: boolean
+  location?: string
+  trip_type_id?: number | null
   committee_group_id: number
   response_retention_months: number
   cancellation_penalty_bps: number
@@ -38,6 +54,15 @@ export function basisPoints(input: string) {
   const points = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
   if (points > 10000) throw Error('The cancellation penalty cannot exceed 100%.')
   return points
+}
+
+export function penaltyError(input: string) {
+  try {
+    basisPoints(input)
+    return ''
+  } catch (error) {
+    return (error as Error).message
+  }
 }
 
 // Probe both sides of a daylight-saving change, then round-trip each possible
@@ -61,9 +86,10 @@ export function occurrences(wall: string, zone: string) {
   }).sort((a, b) => a.instant - b.instant)
 }
 
-export function schedule(times: Times, zone: string, selections: Partial<Times>) {
+export function schedule(times: Times, zone: string, selections: Partial<Times>, onPublish = false) {
   const result = { ...times }
   for (const key of Object.keys(timeFields) as TimeField[]) {
+    if (onPublish && key==='booking_opens_at') continue
     const options = occurrences(times[key], zone)
     if (!options.length) throw Error(timeFields[key] + ' is not a valid time in ' + zone + '.')
     const choice = options.length === 1 ? options[0] : options.find(o => o.value === selections[key])
@@ -72,7 +98,7 @@ export function schedule(times: Times, zone: string, selections: Partial<Times>)
   }
   const start = Date.parse(result.starts_at)
   if (Date.parse(result.ends_at) <= start) throw Error('Trip finish must be after the start.')
-  if (Date.parse(result.booking_opens_at) >= Date.parse(result.booking_closes_at)) {
+  if (!onPublish && Date.parse(result.booking_opens_at) >= Date.parse(result.booking_closes_at)) {
     throw Error('Bookings must open before they close.')
   }
   if (Date.parse(result.booking_closes_at) > start || Date.parse(result.cancellation_cutoff_at) > start) {
@@ -87,7 +113,8 @@ export function publicationIssues(event: AdminEvent, products: Reservation[], ch
   if (event.state !== 'draft' || !Number.isSafeInteger(event.version) || event.version < 1) {
     issues.push('Reload the current draft.')
   }
-  if (!choices.leaders.some(l => l.id === event.leader_user_id)) issues.push('The assigned leader is unavailable.')
+  if (!event.location?.trim() || !event.trip_type_id) issues.push('Set a location and trip type in Edit trip.')
+  if (!choices.leaders.some(l => l.id === event.leader_user_id)) issues.push('Assign an eligible named leader before publication.')
   if (!(Date.parse(event.booking_closes_at) > now)) issues.push('The booking window has closed.')
   if (!products.some(p => p.required_per_participant && p.reserved_dates > 0)) {
     issues.push('Reserve a dated product required for each participant.')

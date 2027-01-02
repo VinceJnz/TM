@@ -44,11 +44,6 @@ func (s Store) SetUsername(ctx context.Context, tx *sqlx.Tx, id int, username st
 	_, err := tx.ExecContext(ctx, "UPDATE st_users SET username=$2 WHERE id=$1", id, username)
 	return err
 }
-func (s Store) AgeGroup(ctx context.Context, tx *sqlx.Tx, id int) (string, error) {
-	var label string
-	err := tx.GetContext(ctx, &label, "SELECT COALESCE(a.age_group,'') FROM st_users u LEFT JOIN et_user_age_groups a ON a.id=u.user_age_group_id WHERE u.id=$1", id)
-	return label, err
-}
 
 type Pending struct {
 	OldEmail  string `db:"old_email"`

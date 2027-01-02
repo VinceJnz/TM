@@ -41,7 +41,7 @@ test('convert penalty percentages to exact basis points', () => {
 })
 
 test('a draft needs a leader, booking window, dated required product, version and questionnaire', () => {
-  const t = { ...times, id: 3, name: 'Trip', description: '', time_zone: zone, state: 'draft',
+  const t = { ...times, id: 3, location:'Mountain hut',trip_type_id:1, name: 'Trip', description: '', time_zone: zone, state: 'draft',
     leader_user_id: 5, committee_group_id: 1, response_retention_months: 6,
     cancellation_penalty_bps: 0, version: 2, questionnaire_revision_id: null,
     booking_closes_at: '2027-04-03T12:00:00+13:00' }

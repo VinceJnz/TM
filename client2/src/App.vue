@@ -25,6 +25,7 @@ const permitted = computed(() => route.meta.access === 'profile' ? session.profi
 const links = computed(() => [
   ...(session.memberAccess ? [
     { to: '/trips', title: 'Trips', icon: 'landscape' },
+    { to: '/trip-updates', title: 'Trip updates', icon: 'notifications' },
     { to: '/bookings', title: 'My bookings', icon: 'event_available' },
     { to: '/hire', title: 'Equipment hire', icon: 'backpack' },
   ] : []),
@@ -71,6 +72,7 @@ onMounted(session.refresh)
         <v-list>
           <v-list-item :title="session.user.name" subtitle="Signed in" />
           <v-divider />
+          <v-list-item v-if="session.membership" title="Join or renew membership" to="/membership" prepend-icon="card_membership" />
           <v-list-item v-if="session.profile" title="My profile" to="/profile" prepend-icon="person" />
           <v-list-item v-if="session.sections.length" title="System administration" to="/system" prepend-icon="admin_panel_settings" />
           <v-list-item title="Sign out" prepend-icon="logout" :disabled="session.signingOut" @click="session.signOut" />

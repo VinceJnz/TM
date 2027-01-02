@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ApiError, collection, json, request } from './api'
 import { useSession } from './session'
 import { eventPath, publicationIssues, type AdminEvent, type Reservation } from './tripAdmin'
+import { stateLabel } from './tripPlanning'
 import { useTripAdmin } from './useTripAdmin'
 import LoadState from './LoadState.vue'
 
@@ -39,6 +40,12 @@ const event = computed(() => events.data.value?.find(t => t.id === id))
 const reserved = computed(() => products.data.value || [])
 const available = computed(() => options.value?.products.filter(p => !reserved.value.some(r => r.id === p.id)) || [])
 const selection = computed(() => available.value.find(p => p.id === product.value))
+const volunteers = useQuery({
+  queryKey: ['trip-volunteers',owner,id],
+  enabled: computed(() => !!event.value?.advertised),
+  queryFn: ({signal}) => collection<{id:number;name:string}>(path + '/volunteers',signal),
+  staleTime: 0,
+})
 const queries = [events, products, choices]
 const loading = computed(() => queries.some(q => q.isFetching.value))
 const failure = computed(() => events.error.value || products.error.value || choices.error.value)
@@ -70,6 +77,27 @@ async function refresh() {
   message.value = problem.value = ''
   blocked.value = false
   await Promise.all(queries.map(q => q.refetch()))
+  if (event.value?.advertised) await volunteers.refetch()
+}
+async function change(action:'advertise'|'unlist'|'cancel') {
+  const t = event.value
+  if (!t || locked.value || dirty.value || !session.canManageTrips) return
+  const question = {
+    advertise:'Show this trip on the member schedule as planned? Booking stays closed.',
+    unlist:'Remove this notice from the member schedule? The draft will remain.',
+    cancel:'Cancel this trip and release its reserved dates? This cannot be undone.',
+  }[action]
+  if (!confirm(question)) return
+  saving.value = true
+  problem.value = message.value = ''
+  try {
+    await request(path + '/' + action,signal,{version:t.version})
+    message.value = action === 'cancel' ? 'Trip cancelled.' : action === 'unlist' ? 'Notice removed.' : 'Trip advertised to members.'
+    await Promise.all(['trips','trip-reservations','equipment'].map(key => cache.invalidateQueries({queryKey:[key]})))
+  } catch (e) {
+    blocked.value = true
+    problem.value = e instanceof ApiError && e.code === 'event_booked' ? 'This trip has bookings. Contact the leader to propose a change.' : 'Could not confirm this change. Reload the trip to check its current status.'
+  } finally {saving.value = false}
 }
 async function apply(kind: 'reserve' | 'publish') {
   const t = event.value
@@ -99,7 +127,7 @@ async function apply(kind: 'reserve' | 'publish') {
   try {
     if (kind === 'reserve') {
       const result = await json<{ reserved_dates: number }>(path + '/products', signal, {
-        product_id: product.value, variant_ids: variants.value, required_per_participant: required.value,
+        version:t.version, product_id: product.value, variant_ids: variants.value, required_per_participant: required.value,
       })
       if (signal.aborted) return
       resetProduct()
@@ -154,23 +182,53 @@ async function apply(kind: 'reserve' | 'publish') {
         <v-card class="pa-5 stack">
           <div class="actions">
             <div class="eyebrow">Trip #{{ event.id }}</div>
-            <v-chip color="primary">{{ event.state }}</v-chip>
+            <v-chip color="primary">{{ stateLabel(event) }}</v-chip>
           </div>
           <h1>{{ event.name }}</h1>
           <p v-if="event.description" class="description">{{ event.description }}</p>
           <dl class="trip-facts">
+            <dt>Location</dt><dd>{{ event.location || 'To be confirmed' }}</dd>
+            <dt>Trip type</dt><dd>{{ options.trip_types?.find(t => t.id === event!.trip_type_id)?.name || 'To be confirmed' }}</dd>
             <dt>Trip dates</dt><dd>{{ local(event.starts_at) }} – {{ local(event.ends_at) }}</dd>
-            <dt>Bookings</dt><dd>{{ local(event.booking_opens_at) }} – {{ local(event.booking_closes_at) }}</dd>
+            <dt>Bookings</dt><dd>{{ event.booking_opens_at ? local(event.booking_opens_at) : 'On publication' }} – {{ local(event.booking_closes_at) }}</dd>
             <dt>Time zone</dt><dd>{{ event.time_zone }}</dd>
-            <dt>Leader</dt><dd>{{ options.leaders.find(l => l.id === event!.leader_user_id)?.name || 'Unavailable' }}</dd>
+            <dt>Leader</dt><dd>{{ event.leader_user_id ? options.leaders.find(l => l.id === event!.leader_user_id)?.name || 'Unavailable' : 'Seeking a leader' }}</dd>
+            <dt>Planning group</dt><dd>{{ options.committees.find(c => c.id === event!.planning_group_id)?.name || 'None' }}</dd>
+            <dt>Capacity</dt><dd>{{ event.capacity ?? 'Product stock limits' }}</dd>
             <dt>Committee</dt><dd>{{ options.committees.find(c => c.id === event!.committee_group_id)?.name || 'Unavailable' }}</dd>
             <dt>Late cancellation</dt><dd>{{ event.cancellation_penalty_bps / 100 }}% after {{ local(event.cancellation_cutoff_at) }}</dd>
-            <dt>Answer retention</dt><dd>{{ event.response_retention_months }} months after the trip</dd>
+            <dt>Questionnaire privacy</dt><dd>Private answers are due for deletion {{ event.response_retention_months }} months after the trip ends. Open disputes pause deletion.</dd>
             <template v-if="event.questionnaire_revision_id">
               <dt>Questionnaire</dt>
               <dd>{{ options.questionnaires.find(q => q.id === event!.questionnaire_revision_id)?.name || 'Revision #' + event.questionnaire_revision_id }}</dd>
             </template>
           </dl>
+          <div v-if="session.canManageTrips" class="actions justify-start">
+            <v-btn variant="tonal" :to="{path:'/admin/events/' + id + '/copy',query:route.query}" prepend-icon="content_copy">Duplicate trip</v-btn>
+            <template v-if="!event.has_bookings && !['cancelled','completed'].includes(stateLabel(event) || '')">
+              <v-btn color="primary" :to="{path:'/admin/events/' + id + '/edit',query:route.query}" prepend-icon="edit">Edit trip</v-btn>
+              <v-btn variant="text" color="error" :disabled="locked || dirty" @click="change('cancel')">Cancel trip</v-btn>
+            </template>
+          </div>
+          <p v-if="event.has_bookings">This trip has bookings. The leader can notify participants under Trip updates.</p>
+        </v-card>
+        <v-card v-if="event.state === 'draft'" class="pa-5 stack">
+          <h2>Member notice</h2>
+          <p>Advertise a planned trip while organising the leader, products and questionnaire. Members can volunteer when no leader is assigned.</p>
+          <p v-if="!event.location || !event.trip_type_id">Set the location and trip type in Edit trip first.</p>
+          <div v-if="editable">
+            <v-btn variant="tonal" :disabled="locked || dirty || (!event.advertised && (!event.location || !event.trip_type_id || Date.parse(event.starts_at)<=Date.now()))" @click="change(event.advertised ? 'unlist' : 'advertise')">
+              {{ event.advertised ? 'Remove notice' : 'Advertise trip' }}
+            </v-btn>
+          </div>
+          <template v-if="event.advertised">
+            <h3>Volunteer leaders</h3>
+            <LoadState :pending="volunteers.isPending.value" :error="volunteers.error.value" @retry="volunteers.refetch()">
+              <p v-if="!volunteers.data.value?.length">No volunteers yet.</p>
+              <p v-for="person in volunteers.data.value" :key="person.id">{{ person.name }} · #{{ person.id }}</p>
+              <p v-if="editable && volunteers.data.value?.length">Choose the volunteer in Edit trip. Membership and scheduling will be checked before assignment.</p>
+            </LoadState>
+          </template>
         </v-card>
         <v-card class="pa-5 stack">
           <h2>Reserved products</h2>

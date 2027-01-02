@@ -31,6 +31,7 @@ export function failure(e: unknown) {
     if (e.status === 403) return 'You no longer have permission for this action.'
     if (e.code?.includes('username')) return 'This username is unavailable. Choose a different username.'
     if (e.code === 'change_reason_required') return 'Enter a reason for the account change.'
+    if (e.code === 'invalid_profile') return 'Check your profile details. Enter a full name, a valid email address and a date of birth between 1 January 1900 and today.'
     if (e.code === 'built_in_group') return 'Built-in security groups cannot be deleted.'
     if (e.code === 'group_in_use') return 'Remove or reassign all linked memberships and grants first.'
     if (e.code === 'security_admin_required') return 'At least one active account must retain security administration permissions.'

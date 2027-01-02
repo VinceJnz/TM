@@ -10,6 +10,12 @@ import (
 )
 
 var tm2RuntimeFunctions = []string{
+	"plan_event(text,bigint,bigint,jsonb)",
+	"trip_updates_for(integer)",
+	"respond_to_trip(bigint,integer,bigint,bigint,text,text)",
+	"volunteer_for_trip(bigint,integer,boolean)",
+	"reserve_planned_product(bigint,bigint,bigint[],boolean,bigint)",
+	"event_has_bookings(bigint)",
 	"membership_offers(integer,date)",
 	"membership_summary(integer,date)",
 	"membership_history_for(integer)",

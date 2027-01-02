@@ -46,9 +46,9 @@ func TestEventBookingAppliesEventEligibilityAndParticipantDates(t *testing.T) {
 	    SELECT 1,1,id,true FROM et_user_age_groups WHERE lower(age_group)='adult';
 	    INSERT INTO __test__.at_tm2_variant_rates (product_id,variant_id,age_group_id,is_member)
 	    SELECT 1,2,id,false FROM et_user_age_groups WHERE lower(age_group)='youth';
-	    INSERT INTO __test__.at_tm2_events (name,leader_user_id,committee_group_id,time_zone,starts_at,ends_at,
+	    INSERT INTO __test__.at_tm2_events (name,location,trip_type_id,leader_user_id,committee_group_id,time_zone,starts_at,ends_at,
 	        booking_opens_at,booking_closes_at,cancellation_cutoff_at)
-	    SELECT 'Event',11,30,'Pacific/Auckland',
+	    SELECT 'Event','Hut',1,11,30,'Pacific/Auckland',
 	        (local_day+10+time '16:00') AT TIME ZONE 'Pacific/Auckland',
 	        (local_day+12+time '11:00') AT TIME ZONE 'Pacific/Auckland',
 	        now()-interval '1 day',now()+interval '6 days',now()+interval '3 days'
@@ -136,6 +136,45 @@ func TestEventBookingAppliesEventEligibilityAndParticipantDates(t *testing.T) {
 	other := request(http.MethodGet, "/tm2/bookings", 12, nil, http.StatusOK)
 	if strings.TrimSpace(other) != "[]" {
 		t.Fatalf("another owner's event booking was exposed: %s", other)
+	}
+	if _, err := db.Exec("UPDATE at_tm2_events SET capacity=1 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO st_user_group(user_id,group_id) VALUES(12,30)"); err != nil {
+		t.Fatal(err)
+	}
+	var version int
+	if err := db.Get(&version, "SELECT version FROM at_tm2_events WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	reply := func(actor int, action string, ver int, want string) {
+		t.Helper()
+		var got string
+		if err := db.Get(&got, "SELECT respond_to_trip(1,$1,$2,1,$3,'Changed meeting place')", actor, ver, action); err != nil || got != want {
+			t.Fatalf("reply %s expected %s got %s: %v", action, want, got, err)
+		}
+	}
+	reply(12, "notify", version, "missing")
+	reply(11, "notify", version, "ok")
+	reply(11, "notify", version, "stale")
+	reply(12, "withdraw", version+2, "missing")
+	reply(11, "withdraw", version+2, "ok")
+	var pending int
+	if err := db.Get(&pending, "SELECT jsonb_array_length(withdrawals) FROM trip_updates_for(11) WHERE id=1"); err != nil || pending != 1 {
+		t.Fatalf("missing withdrawal request: %d %v", pending, err)
+	}
+	if err := db.Get(&pending, "SELECT count(*) FROM trip_updates_for(9999)"); err != nil || pending != 0 {
+		t.Fatalf("exposed trip update: %d %v", pending, err)
+	}
+	var status string
+	if err := db.Get(&status, "SELECT result FROM "+ns+".prepare_booking_checkout($1,11,7000,'NZD',now())", quote.BookingID); err != nil || status != "capacity" {
+		t.Fatalf("expected headcount limit: %s %v", status, err)
+	}
+	if err := db.Get(&status, "SELECT result FROM plan_event('cancel',1,(SELECT version FROM at_tm2_events WHERE id=1),'{}')"); err != nil || status != "booked" {
+		t.Fatalf("expected linked booking protection: %s %v", status, err)
+	}
+	if _, err := db.Exec("UPDATE at_tm2_events SET capacity=NULL WHERE id=1"); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.Exec("UPDATE st_users SET membership_validity=NULL WHERE id=11"); err != nil {
 		t.Fatal(err)

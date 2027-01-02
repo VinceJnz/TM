@@ -42,9 +42,18 @@ func validate(input *store.CreateProduct) error {
 			return fmt.Errorf("%w: stock pool %d has an invalid name, quantity or unit", ErrInvalidProduct, i+1)
 		}
 	}
+	membershipAges := make(map[int32]int)
 	for i := range input.Variants {
 		if err := validateVariant(&input.Variants[i], input.StockPools); err != nil {
 			return fmt.Errorf("%w: variant %d %s", ErrInvalidProduct, i+1, err.Error())
+		}
+		if input.Variants[i].ChargeUnit == "membership_term" {
+			for _, rate := range input.Variants[i].Rates {
+				if previous, ok := membershipAges[rate.AgeGroupID]; ok && previous != i {
+					return fmt.Errorf("%w: choose one membership fee per age group", ErrInvalidProduct)
+				}
+				membershipAges[rate.AgeGroupID] = i
+			}
 		}
 	}
 	return nil

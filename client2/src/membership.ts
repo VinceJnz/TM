@@ -9,6 +9,26 @@ export function cents(text: string): number | null {
   if (!match) return null
   return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
 }
+// Older editors appended the selected member flag to the generated age label.
+export function membershipLabel(name: string) {
+  return name.replace(/ · (Members|Non-members)$/, '')
+}
+export interface FeeProduct {
+  id: number; name: string; state: string; visibility: string
+  variants: {
+    id: number; name: string; stock_code: string; charge_unit: string; price_minor: number; retired: boolean
+    rates: {age_group_id:number; is_member:boolean}[]
+  }[]
+}
+export function membershipFees(products: FeeProduct[]) {
+  return products.flatMap(p => p.variants.filter(v => v.charge_unit === 'membership_term').map(v => ({
+    ...v, product: p.name, state: v.retired ? 'Retired' : p.state, restricted: p.visibility === 'restricted',
+    ages: [...new Set(v.rates.map(r => r.age_group_id))],
+  })))
+}
+export function feeAvailability(fees: ReturnType<typeof membershipFees>) {
+  return fees.some(f => f.state === 'published' && f.ages.length > 0)
+}
 export interface Summary { active: boolean; eligible: boolean; covered_until: string | null }
 export interface Application extends Period {
   id: number; user_id: number; cycle_id: number; version: number; name: string

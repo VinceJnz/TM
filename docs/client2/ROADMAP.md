@@ -24,6 +24,10 @@ The approved Phase 4 API changes add a bounded security audit list, transactiona
 
 [Membership management](../../client2/README.md#memberships) covers applications, decisions, membership offers and checkout, cycles, fees and manual deposits. Each join or renewal currently needs its own cycle approval. The [0090 migration](DATABASE.md#phase-5) preserves existing purchases. The same-payment pricing setting defaults off. Applying it to a basket remains part of combined checkout.
 
+## Phase 6 trip management
+
+[Trip planning](../../client2/README.md#trip-planning) covers the calendar, single and multi-day trips, independent series, CSV exchange, planning groups, advertisements and volunteer offers. The assigned leader can send operational changes directly to booked accounts. A withdrawal request needs club follow-up. The [0091 and 0092 migrations](DATABASE.md#phase-6) keep existing bookings and financial records intact.
+
 ## Proposed scope for review
 
 | Stage | Count | Recommendation |
@@ -43,8 +47,8 @@ A later improvement must leave today's operation usable at launch. For example, 
 |---|---|---|
 | [Legacy bookings](FEATURES.md#c2-032) | Use TM2 for newly created trips. Keep existing legacy trips, drafts, approved edits, payments, refunds and vouchers accessible under their current rules in Client2. Identify a record by its source and ID. | Can members make **new bookings on an existing legacy departure** until it closes? Verify outstanding vouchers and future departures before retiring any operation. |
 | [Combined payment](FEATURES.md#c2-005) | Include one basket and one provider payment for eligible items. Allow removal of a pending membership without losing other items. Keep the club pricing switch off initially. | Confirm whether to wait for approval or allow payment for the other items immediately. Review the per-cycle approval rule and how manual deposits interact with a basket. |
-| [Trip planning](FEATURES.md#c2-012) | Create separate drafts with a committee planning contact. Require an eligible named leader before publication. Changing one leader affects one trip. | Confirm the publication rule and whether the committee can ever lead a published event. |
-| [CSV and series](FEATURES.md#c2-038) | Preview proposed dates, skipped rows and conflicts. Create valid drafts only after confirmation. Make retry safe per row. | Choose between accepting valid rows and rejecting an entire batch with conflicts. |
+| [Trip planning](FEATURES.md#c2-012) | Advertise with a planning group or a named leader once dates, location and type are set. Assign an eligible leader before opening bookings. | Review the process for changing booked dates or reservations. |
+| [CSV and series](FEATURES.md#c2-038) | Preview proposed dates, skipped rows and conflicts. Create valid drafts only after confirmation. Make retry safe per row. | Create only confirmed valid rows and report conflicts. |
 
 These are proposals. The approval switch shown in the mockup explores automatic approvals. Keep approval required for implementation unless the owner explicitly chooses otherwise. The pricing switch is independent.
 
@@ -55,7 +59,7 @@ Use the [current contract notes](../api-contracts.md), [registered handlers](../
 | Work | Existing starting point | Work to review on the Client2 branch |
 |---|---|---|
 | Identity and access | [Session and permissions](../../ARCHITECTURE.md#client2-web-application), users and security group grants | Check signup, recovery, logout, session expiry, scoped menus and group versions. Map workspaces to existing grants before proposing any additions. |
-| Events and inventory | [Events](../../api-server/localHandlers/handlerTM2Events/handler.go) support listing, choices, draft creation, reservations and publishing. [Catalogue](../../api-server/localHandlers/handlerTM2Catalogue/) supports choices and creation. | Drafts currently validate a named leader. Define planning contacts, individual leader changes, safe edits, dated availability and batch results. Separate a planning contact from access to private answers. |
+| Events and inventory | [Events](../../api-server/localHandlers/handlerTM2Events/handler.go) support listing, choices, draft creation, reservations and publishing. [Catalogue](../../api-server/localHandlers/handlerTM2Catalogue/) supports choices and creation. | Trip planning supports individual leader changes and checks reservations when draft dates move. Review inventory administration and the remaining booked-trip changes. |
 | Booking and hire | [TM2 bookings](../../api-server/localHandlers/handlerTM2Bookings/) provide offers, drafts and per-booking checkout. | Check discovery outside booking windows, bounded person search, guest eligibility and individual questionnaire revisions. Recheck quotes and availability at checkout. |
 | Membership and money | [Cycles and membership](../../api-server/localHandlers/handlerTM2Cycles/) and booking checkout use separate attempts. | One basket requires a server quote, line allocations and a single retry-safe settlement design. Cover policy changes, expiry, conflicting stock, manual amounts, refunds and verified provider callbacks. |
 | Legacy and TM2 records | Distinct booking, questionnaire and payment histories | Preserve existing references and ownership. Avoid implicit conversion, duplicate charges or rewriting paid records. Any proposed migration needs a reviewed data mapping and reconciliation checks. |

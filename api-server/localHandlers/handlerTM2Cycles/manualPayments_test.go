@@ -38,12 +38,24 @@ func TestExactManualMembershipPaymentRequiresAdministratorAndSettlesOnce(t *test
 	    INSERT INTO __test__.at_tm2_variants (product_id,name,price_minor,currency,charge_unit,stock_code)
 	    VALUES (1,'Annual',7300,'NZD','membership_term','MANUAL'),(1,'Free term',0,'NZD','membership_term','FREE');
 	    INSERT INTO __test__.at_tm2_variant_rates (product_id,variant_id,age_group_id,is_member)
-	    SELECT 1,1,id,false FROM et_user_age_groups WHERE lower(age_group)='adult';
+	    SELECT 1,1,id,true FROM et_user_age_groups WHERE lower(age_group)='adult';
 	    INSERT INTO __test__.at_tm2_membership_cycles (starts_on,ends_on)
 	    SELECT local_day-364,local_day+1 FROM (SELECT (now() AT TIME ZONE 'Pacific/Auckland')::date AS local_day) AS date;
 	`, "__test__", ns)
 	if _, err := db.Exec(fixture); err != nil {
 		t.Fatal(err)
+	}
+	// An existing membership rate tagged for members must also work for a new applicant.
+	const countOffers = "SELECT count(*) FROM membership_offers(11,(now() AT TIME ZONE 'Pacific/Auckland')::date)"
+	var offers int
+	if err := db.Get(&offers, countOffers); err != nil || offers != 1 {
+		t.Fatalf("expected one joining offer, got %d: %v", offers, err)
+	}
+	if _, err := db.Exec("INSERT INTO " + ns + ".at_tm2_variant_rates (product_id,variant_id,age_group_id,is_member) SELECT 1,1,id,false FROM et_user_age_groups WHERE lower(age_group)='adult'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Get(&offers, countOffers); err != nil || offers != 1 {
+		t.Fatalf("duplicate offer for combined flags, got %d: %v", offers, err)
 	}
 	var dates struct {
 		Start string `db:"starts_on"`
@@ -172,6 +184,14 @@ func TestExactManualMembershipPaymentRequiresAdministratorAndSettlesOnce(t *test
 		AND membership_validity=daterange($1::date,$2::date,'[)')`, dates.Start, dates.End); err != nil || count != 2 {
 		t.Fatalf("expected two confirmed membership terms with the exact dates: %d: %v", count, err)
 	}
+	if _, err := db.Exec("INSERT INTO "+ns+".at_tm2_membership_cycles (starts_on,ends_on) VALUES ($1::date,$1::date+365)", dates.End); err != nil {
+		t.Fatal(err)
+	}
+	renewal := request("GET", "/tm2/membership-offers", 11, "own", "", 200)
+	if strings.Count(renewal, `"cycle_id":2`) != 1 || !strings.Contains(renewal, `"amount_minor":7300`) {
+		t.Fatalf("expected one full renewal fee: %s", renewal)
+	}
+	request("POST", applications, 11, "own", `{"cycle_id":2}`, 201)
 	if _, err := db.Exec("UPDATE " + ns + ".at_tm2_variant_rates SET variant_id=2"); err != nil {
 		t.Fatal(err)
 	}

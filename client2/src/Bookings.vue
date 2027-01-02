@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { collection } from './api'
 import { dateRange, money } from './domain'
 import { useSession } from './session'
+import TripAlert from './TripAlert.vue'
 import History from './History.vue'
 import LoadState from './LoadState.vue'
 
@@ -31,6 +32,7 @@ const { data, isPending, error, refetch } = useQuery({
     <v-btn v-if="session.historyAccess.some(s => s.resource === 'myBookings')" to="/history" prepend-icon="history" variant="tonal">Previous records</v-btn>
     <v-btn prepend-icon="refresh" variant="text" @click="refetch()">Refresh</v-btn>
   </header>
+  <TripAlert />
   <LoadState :pending="isPending" :error="error" @retry="refetch()">
     <v-card v-if="!data?.length" class="pa-6">
       <p class="mb-4">You have no new bookings.</p>

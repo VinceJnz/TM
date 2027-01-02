@@ -228,7 +228,7 @@ Each fee rate belongs to a Cost Group and records its amount, currency, charging
 
 Enforce unique pricing combinations within a group. If rates have effective periods, prevent overlapping periods for the same combination. One Fees screen can manage the shared register and show the choices relevant to each type. Keep trip eligibility, membership renewal, and hire availability and billable duration in their respective workflows. Each workflow can produce a common charge line. Preserve the description, quantity, unit price, and currency on confirmed charges.
 
-Migration 0085 implements the shared register in `at_cost_groups` and `at_fee_rates`. The examples above illustrate possible pricing dimensions. Original trip rates retain the existing participant-day calculation. For catalogue items, age and membership determine variant eligibility separately. Inapplicable direct lookup fields have an explicit `not_applicable` choice. New trips reserve products and use their fees. Direct hire uses the same products and pools. Membership terms use the same fee register without consuming stock.
+Migration 0085 implements the shared register in `at_cost_groups` and `at_fee_rates`. The examples above illustrate possible pricing dimensions. Original trip rates retain the existing participant-day calculation. For trip and hire products, age and membership determine variant eligibility separately. Membership fees depend on age and visibility. Joining and renewing use the same rates. Inapplicable direct lookup fields have an explicit `not_applicable` choice. New trips reserve products and use their fees. Direct hire uses the same products and pools. Membership terms use the same fee register without consuming stock.
 
 Migration 0086 centralizes dated eligibility and identifies the installation's member status by a protected foreign key. Migration 0087 standardizes names for moved objects. See [Phase 2 storage and verification](docs/client2/DATABASE.md#phase-2) for retained objects, migration ordering and rollback.
 
@@ -732,7 +732,7 @@ isolated tests. Resource names, routes and provider metadata keep their
 existing TM2 identifiers.
 
 Migration 0083 moves tables, dependencies and functions in one transaction.
-0084 binds the questionnaire insert to an explicit table alias. Apply through 0090
+0084 binds the questionnaire insert to an explicit table alias. Apply through 0095
 before starting the matching API. Keep the two financial ledgers, pinned
 questionnaires, ownership and identifiers separate. Only signed-in users
 with the original read capabilities see the corresponding **Previous records**
@@ -755,6 +755,30 @@ rechecks the offer under the account lock. The membership summary uses
 `is_member_on` for today and for the event-local trip date. Separate member and
 administration endpoints and grants are listed in the [membership contracts](docs/api-contracts.md#club-membership).
 The same-checkout flag is reserved for combined payment and defaults off.
+
+Phase 6 separates advertising from opening bookings. Migration 0091 permits
+a planning group to stand in for a named leader on drafts. Advertising needs
+dates, location and trip type. To open bookings, an administrator must assign
+an eligible named leader. A planning group has no questionnaire privileges.
+The `plan_event` routine serializes edits, checks versions and revalidates
+reservations. Series and CSV rows use the same checks as individual trips.
+Once bookings exist, 0092 allows only the assigned leader to revise operational
+details and notify the group directly. Replies are private to each recipient
+and the leader can follow up on withdrawal requests. The [trip planning
+contracts](docs/api-contracts.md#trip-planning) describe the access checks.
+
+Migration 0093 stores a shared, versioned booking policy. Client2 calculates
+deadlines in the trip time zone and saves the resulting dates per draft.
+A null opening becomes the actual publication time in the publication transaction.
+Migration 0094 resolves membership fees by age for joining and renewal, counting
+each matching variant once even if both historical eligibility flags exist.
+Trip pricing continues to check dated membership.
+
+Migration 0095 adds a late cancellation percentage to the versioned policy.
+Each trip stores its own rate in basis points. A new draft inherits the
+club rate when the caller omits it. An edit that omits the rate retains the
+saved value. Explicit zero waives the pre-departure penalty. The full fee
+and committee exception rules from departure remain in force.
 
 See the [cutover and reconciliation guide](docs/client2/DATABASE.md) for
 upgrade checks, naming and rollback.

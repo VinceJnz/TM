@@ -102,7 +102,7 @@ func (h *Handler) ConfirmEmail(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) failure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, service.ErrValidation):
-		helpers.WriteError(w, 422, "invalid_profile", "Check profile values and age group")
+		helpers.WriteError(w, 422, "invalid_profile", "Check the required profile fields and their values")
 	case errors.Is(err, service.ErrEmailChange):
 		helpers.WriteError(w, 409, "email_verification_required", "Use the verified email-change flow")
 	case errors.Is(err, service.ErrProof):

@@ -109,7 +109,7 @@ Review baseline for 30 December 2026. [Open the interactive catalogue](../../cli
 - **API review** Check whether published event details, filters and availability can be read outside an open offer window. Add a scoped read if needed.
 - **Requirements** Browse a calendar or list by activity, grade, month, date and availability. Open the full trip in a new tab with a Close action.
 - **Acceptance** A weekend spanning two months appears on both dates and the original filters survive closing the details tab.
-- **Owner question** May members see future trips before the booking window opens?
+- **Owner question** Members can see advertised trips before the booking window opens.
 
 <a id="c2-003"></a>
 
@@ -177,11 +177,11 @@ Review baseline for 30 December 2026. [Open the interactive catalogue](../../cli
 - **Mockup** Interactive
 - **Screen** series
 - **Dependencies** C2-011, C2-012
-- **Access** Event administration with tm2Events creation rights. Bulk submission needs review.
-- **API review** Design preview and retry-safe batch creation with one result and stable ID per independent draft. Reuse individual draft validation.
-- **Requirements** Generate weekly, fortnightly or monthly dates, preserve each duration and shift booking dates. Preview and omit dates, then create separate drafts.
+- **Access** Any-scope tm2Events GET and POST for the editor and batch creation.
+- **API review** Preview and commit use the same draft checks. Each result identifies a conflict or an independent saved draft.
+- **Requirements** Choose the first start and finish, repeat period and total trip count including the first departure. Preview dates, skip conflicts and create independent drafts. Keep an optional end date.
 - **Acceptance** Create nine ski weekends, skip one, then change one leader. The seven other drafts retain their own dates and contact.
-- **Owner question** How should an administrator recover when only some drafts succeed?
+- **Owner question** Create confirmed valid rows and report conflicts. Preview corrected rows before retrying.
 
 <a id="c2-007"></a>
 
@@ -268,10 +268,10 @@ Review baseline for 30 December 2026. [Open the interactive catalogue](../../cli
 - **Screen** manage
 - **Dependencies** C2-010, C2-014, C2-015
 - **Access** tm2Events any GET and POST for existing editor choices, drafts, reservations and publication.
-- **API review** Reuse choices, create, product assignment and publish. Design versioned changes to dates and leadership with stock revalidation.
-- **Requirements** Set first and last day, zone, booking window, cutoff, leader and capacity. Pin a revision and reserve a product before publication.
+- **API review** Use versioned edits, reservation checks and direct, in-app leader notices for operational changes to booked trips.
+- **Requirements** Default bookings to open on publication. Close bookings and set the cancellation cutoff five days before departure. Allow versioned club defaults, a late penalty percentage, date overrides agreed with the leader and a penalty override per trip or series. Explain when private questionnaire answers expire. Pin a revision and reserve a product before publication.
 - **Acceptance** A seven-day trip keeps all seven dates. A time repeated by daylight saving requires an explicit offset.
-- **Owner question** Which changes to published dates require participant confirmation?
+- **Owner question** Leaders notify participants directly. Changes to booked dates and reservations still need a decision.
 
 <a id="c2-012"></a>
 
@@ -286,10 +286,10 @@ Review baseline for 30 December 2026. [Open the interactive catalogue](../../cli
 - **Screen** eventsAdmin
 - **Dependencies** C2-011
 - **Access** Event administrators plan dates. A committee contact grants no access to participant answers.
-- **API review** Resolve the named leader requirement on draft creation. Model a planning contact separately and check eligibility before publication.
-- **Requirements** Allow a default Ski Committee contact, filter trips needing a leader and replace the contact per trip. The API currently checks a named member at draft creation.
+- **API review** Keep planning contacts separate from response committees. Check named leader eligibility for each trip.
+- **Requirements** Advertise trips with dates, location, trip type and a named leader or planning group. Show volunteer offers to administrators for individual assignment.
 - **Acceptance** Setting a committee cannot expose answers. Assign one eligible leader without changing another trip.
-- **Owner question** Should planning stay separate until a named leader is assigned, or should the draft API change?
+- **Owner question** A committee can advertise before a named leader is found. Booking publication currently requires a named leader.
 
 <a id="c2-013"></a>
 
@@ -377,7 +377,7 @@ Review baseline for 30 December 2026. [Open the interactive catalogue](../../cli
 - **Dependencies** C2-001, C2-019
 - **Access** tm2MembershipOffers for eligible offers and checkout on the signed-in account.
 - **API review** Reuse offers and individual purchases. Review the approval check before accepting a quote or extending paid coverage.
-- **Requirements** Use club-local dates, prorated joining fees, advance renewal, paid terms and eligibility at event start.
+- **Requirements** Offer Apply for membership and Renew membership in My membership. Use the same age-based fee for both, prorate joins, quote the following period at full price and check confirmed cover at trip start.
 - **Acceptance** A member whose coverage ends before departure sees the reason for the visitor rate. Verified payment extends coverage once.
 - **Owner question** Should reminders be offered before launch?
 
@@ -753,11 +753,11 @@ Review baseline for 30 December 2026. [Open the interactive catalogue](../../cli
 - **Mockup** Interactive
 - **Screen** tripCSV
 - **Dependencies** C2-006
-- **Access** Trip administration access. Confirm separate export rights and upload limits.
-- **API review** Define a versioned CSV format, bounded validation, duplicate detection and export fields. Share the batch draft rules.
+- **Access** Export under any-scope tm2Events GET. Import also needs any-scope POST.
+- **API review** Use format 1 with a 1 MiB file limit and up to 100 trips. Share the batch draft rules.
 - **Requirements** Share a documented UTF-8 format, template and row preview. Reject malformed dates, duplicates and invalid references. Import as independent drafts.
 - **Acceptance** Round-trip quoted commas and multiline descriptions. Invalid rows are skipped and participant or finance data never appears.
-- **Owner question** Is importing valid rows while skipping conflicts acceptable?
+- **Owner question** Create only confirmed valid rows and report conflicts.
 
 <a id="c2-039"></a>
 

@@ -9,7 +9,7 @@ export function systemFixture() {
   let account = { id: 83, name: 'Test Walker', username: 'walker', version: 4, user_account_status_id: 0,
     member_status_id: 0, user_age_group_id: 3, user_birth_date: '1994-05-03T00:00:00Z',
     email: 'walker@example.invalid', user_address: '', member_code: 'M1', user_account_hidden: true }
-  let profile = { ...account, id: 51 }
+  let profile = { ...account, id: 51, user_birth_date: '0001-01-01T00:00:00Z' }
   const group = { id: 9, name: 'Trip leaders', version: 3, description: 'Leaders' }
   const theme = { name: 'Alpine Club', primary: '#096b60', text: '#172f32', background: '#f3f7f6', surface: '#ffffff', font: 'system' }
   const calls = []
@@ -38,8 +38,11 @@ export function systemFixture() {
         if (method === 'PUT') {
           const body = req.postDataJSON()
           assert.equal(body.version, profile.version)
-          assert.equal('id' in body || 'member_code' in body, false)
-          profile = { ...profile, ...body, version: profile.version+1 }
+          assert.equal('id' in body || 'member_code' in body || 'user_age_group_id' in body, false)
+          assert.equal(body.user_birth_date, '1992-02-29')
+          assert.equal(body.user_account_hidden, true)
+          profile = { ...profile, ...body, user_birth_date: body.user_birth_date + 'T00:00:00Z', version: profile.version+1 }
+          return send({ status: 'ok' })
         }
         return send(profile)
       }
@@ -58,6 +61,7 @@ export function systemFixture() {
         const body = req.postDataJSON()
         assert.equal(method, 'PUT')
         assert.equal(body.version, account.version)
+        assert.equal(body.user_birth_date, '1970-04-05T00:00:00Z')
         assert.equal(body.member_status_id, 0)
         assert.equal(body.user_account_status_id, 2)
         assert.equal(req.headers()['x-change-reason'], 'Club review')
@@ -149,6 +153,7 @@ export async function checkSystem({ page, base, button, choose, confirmAction, c
   await confirmAction('Remove membership')
   await text('No memberships yet.').waitFor()
   await field('Full name').fill('Updated Walker')
+  await field('Date of birth').fill('1970-04-05')
   await choose('Account status','Active')
   await field('Reason for account change').fill('Club review')
   await button('Save user').click()
@@ -198,10 +203,25 @@ export async function checkSystem({ page, base, button, choose, confirmAction, c
   await field('Club name').waitFor()
   assert.equal(await field('Club name').inputValue(), 'New alpine name')
   await page.goto(base + 'profile')
+  const birthday = field('Date of birth')
+  await birthday.waitFor()
+  assert.equal(await birthday.inputValue(), '')
+  await birthday.fill('1899-12-31')
+  await text('Enter a date on or after 1 January 1900.').waitFor()
+  await birthday.fill('2999-01-01')
+  await text('Date of birth cannot be in the future.').waitFor()
+  await button('Save profile').click()
+  assert.equal(fixture.calls.includes('PUT /myProfile'), false)
+  assert.ok(await birthday.evaluate(el => document.activeElement === el))
+  for (const width of [1200, 320]) await checkWidth(page, width, 'profile')
+  await birthday.fill('1992-02-29')
   await field('Full name').fill('Profile Walker')
   await button('Save profile').click()
   await text('Profile updated.').waitFor()
   assert.ok(fixture.calls.includes('PUT /myProfile'))
+  await page.reload()
+  await birthday.waitFor()
+  assert.equal(await birthday.inputValue(), '1992-02-29')
   await page.setViewportSize({ width: 1200, height: 840 })
 }
 
