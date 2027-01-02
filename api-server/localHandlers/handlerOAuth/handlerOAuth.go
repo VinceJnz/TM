@@ -271,11 +271,10 @@ func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
-		Username       string `json:"username"`
-		Address        string `json:"address"`
-		BirthDate      string `json:"birth_date"`
-		UserAgeGroupID int64  `json:"user_age_group_id"`
-		AccountHidden  *bool  `json:"account_hidden"`
+		Username      string `json:"username"`
+		Address       string `json:"address"`
+		BirthDate     string `json:"birth_date"`
+		AccountHidden *bool  `json:"account_hidden"`
 	}
 	if err := handlerHelpers.DecodeJSONBody(r, &req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -346,10 +345,6 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "birth_date required", http.StatusBadRequest)
 		return
 	}
-	if req.UserAgeGroupID <= 0 {
-		http.Error(w, "age group required", http.StatusBadRequest)
-		return
-	}
 	// Apply updates
 	if requestedUsername != "" {
 		user.Username = requestedUsername
@@ -363,22 +358,11 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		parsed, err = time.Parse("2006-01-02", req.BirthDate)
 		if err != nil {
-			log.Printf("%v CompleteRegistration - invalid birth_date format: %v", debugTag, err)
 			http.Error(w, "invalid birth_date", http.StatusBadRequest)
 			return
 		}
 	}
 	user.BirthDate = zero.NewTime(parsed, true)
-	user.UserAgeGroupID.SetValid(req.UserAgeGroupID)
-
-	if err := h.authentication().ValidateAgeGroup(r.Context(), parsed, req.UserAgeGroupID); err != nil {
-		if errors.Is(err, authService.ErrAgeGroupMismatch) {
-			http.Error(w, authService.ErrAgeGroupMismatch.Error(), http.StatusBadRequest)
-		} else {
-			http.Error(w, authService.ErrAgeGroupUnavailable.Error(), http.StatusBadRequest)
-		}
-		return
-	}
 	if req.AccountHidden != nil {
 		user.AccountHidden.SetValid(*req.AccountHidden)
 	}
@@ -392,6 +376,10 @@ func (h *Handler) CompleteRegistration(w http.ResponseWriter, r *http.Request) {
 		proof = c.Value
 	}
 	userID, err = h.authentication().CompleteOAuthRegistration(r.Context(), userID, user, proof)
+	if errors.Is(err, authService.ErrRegistration) {
+		handlerHelpers.WriteError(w, http.StatusBadRequest, "invalid_registration", "Check the username, address and date of birth.")
+		return
+	}
 	if err != nil {
 		handlerHelpers.WriteDataError(w, err)
 		return

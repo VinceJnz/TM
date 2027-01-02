@@ -108,8 +108,8 @@ async function checkout(row: Offer | Purchase) {
       <p v-else-if="periods.length">Choose your dates and send one application per period. After approval, return here to pay or confirm a free term. Your cover starts on the confirmed dates.</p>
       <v-card v-if="!periods.length && !incomplete" class="pa-5 stack">
         <p v-if="data?.summary.active">No further renewal period is available yet. Ask the club when the next period opens.</p>
-        <p v-else-if="missingBirthDate">Add your date of birth in My profile so the club can show the fee for your age group. Then return here to apply.</p>
-        <p v-else>There is no membership fee available for your account. Check your date of birth, then ask the club to check the membership dates, age group and fee.</p>
+        <p v-else-if="missingBirthDate">Add your date of birth in My profile, then return here to apply. Your fee is based on your age when cover starts.</p>
+        <p v-else>There is no membership fee available for your account. Check your date of birth, then ask the club to check the membership dates, age ranges and fees.</p>
         <div class="actions justify-start">
           <v-btn v-if="session.profile" variant="tonal" color="primary" to="/profile">{{ missingBirthDate ? 'Add date of birth' : 'Check my profile' }}</v-btn>
           <v-btn v-if="session.membershipTools.length" variant="text" to="/admin/memberships">Check membership setup</v-btn>

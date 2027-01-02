@@ -3,6 +3,8 @@ package paymentLedger
 import (
 	"api-server/v2/internal/testdb"
 	"context"
+	"database/sql"
+	"errors"
 	"sync"
 	"testing"
 )
@@ -81,6 +83,46 @@ CREATE TRIGGER fail_payment BEFORE INSERT ON at_payments FOR EACH ROW EXECUTE FU
 	}
 	if _, err := Finalize(context.Background(), db, "retry-event", "checkout", 1000, "nzd"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOriginalTripQuoteUsesAgeAtDeparture(t *testing.T) {
+	db := testdb.Open(t, ledgerFixture+`
+		UPDATE at_bookings SET booking_price=NULL,from_date='2030-07-02',to_date='2030-07-03' WHERE id=11;
+		UPDATE at_trips SET from_date='2030-07-01' WHERE id=1;
+		INSERT INTO at_trip_costs VALUES (2,1,1,2,4.75);`)
+	tx, err := db.Beginx()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	check := func(change string, want int64) {
+		t.Helper()
+		if _, err := tx.Exec(change); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Quote(context.Background(), tx, 11)
+		if err != nil || got != want {
+			t.Fatalf("quote %d, want %d (%v)", got, want, err)
+		}
+	}
+	// Existing records with no DOB keep their original price.
+	check("UPDATE st_users SET user_birth_date=NULL WHERE id=1", 1000)
+	// Turning 18 during the trip doesn't change the departure rate.
+	check("UPDATE st_users SET user_birth_date='2012-07-02' WHERE id=1", 475)
+	check("UPDATE st_users SET user_birth_date='2012-07-01',user_age_group_id=2 WHERE id=1", 1000)
+	check("UPDATE at_bookings SET booking_price=7.75 WHERE id=11", 775)
+	// The recorded price and the original cost shown alongside it are distinct.
+	var summary bookingPaymentSummary
+	if err := tx.Get(&summary, qryBookingPaymentSummary, 11); err != nil || summary.BookingCost.String() != "4.75" || summary.BookingPrice.String() != "7.75" {
+		t.Fatal("recorded booking rate or price changed", err)
+	}
+	check("UPDATE st_users SET user_birth_date='2012-07-02' WHERE id=1", 775)
+	if _, err := tx.Exec("UPDATE at_bookings SET booking_price=NULL WHERE id=11; UPDATE et_user_age_groups SET age=NULL WHERE id=2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Quote(context.Background(), tx, 11); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("unconfigured range fell back to a stale price", err)
 	}
 }
 

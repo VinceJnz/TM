@@ -94,7 +94,7 @@ function confirmChange() {
         <form v-if="mode === 'profile'" class="stack" @submit.prevent="save" @input="dirty = true">
           <fieldset :disabled="busy || !editable" class="schedule-grid">
             <v-text-field v-model="draft.name" label="Full name" required maxlength="255" pattern=".*\S.*" title="Enter your full name." />
-            <BirthDate v-model="draft.user_birth_date" required />
+            <BirthDate v-model="draft.user_birth_date" required show-group />
             <v-text-field v-model="draft.user_address" label="Address" maxlength="255" />
             <Privacy v-model="draft.user_account_hidden" />
           </fieldset>

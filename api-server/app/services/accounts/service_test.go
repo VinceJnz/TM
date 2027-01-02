@@ -10,7 +10,57 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestAccountAgeFollowsConfiguredRangesWithoutStoringClientSelection(t *testing.T) {
+	db := testdb.Open(t, "")
+	ctx := context.Background()
+	if err := migrations.Apply(ctx, db, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE et_user_age_groups SET age=NULL;
+		INSERT INTO et_user_age_groups(id,age_group,age) VALUES
+		(101,'Custom band','[18,65)'),(102,'Life',NULL),(103,'Older','[65,)')`); err != nil {
+		t.Fatal(err)
+	}
+	s := Service{Store: store.Store{DB: db}}
+	in := models.AccountWrite{Name: "Synthetic", Username: "synthetic", Email: "test@example.test",
+		BirthDate: time.Date(1990, 5, 1, 0, 0, 0, 0, time.UTC), UserAgeGroupID: 102}
+	row, err := s.Save(ctx, 10, 0, in, "")
+	if err != nil || row.UserAgeGroupID != 101 {
+		t.Fatal("create did not use the configured range", err)
+	}
+	var unset bool
+	if err := db.Get(&unset, "SELECT user_age_group_id IS NULL FROM st_users WHERE id=$1", row.ID); err != nil || !unset {
+		t.Fatal("new account persisted a band", err)
+	}
+	if _, err := db.Exec(`UPDATE st_users SET user_age_group_id=102 WHERE id=$1`, row.ID); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Store.Get(ctx, row.ID)
+	if err != nil || current.UserAgeGroupID != 101 {
+		t.Fatal("read used the historical ID", err)
+	}
+	in.Version = current.Version
+	in.UserAgeGroupID = 101
+	in.BirthDate = time.Date(1948, 2, 29, 0, 0, 0, 0, time.UTC)
+	saved, err := s.Save(ctx, 10, row.ID, in, "")
+	if err != nil || saved.UserAgeGroupID != 103 {
+		t.Fatal("edit did not recalculate the band", err)
+	}
+	if _, err := db.Exec("UPDATE et_user_age_groups SET age=NULL WHERE id=103"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.Store.Get(ctx, row.ID)
+	if err != nil || again.UserAgeGroupID != 0 || again.Version != saved.Version {
+		t.Fatal("range changes must take effect without editing the account", err)
+	}
+	var preserved bool
+	if err := db.Get(&preserved, "SELECT user_age_group_id=102 FROM st_users WHERE id=$1", row.ID); err != nil || !preserved {
+		t.Fatal("original assignment overwritten", err)
+	}
+}
 
 func TestAccountChangesAreAuditedRevokeTokensAndPreserveHistory(t *testing.T) {
 	db := testdb.Open(t, "")

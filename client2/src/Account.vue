@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { collection, json, request } from './api'
 import { useSession } from './session'
-import { byAge, useEditor, type Age } from './admin'
+import { useEditor } from './admin'
 import BirthDate from './BirthDate.vue'
 import Privacy from './Privacy.vue'
 import Relationships from './Relationships.vue'
@@ -18,7 +18,7 @@ defineExpose({ busy: computed(() => busy.value || relation.value?.busy),
   discard: () => discard() && (!relation.value || relation.value.discard()) })
 const writable = computed(() => session.can('users', props.id ? 'PUT' : 'POST'))
 const blank = { version: 0, name: '', username: '', email: '', user_address: '', user_birth_date: '',
-  member_code: '', user_age_group_id: 0, user_account_status_id: null as number | null,
+  member_code: '', user_account_status_id: null as number | null,
   member_status_id: null as number | null, user_account_hidden: true }
 const draft = ref({ ...blank })
 const reason = ref('')
@@ -27,19 +27,17 @@ const sort = (a: Status,b: Status) => a.status.localeCompare(b.status, 'en-NZ', 
 const { data, isPending, error, refetch } = useQuery({
   queryKey: ['account', session.user?.user_id, props.id], gcTime: 0,
   queryFn: async ({ signal }) => {
-    const [rows, accounts, members, ages] = await Promise.all([
+    const [rows, accounts, members] = await Promise.all([
       props.id ? json<(typeof blank & { id: number })[]>('/users/' + props.id, signal) : [],
       collection<Status>('/users/account-status-choices', signal, 'offset'),
       collection<Status>('/users/member-status-choices', signal, 'offset'),
-      collection<Age>('/userAgeGroups', signal),
     ])
     if (props.id && rows[0]?.id !== props.id) throw Error()
     // Earlier registrations can have an unset membership. Preserve it on unrelated edits.
     if (rows[0]?.member_status_id === 0 && !members.some(m => m.id === 0)) {
       members.push({ id: 0, status: 'Not set' })
     }
-    return { record: rows[0] ?? blank, accounts: accounts.sort(sort), members: members.sort(sort),
-      ages: [{ id: 0, age_group: 'Not set' }, ...ages.sort(byAge)] }
+    return { record: rows[0] ?? blank, accounts: accounts.sort(sort), members: members.sort(sort) }
   },
 })
 function reset() {
@@ -53,15 +51,14 @@ watch(data, () => { if (!dirty.value) reset() }, { immediate: true })
 const sensitive = computed(() => props.id && (['email','username','user_account_status_id'] as const)
   .some(key => draft.value[key] !== data.value?.record[key]))
 const valid = computed(() => data.value?.accounts.some(s => s.id === draft.value.user_account_status_id)
-  && data.value.members.some(s => s.id === draft.value.member_status_id)
-  && data.value.ages.some(s => s.id === draft.value.user_age_group_id))
+  && data.value.members.some(s => s.id === draft.value.member_status_id))
 function save() {
   if (!valid.value || !writable.value || (relation.value && !relation.value.discard())) return
   if (sensitive.value && !reason.value.trim()) { problem.value = 'Enter a reason for the account change.'; return }
   const d = draft.value
   const body = { version: d.version, name: d.name, username: d.username, email: d.email, user_address: d.user_address,
     user_birth_date: (d.user_birth_date || '0001-01-01') + 'T00:00:00Z', member_code: d.member_code,
-    user_age_group_id: d.user_age_group_id, user_account_status_id: d.user_account_status_id,
+    user_account_status_id: d.user_account_status_id,
     member_status_id: d.member_status_id, user_account_hidden: d.user_account_hidden }
   void run(async () => {
     const response = await request(props.id ? '/users/' + props.id : '/users', undefined, body,
@@ -93,9 +90,8 @@ async function reload() {
           <v-text-field v-model="draft.username" label="Username" required minlength="3" maxlength="20" />
           <v-text-field v-model="draft.email" label="Email address" type="email" required />
           <v-text-field v-model="draft.user_address" label="Address" maxlength="255" />
-          <BirthDate v-model="draft.user_birth_date" />
+          <BirthDate v-model="draft.user_birth_date" show-group />
           <v-text-field v-model="draft.member_code" label="Member code" maxlength="20" />
-          <v-select v-model="draft.user_age_group_id" label="Age group" :items="data?.ages" item-title="age_group" item-value="id" :disabled="busy || !writable" @update:model-value="dirty = true" />
           <v-select v-model="draft.member_status_id" label="Membership status" :items="data?.members" item-title="status" item-value="id" :disabled="busy || !writable" @update:model-value="dirty = true" />
           <v-select v-model="draft.user_account_status_id" label="Account status" :items="data?.accounts" item-title="status" item-value="id" :disabled="busy || !writable" @update:model-value="dirty = true" />
           <Privacy admin v-model="draft.user_account_hidden" />
@@ -108,7 +104,7 @@ async function reload() {
         </div>
         <p v-if="sensitive">Changing the username, email or account status signs this account out of existing sessions.</p>
         <v-text-field v-if="sensitive" v-model="reason" label="Reason for account change" required maxlength="500" :disabled="busy" />
-        <p v-if="!valid && writable">Choose an available status and age group before saving.</p>
+        <p v-if="!valid && writable">Choose an available account and membership status before saving.</p>
         <v-alert v-if="problem" type="error" variant="tonal">{{ problem }}
           <v-btn v-if="id" @click="reload">Reload user</v-btn>
         </v-alert>

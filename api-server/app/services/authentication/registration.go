@@ -1,6 +1,7 @@
 package authentication
 
 import (
+	"api-server/v2/app/services/profiles"
 	store "api-server/v2/modelMethods/authentication"
 	"api-server/v2/models"
 	"context"
@@ -9,6 +10,8 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+
+	"github.com/guregu/null/v5/zero"
 )
 
 var ErrToken = errors.New("invalid verification token")
@@ -18,7 +21,25 @@ var ErrEmailTaken = errors.New("email already taken")
 
 const registrationPurpose = "registration-verification"
 
+// Both signup methods require a calendar date. Age ranges are applied when a
+// service is used, so a missing rate or a gap in the catalogue cannot block signup.
+func registrationBirthDate(value zero.Time) (zero.Time, error) {
+	if !value.Valid {
+		return zero.Time{}, ErrRegistration
+	}
+	day, err := profiles.CalendarBirthDate(value.Time, time.Now())
+	if errors.Is(err, profiles.ErrValidation) {
+		return zero.Time{}, ErrRegistration
+	}
+	return zero.NewTime(day, true), err
+}
+
 func (s Service) StageRegistration(ctx context.Context, host string, request RegistrationRequest) (string, error) {
+	day, err := registrationBirthDate(request.BirthDate)
+	if err != nil {
+		return "", err
+	}
+	request.BirthDate = day
 	if _, err := s.Store.Username(ctx, request.Username); err == nil {
 		return "", ErrUsernameTaken
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -69,14 +90,9 @@ func (s Service) Register(ctx context.Context, proof, expectedEmail string) (int
 	if err != nil || address.Address != user.Email.String || len(user.Email.String) > 254 || strings.TrimSpace(user.Name) == "" {
 		return 0, ErrRegistration
 	}
-	if user.BirthDate.Valid && user.UserAgeGroupID.Valid && user.UserAgeGroupID.Int64 > 0 {
-		label, err := s.Store.AgeGroup(ctx, tx, user.UserAgeGroupID.Int64)
-		if err != nil {
-			return 0, err
-		}
-		if !models.AgeGroupMatches(user.BirthDate.Time, label, time.Now()) {
-			return 0, ErrRegistration
-		}
+	user.BirthDate, err = registrationBirthDate(user.BirthDate)
+	if err != nil {
+		return 0, err
 	}
 	user.AccountStatusID.SetValid(int64(models.AccountVerified))
 	id, err := s.Store.InsertUser(ctx, tx, user)

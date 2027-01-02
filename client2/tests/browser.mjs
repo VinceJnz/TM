@@ -201,7 +201,7 @@ async function checkWidth(p, width, section = 'c2') {
 }
 async function choose(label, name) {
   await page.locator('.v-field').filter({ hasText: label }).first().click()
-  await page.getByRole('option', { name, exact: true }).click()
+  await page.getByRole('listbox', { name: label }).getByRole('option', { name, exact: true }).click()
 }
 async function confirmAction(label) {
   page.once('dialog', dialog => dialog.accept())
@@ -282,7 +282,7 @@ async function checkTripAdmin() {
 }
 try {
   await page.goto(base)
-  await checkRegistration(page, button, choose)
+  await checkRegistration(page, button, fixture)
   await page.getByLabel('Username or email').fill('test@example.invalid')
   await button('Send sign-in code').click()
   await page.getByLabel('Email code').fill('synthetic')

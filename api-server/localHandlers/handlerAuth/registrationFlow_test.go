@@ -63,8 +63,6 @@ func (r *registrationRows) Next(dest []driver.Value) error {
 
 func (db *registrationDB) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	switch {
-	case strings.Contains(query, "SELECT age_group"):
-		return &registrationRows{[]string{"age_group"}, []driver.Value{"adult"}}, nil
 	case strings.HasPrefix(query, "INSERT INTO st_token"):
 		if db.failSave {
 			return nil, errors.New("simulated pending registration write failure")
@@ -86,8 +84,8 @@ func (db *registrationDB) QueryContext(_ context.Context, query string, args []d
 			[]driver.Value{int64(1), int64(0), "registration-verification", db.token, db.data, true, time.Now().Add(-time.Minute), time.Now().Add(time.Hour)},
 		}, nil
 	case strings.HasPrefix(query, "INSERT INTO st_users"):
-		db.passwordHash, _ = args[7].Value.(string)
-		db.accountHidden, _ = args[9].Value.(bool)
+		db.passwordHash, _ = args[6].Value.(string)
+		db.accountHidden, _ = args[8].Value.(bool)
 		db.userCreated = true
 		return &registrationRows{[]string{"id"}, []driver.Value{int64(42)}}, nil
 	case strings.Contains(query, "FROM st_users"):
@@ -122,13 +120,36 @@ func registrationHandler(t *testing.T, db *registrationDB) (*Handler, *bytes.Buf
 	return New(&appCore.Config{Db: sqlx.NewDb(connection, "postgres"), EmailSvc: testMailer{}}), &logs
 }
 
+func TestRegistrationValidatesDOBAndDiscardsLegacySelection(t *testing.T) {
+	db := &registrationDB{}
+	h, _ := registrationHandler(t, db)
+	register := func(date string) int {
+		w := httptest.NewRecorder()
+		h.Register(w, httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(
+			`{"username":"walker","name":"Synthetic","email":"test@example.test","user_age_group_id":9999,"user_birth_date":"`+date+`"}`)))
+		return w.Code
+	}
+	for _, invalid := range []string{"1899-12-31T00:00:00Z", "2001-02-29T00:00:00Z", "2999-01-01T00:00:00Z"} {
+		if register(invalid) != 400 || db.data != "" {
+			t.Fatal("invalid birth date staged")
+		}
+	}
+	if register("2000-02-29T00:00:00+13:00") != 202 || strings.Contains(db.data, "user_age_group_id") {
+		t.Fatal("registration retained a client-selected age group")
+	}
+	user, err := decodePendingRegistration(db.data)
+	if err != nil || user.BirthDate.Time.Format(time.RFC3339) != "2000-02-29T00:00:00Z" {
+		t.Fatal("registration shifted the calendar day", err)
+	}
+}
+
 func TestRegistrationFlowPersistsOnlyHashAndDoesNotLogSecrets(t *testing.T) {
 	db := &registrationDB{}
 	h, logs := registrationHandler(t, db)
 	const password = "registration-flow-password"
 	response := httptest.NewRecorder()
 	h.Register(response, httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(
-		`{"username":"test-user","name":"Test User","email":"user@example.test","user_password":"`+password+`","user_birth_date":"1990-01-01T00:00:00Z","user_age_group_id":1,"user_account_hidden":true}`)))
+		`{"username":"test-user","name":"Test User","email":"user@example.test","user_password":"`+password+`","user_birth_date":"1990-01-01T00:00:00Z","user_account_hidden":true}`)))
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("register returned %d: %s", response.Code, response.Body.String())
 	}

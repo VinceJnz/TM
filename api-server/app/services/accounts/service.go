@@ -22,7 +22,7 @@ func (s Service) Save(ctx context.Context, actor, id int, v models.AccountWrite,
 	v.MemberCode = strings.TrimSpace(v.MemberCode)
 	reason = strings.TrimSpace(reason)
 	email, err := profiles.CanonicalEmail(v.Email)
-	if actor <= 0 || id < 0 || err != nil || fieldrules.Validate(v) != nil || v.UserAgeGroupID < 0 || v.MemberStatusID < 0 || v.AccountStatusID < 0 || len(reason) > 500 {
+	if actor <= 0 || id < 0 || err != nil || fieldrules.Validate(v) != nil || v.MemberStatusID < 0 || v.AccountStatusID < 0 || len(reason) > 500 {
 		return models.AccountDTO{}, ErrValidation
 	}
 	if !v.BirthDate.IsZero() {

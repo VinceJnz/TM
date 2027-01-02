@@ -6,13 +6,17 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-	"time"
 )
 
 func (s Service) CompleteOAuthRegistration(ctx context.Context, id int, u models.User, proof string) (int, error) {
-	if len(strings.TrimSpace(u.Username)) < 3 || len(u.Username) > 50 || len(u.Address.String) > 255 || !u.BirthDate.Valid || u.UserAgeGroupID.Int64 <= 0 {
+	if len(strings.TrimSpace(u.Username)) < 3 || len(u.Username) > 50 || len(u.Address.String) > 255 {
 		return 0, ErrRegistration
 	}
+	day, err := registrationBirthDate(u.BirthDate)
+	if err != nil {
+		return 0, err
+	}
+	u.BirthDate = day
 	tx, err := s.Store.DB.BeginTxx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -36,13 +40,6 @@ func (s Service) CompleteOAuthRegistration(ctx context.Context, id int, u models
 		}
 	} else if id <= 0 {
 		return 0, ErrToken
-	}
-	label, err := s.Store.AgeGroup(ctx, tx, u.UserAgeGroupID.Int64)
-	if err != nil {
-		return 0, err
-	}
-	if !models.AgeGroupMatches(u.BirthDate.Time, label, time.Now()) {
-		return 0, ErrRegistration
 	}
 	if id <= 0 {
 		u.ID = 0

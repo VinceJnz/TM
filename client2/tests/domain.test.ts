@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { apiPrefix, permits, dateAt, matchTrip, money } from '../src/domain.ts'
+import { ageGroupOn, apiPrefix, permits, dateAt, matchTrip, money } from '../src/domain.ts'
 import { collectAnswers, nextDate, selectChoices } from '../src/booking.ts'
+
+test('age group preview follows configured birthdays, gaps and unbounded ranges', () => {
+  const bands = [
+    {age_group:'Life', age:null}, {age_group:'Junior', age:'[0,18)'},
+    {age_group:'Open', age:'[18,60)'}, {age_group:'Senior', age:'[65,)'},
+  ]
+  assert.equal(ageGroupOn('2009-07-02','2027-07-01',bands), 'Junior')
+  assert.equal(ageGroupOn('2009-07-02','2027-07-02',bands), 'Open')
+  assert.equal(ageGroupOn('1962-07-02','2027-07-02',bands), 'Senior')
+  assert.equal(ageGroupOn('1965-07-02','2027-07-02',bands), undefined)
+  assert.equal(ageGroupOn('2008-02-29','2026-02-28',bands), 'Junior')
+  assert.equal(ageGroupOn('2008-02-29','2026-03-01',bands), 'Open')
+  assert.equal(ageGroupOn('','2027-07-02',bands), undefined)
+  assert.equal(ageGroupOn('2030-01-01','2027-07-02',bands), undefined)
+})
 
 test('only a configured same-origin prefix is accepted', () => {
   assert.equal(apiPrefix('/custom/v9/'), '/custom/v9')

@@ -11,13 +11,12 @@ import (
 
 // Only these profile fields may cross the public registration boundary.
 type RegistrationProfile struct {
-	Username       string      `json:"username"`
-	Email          zero.String `json:"email"`
-	Name           string      `json:"name"`
-	Address        zero.String `json:"user_address"`
-	BirthDate      zero.Time   `json:"user_birth_date"`
-	UserAgeGroupID zero.Int    `json:"user_age_group_id"`
-	AccountHidden  *bool       `json:"user_account_hidden,omitempty"`
+	Username      string      `json:"username"`
+	Email         zero.String `json:"email"`
+	Name          string      `json:"name"`
+	Address       zero.String `json:"user_address"`
+	BirthDate     zero.Time   `json:"user_birth_date"`
+	AccountHidden *bool       `json:"user_account_hidden,omitempty"`
 }
 
 type RegistrationRequest struct {
@@ -63,7 +62,7 @@ func DecodePendingRegistration(data string) (models.User, error) {
 	}
 	user := models.User{
 		Username: pending.Username, Email: pending.Email, Name: pending.Name,
-		Address: pending.Address, BirthDate: pending.BirthDate, UserAgeGroupID: pending.UserAgeGroupID,
+		Address: pending.Address, BirthDate: pending.BirthDate,
 	}
 	if pending.PasswordHash != "" {
 		user.Password.SetValid(pending.PasswordHash)

@@ -35,6 +35,19 @@ export function dateAt(instant: string, zone: string) {
   }).format(new Date(instant))
 }
 
+export interface AgeBand { age_group: string; age?: string | null }
+
+// PostgreSQL returns each int4range with an inclusive start and exclusive end.
+// This previews the group only. The API prices each service on its own date.
+export function ageGroupOn(birth: string, day: string, bands: AgeBand[]) {
+  if (!birth || birth > day || birth < '1900-01-01') return
+  const years = Number(day.slice(0, 4)) - Number(birth.slice(0, 4)) - Number(day.slice(5) < birth.slice(5))
+  return bands.find(band => {
+    const range = /^\[(\d+),(\d*)\)$/.exec(band.age ?? '')
+    return range && years >= Number(range[1]) && (!range[2] || years < Number(range[2]))
+  })?.age_group
+}
+
 export function dateLabel(date: string) {
   return new Intl.DateTimeFormat('en-NZ', {
     timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric',

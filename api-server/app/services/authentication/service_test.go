@@ -86,7 +86,7 @@ func TestRegistrationLookupsHonorCancellation(t *testing.T) {
 	if _, _, err := s.Identity(ctx, "google", "synthetic-subject", "member@example.test"); !errors.Is(err, context.Canceled) {
 		t.Fatal("identity lookup ignored cancellation", err)
 	}
-	if _, err := s.AgeGroup(ctx, nil, 1); !errors.Is(err, context.Canceled) {
-		t.Fatal("age lookup ignored cancellation", err)
+	if _, err := s.Username(ctx, "synthetic"); !errors.Is(err, context.Canceled) {
+		t.Fatal("username lookup ignored cancellation", err)
 	}
 }

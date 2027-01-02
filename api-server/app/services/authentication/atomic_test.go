@@ -14,7 +14,7 @@ func TestRegistrationFailurePreservesProofForRetry(t *testing.T) {
 	db := testdb.Open(t, testdb.Auth)
 	ctx := context.Background()
 	s := Service{Store: store.Store{DB: db}}
-	data, err := EncodePendingRegistration(RegistrationRequest{RegistrationProfile: RegistrationProfile{Name: "Synthetic", Username: "blocked", Email: zero.StringFrom("member@example.test")}})
+	data, err := EncodePendingRegistration(RegistrationRequest{RegistrationProfile: RegistrationProfile{Name: "Synthetic", Username: "blocked", Email: zero.StringFrom("member@example.test"), BirthDate: zero.TimeFrom(time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,8 @@ package testdb
 // Synthetic fixtures only. Each integration test receives its own schema.
 const Bookings = `
 CREATE TABLE st_users (id integer PRIMARY KEY, name text, username text, member_status_id integer, user_age_group_id integer);
+CREATE TABLE et_user_age_groups (id integer PRIMARY KEY, age int4range);
+INSERT INTO et_user_age_groups VALUES (1,'[18,65)'),(2,'[12,18)'),(3,NULL);
 CREATE TABLE et_booking_status (id integer PRIMARY KEY, status text);
 CREATE TABLE at_trips (id integer PRIMARY KEY, trip_name text, trip_cost_group_id integer);
 CREATE TABLE at_bookings (id integer PRIMARY KEY, owner_id integer, trip_id integer, notes text, booking_status_id integer, from_date timestamptz, to_date timestamptz, booking_price numeric, stripe_session_id text);
@@ -11,6 +13,7 @@ CREATE TABLE at_payments (id integer PRIMARY KEY,booking_id integer);
 CREATE TABLE at_trip_cost_groups (id integer PRIMARY KEY);
 CREATE TABLE at_trip_costs (id integer PRIMARY KEY, trip_cost_group_id integer, member_status_id integer, user_age_group_id integer, amount numeric);
 INSERT INTO st_users VALUES (1,'Owner One','one',1,1),(2,'Owner Two','two',1,1);
+ALTER TABLE st_users ADD COLUMN user_birth_date date;
 INSERT INTO et_booking_status VALUES (1,'Not paid');
 INSERT INTO at_trips VALUES (1,'Test trip',1);
 INSERT INTO at_bookings VALUES (11,1,1,'first',1,NOW(),NOW()+INTERVAL '1 day',10,NULL),(22,2,1,'second',1,NOW(),NOW()+INTERVAL '1 day',10,NULL);

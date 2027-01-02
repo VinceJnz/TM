@@ -20,15 +20,6 @@ func Consume(ctx context.Context, q sqlx.QueryerContext, name, value string) (mo
 }
 func (s Store) InsertUser(ctx context.Context, tx *sqlx.Tx, u models.User) (int, error) {
 	var id int
-	err := tx.GetContext(ctx, &id, `INSERT INTO st_users (name, username, email, user_address, member_code, user_birth_date, user_age_group_id, user_password, user_account_status_id, user_account_hidden, provider, provider_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, u.Name, u.Username, u.Email, u.Address, u.MemberCode, u.BirthDate, u.UserAgeGroupID, u.Password, u.AccountStatusID, u.AccountHidden, u.Provider, u.ProviderID)
+	err := tx.GetContext(ctx, &id, `INSERT INTO st_users (name, username, email, user_address, member_code, user_birth_date, user_password, user_account_status_id, user_account_hidden, provider, provider_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, u.Name, u.Username, u.Email, u.Address, u.MemberCode, u.BirthDate, u.Password, u.AccountStatusID, u.AccountHidden, u.Provider, u.ProviderID)
 	return id, err
-}
-func (s Store) AgeGroup(ctx context.Context, tx *sqlx.Tx, id int64) (string, error) {
-	var label string
-	var query sqlx.QueryerContext = s.DB
-	if tx != nil {
-		query = tx
-	}
-	err := sqlx.GetContext(ctx, query, &label, `SELECT age_group FROM et_user_age_groups WHERE id=$1`, id)
-	return label, err
 }

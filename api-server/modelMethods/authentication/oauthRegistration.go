@@ -12,7 +12,7 @@ func (s Store) RegistrationUser(ctx context.Context, tx *sqlx.Tx, id int) (model
 	return u, err
 }
 func (s Store) RegistrationProfile(ctx context.Context, tx *sqlx.Tx, id int, u models.User) error {
-	_, err := tx.ExecContext(ctx, `UPDATE st_users SET username=$2,user_address=$3,user_birth_date=$4,user_age_group_id=$5,user_account_hidden=$6 WHERE id=$1`, id, u.Username, u.Address, u.BirthDate, u.UserAgeGroupID, u.AccountHidden)
+	_, err := tx.ExecContext(ctx, `UPDATE st_users SET username=$2,user_address=$3,user_birth_date=$4,user_account_hidden=$5 WHERE id=$1`, id, u.Username, u.Address, u.BirthDate, u.AccountHidden)
 	return err
 }
 func (s Store) VerifyEmail(ctx context.Context, tx *sqlx.Tx, id int) error {

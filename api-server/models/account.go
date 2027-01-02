@@ -11,7 +11,7 @@ type AccountWrite struct {
 	Address         string    `json:"user_address" rule:"maxLength=255"`
 	MemberCode      string    `json:"member_code" rule:"maxLength=20"`
 	BirthDate       time.Time `json:"user_birth_date"`
-	UserAgeGroupID  int       `json:"user_age_group_id"`
+	UserAgeGroupID  int       `json:"user_age_group_id"` // Accepted for Client1 compatibility. Ignored on writes.
 	MemberStatusID  int       `json:"member_status_id"`
 	AccountStatusID int       `json:"user_account_status_id"`
 	AccountHidden   bool      `json:"user_account_hidden"`

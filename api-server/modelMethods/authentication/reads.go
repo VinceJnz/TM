@@ -27,7 +27,7 @@ func (s Store) Identity(ctx context.Context, provider, subject, email string) (m
 	return u, err == nil, err
 }
 
-const userColumns = `version,id,name,username,email,user_address,user_birth_date,user_age_group_id,user_account_status_id,user_password,user_account_hidden,provider,provider_id`
+const userColumns = `version,id,name,username,email,user_address,user_birth_date,user_account_status_id,user_password,user_account_hidden,provider,provider_id`
 
 func (s Store) User(ctx context.Context, id int) (models.User, error) {
 	var u models.User

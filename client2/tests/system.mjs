@@ -26,11 +26,20 @@ export function systemFixture() {
       const method = req.method()
       const send = json => route.fulfill({ json })
       if (!permissions.some(key => path === '/' + key || path.startsWith('/' + key + '/')) &&
-          !['/auth/register','/auth/verify-registration'].includes(path)) return false
+          !['/auth/register','/auth/verify-registration','/auth/oauth/complete-registration'].includes(path)) return false
       calls.push(method + ' ' + path)
-      if (path === '/userAgeGroups') return send([{ id: 3, age_group: 'Adult', age: '[18,65)' }])
+      if (path === '/userAgeGroups') return send([
+        {id:1,age_group:'Life'}, {id:3,age_group:'Adult',age:'[18,65)'}, {id:4,age_group:'Senior',age:'[65,)'},
+      ])
       if (path === '/auth/register') {
         assert.equal(req.postDataJSON().user_account_hidden, false)
+        assert.equal(req.postDataJSON().user_birth_date, '1994-05-02T00:00:00Z')
+        assert.equal('user_age_group_id' in req.postDataJSON(), false)
+        return send({})
+      }
+      if (path === '/auth/oauth/complete-registration') {
+        assert.equal(req.postDataJSON().birth_date, '1994-05-02')
+        assert.equal('user_age_group_id' in req.postDataJSON(), false)
         return send({})
       }
       if (path === '/auth/verify-registration') return send({ status: 'account_verified' })
@@ -48,6 +57,7 @@ export function systemFixture() {
       }
       if (path === '/users') {
         if (method === 'POST') {
+          assert.equal('user_age_group_id' in req.postDataJSON(), false)
           assert.equal(req.postDataJSON().member_status_id, 2)
           assert.equal(req.postDataJSON().user_account_status_id, 0)
           return send(84)
@@ -62,6 +72,7 @@ export function systemFixture() {
         assert.equal(method, 'PUT')
         assert.equal(body.version, account.version)
         assert.equal(body.user_birth_date, '1970-04-05T00:00:00Z')
+        assert.equal('user_age_group_id' in body, false)
         assert.equal(body.member_status_id, 0)
         assert.equal(body.user_account_status_id, 2)
         assert.equal(req.headers()['x-change-reason'], 'Club review')
@@ -143,6 +154,10 @@ export async function checkSystem({ page, base, button, choose, confirmAction, c
   await searched
   await button('Manage user').click()
   await text('No memberships yet.').waitFor()
+  assert.equal(await field('Age group').count(), 0)
+  await text('Age group today · Adult').waitFor()
+  await field('Date of birth').fill('1948-02-29')
+  await text('Age group today · Senior').waitFor()
   await checkWidth(page, 320, 'user')
   await button('Add to group').click()
   await choose('Security group','Trip leaders')
@@ -176,7 +191,7 @@ export async function checkSystem({ page, base, button, choose, confirmAction, c
   await checkWidth(page, 375, 'grants')
   await page.goto(base + 'system/lists')
   await text('[18,65)').waitFor()
-  await button('Edit').click()
+  await page.locator('.record').filter({has: text('[18,65)')}).getByRole('button', {name:'Edit', exact:true}).click()
   assert.equal(await field('Age range').inputValue(), '[18,65)')
   await button('Cancel').click()
   await page.goto(base + 'system/audit')
@@ -215,6 +230,7 @@ export async function checkSystem({ page, base, button, choose, confirmAction, c
   assert.ok(await birthday.evaluate(el => document.activeElement === el))
   for (const width of [1200, 320]) await checkWidth(page, width, 'profile')
   await birthday.fill('1992-02-29')
+  await text('Age group today · Adult').waitFor()
   await field('Full name').fill('Profile Walker')
   await button('Save profile').click()
   await text('Profile updated.').waitFor()
@@ -222,16 +238,18 @@ export async function checkSystem({ page, base, button, choose, confirmAction, c
   await page.reload()
   await birthday.waitFor()
   assert.equal(await birthday.inputValue(), '1992-02-29')
+  await text('Age group today · Adult').waitFor()
   await page.setViewportSize({ width: 1200, height: 840 })
 }
 
-export async function checkRegistration(page, button, choose) {
+export async function checkRegistration(page, button, fixture) {
+  const home = page.url()
   await button('Create account').click()
   await page.getByLabel('Full name').fill('Test Example')
   await page.getByLabel('Username', { exact: true }).fill('example')
   await page.getByLabel('Email address').fill('example@example.invalid')
   await page.getByLabel('Date of birth').fill('1994-05-02')
-  await choose('Age group','Adult')
+  assert.equal(await page.getByLabel('Age group', {exact:true}).count(), 0)
   await page.getByLabel('Hide my account from public listings').uncheck()
   await button('Send verification code').click()
   await page.getByText('example@example.invalid', { exact: true }).waitFor()
@@ -239,5 +257,14 @@ export async function checkRegistration(page, button, choose) {
   await page.getByLabel('Email code').fill('synthetic')
   await button('Verify registration').click()
   await page.getByRole('heading', { name: 'Awaiting activation' }).waitFor()
+  await page.goto(home + '?oauth-register=1')
+  await page.getByRole('heading', {name:'Finish Google registration'}).waitFor()
+  assert.equal(await page.getByLabel('Age group', {exact:true}).count(), 0)
+  await page.getByLabel('Username', {exact:true}).fill('googleexample')
+  await page.getByLabel('Date of birth').fill('1994-05-02')
+  await button('Finish registration').click()
+  await page.getByRole('heading', { name: 'Awaiting activation' }).waitFor()
+  assert.equal(fixture.calls.includes('GET /userAgeGroups'), false)
   await button('Back to sign in').click()
+  await page.goto(home)
 }

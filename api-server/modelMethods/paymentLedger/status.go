@@ -2,6 +2,7 @@ package paymentLedger
 
 import (
 	"api-server/v2/internal/observability"
+	"api-server/v2/modelMethods/agegroups"
 	"context"
 	"database/sql"
 
@@ -21,12 +22,12 @@ const qryBookingPaymentSummary = `WITH booking_costs AS (
 				0
 			) AS booking_cost
 		FROM at_bookings atb
-		JOIN at_trips att ON att.id = atb.trip_id
+		JOIN at_trips t ON t.id = atb.trip_id
 		LEFT JOIN at_booking_people atbp ON atbp.booking_id = atb.id
 		LEFT JOIN st_users stu ON stu.id = atbp.person_id
-		LEFT JOIN at_trip_costs attc ON attc.trip_cost_group_id = att.trip_cost_group_id
+		LEFT JOIN at_trip_costs attc ON attc.trip_cost_group_id = t.trip_cost_group_id
 			AND attc.member_status_id = stu.member_status_id
-			AND attc.user_age_group_id = stu.user_age_group_id
+			AND attc.user_age_group_id = ` + agegroups.TripID + `
 		WHERE atb.id = $1
 		GROUP BY atb.id, atb.booking_status_id, atb.booking_price
 	), payment_totals AS (

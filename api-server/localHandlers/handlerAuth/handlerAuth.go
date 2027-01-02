@@ -145,14 +145,9 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate BirthDate and UserAgeGroupID
+	// The service validates the calendar day before issuing a registration proof.
 	if !payload.BirthDate.Valid {
 		http.Error(w, "birth date is required", http.StatusBadRequest)
-		return
-	}
-
-	if !payload.UserAgeGroupID.Valid || payload.UserAgeGroupID.Int64 <= 0 {
-		http.Error(w, "age group is required", http.StatusBadRequest)
 		return
 	}
 
@@ -160,18 +155,13 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "email service unavailable", 503)
 		return
 	}
-	if err := h.authentication().ValidateAgeGroup(r.Context(), payload.BirthDate.Time, payload.UserAgeGroupID.Int64); err != nil {
-		if errors.Is(err, authService.ErrAgeGroupMismatch) {
-			http.Error(w, authService.ErrAgeGroupMismatch.Error(), http.StatusBadRequest)
-		} else {
-			http.Error(w, authService.ErrAgeGroupUnavailable.Error(), http.StatusBadRequest)
-		}
-		return
-	}
 
 	err := h.authentication().SendRegistration(r.Context(), h.appConf.EmailService(), h.appConf.Settings.Host, payload)
 	payload.Password = registrationRequest{}.Password
 	switch {
+	case errors.Is(err, authService.ErrRegistration):
+		handlerHelpers.WriteError(w, http.StatusBadRequest, "invalid_birth_date", "Enter a date of birth between 1 January 1900 and today.")
+		return
 	case errors.Is(err, authService.ErrUsernameTaken):
 		handlerHelpers.WriteError(w, http.StatusConflict, "username_taken", "That username is already taken.")
 		return

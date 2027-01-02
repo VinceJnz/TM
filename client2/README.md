@@ -69,6 +69,10 @@ Open **Memberships** at `/client2/admin/memberships`. The available sections fol
 
 ## Accounts and system administration
 
+Email and Google signup ask for date of birth. **My profile** and **System administration → Users** show the current age group below the date. Changing a date updates the preview immediately. A missing range or failed lookup leaves the form usable. Configure ranges in **Configuration → Age groups**. A range of `[18,65)` includes the 18th birthday and ends on the 65th birthday. Leave the range empty for categories that age alone cannot determine.
+
+The API calculates the applicable age group for the date a trip, hire or membership starts. A participant can therefore qualify for a different rate on a future trip.
+
 Open **System administration** in the navigation drawer or account menu. The dashboard and each route check the current session's resource, HTTP method and scope. The server remains responsible for every permission and ownership check.
 
 | Route under `/client2/` | Purpose | Read access |

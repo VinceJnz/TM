@@ -79,8 +79,6 @@ export function useEditor() {
 }
 
 export interface Choice { id: number; name: string }
-export interface Age { id: number; age_group: string }
 export function byName(a: Choice, b: Choice) {
   return a.name.localeCompare(b.name, 'en-NZ', { sensitivity: 'base' }) || a.id - b.id
 }
-export function byAge(a: Age, b: Age) { return a.age_group.localeCompare(b.age_group, 'en-NZ', { sensitivity: 'base' }) }

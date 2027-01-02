@@ -1,6 +1,7 @@
 package paymentLedger
 
 import (
+	"api-server/v2/modelMethods/agegroups"
 	"context"
 	"database/sql"
 	"errors"
@@ -48,11 +49,11 @@ func bookingTotalAt(ctx context.Context, tx *sqlx.Tx, bookingID int, effectiveAt
 		Total decimal.NullDecimal `db:"total"`
 	}
 	err := tx.GetContext(ctx, &row, `WITH price AS (
-		SELECT b.voucher_code, COALESCE(b.booking_price,SUM(c.amount)*(EXTRACT(EPOCH FROM (b.to_date-b.from_date))/86400)) AS base
-		FROM at_bookings b JOIN at_trips t ON t.id=b.trip_id JOIN at_booking_people p ON p.booking_id=b.id
-		JOIN st_users u ON u.id=p.person_id
-		LEFT JOIN at_trip_costs c ON c.trip_cost_group_id=t.trip_cost_group_id AND c.member_status_id=u.member_status_id AND c.user_age_group_id=u.user_age_group_id
-		WHERE b.id=$1 GROUP BY b.id HAVING COUNT(p.id)=COUNT(c.id)
+		SELECT atb.voucher_code, COALESCE(atb.booking_price,SUM(c.amount)*(EXTRACT(EPOCH FROM (atb.to_date-atb.from_date))/86400)) AS base
+		FROM at_bookings atb JOIN at_trips t ON t.id=atb.trip_id JOIN at_booking_people p ON p.booking_id=atb.id
+		JOIN st_users stu ON stu.id=p.person_id
+		LEFT JOIN at_trip_costs c ON c.trip_cost_group_id=t.trip_cost_group_id AND c.member_status_id=stu.member_status_id AND c.user_age_group_id=`+agegroups.TripID+`
+		WHERE atb.id=$1 GROUP BY atb.id HAVING COUNT(p.id)=COUNT(c.id)
 			AND COUNT(p.id)=COUNT(DISTINCT p.id)
 	)
 	SELECT price.voucher_code, price.base,

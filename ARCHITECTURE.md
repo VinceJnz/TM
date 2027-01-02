@@ -273,9 +273,24 @@ accounts. The server checks the users POST grant and any scope, selects the
 recipient from the account, and queues one standard email per account. The
 notification worker handles delivery and retries.
 
-Signup collects both birth date and age group because the configured age
-bands can overlap. The server checks the applicant's selected group against
-the date of birth.
+Client2 email and Google signup require a calendar birth date from 1 January
+1900 through today in Pacific/Auckland. Both signup paths and account edits
+ignore any age group sent by an older client. Pending verification records
+created with the old field remain usable. Account reads derive the current
+age group ID from the non-overlapping ranges in `et_user_age_groups.age`.
+Zero means no matching range or no date. A gap in the ranges does not
+prevent registration or profile edits. Client2 previews the current group
+from the same ranges while editing, with no effect on price or eligibility.
+
+TM2 evaluates age at local trip departure, the first hire day or the start
+of the quoted membership cover. Each birthday belongs to the older range.
+Categories without an age range, such as Life, cannot be inferred from DOB.
+Original unpriced booking calculations also use the trip start. Original
+bookings with a recorded price retain their existing rate lookup where one
+was assigned. The legacy `st_users.user_age_group_id` column also covers
+original accounts without a usable birth date. No new assignment is written.
+Keep the column until these remaining historical dependencies are retired.
+
 WASM views use the transport's typed API error unwrapping for recovery and
 validation feedback, which supports the Go and TinyGo clients.
 Password sign-in shows the credentials form first and replaces it with the
@@ -790,7 +805,7 @@ application schema uses `tm2`. Other application schemas use `tm2_` followed by
 the MD5 of the application schema name so disposable installations can coexist.
 TM2 references shared accounts and security groups, with age bounds stored in
 `et_user_age_groups.age`. Migration 0064 fills unset, uniquely named standard
-bands using the cutoffs in `models.AgeGroupMatches`, assigning each boundary
+bands using the original signup cutoffs, assigning each boundary
 birthday to the older band. It skips defaults that conflict with configured
 ranges. Custom categories such as Life are left unset. TM2 has its own events
 and never links them to legacy trips.

@@ -102,11 +102,8 @@ func TestOAuthPKCEAndSingleUseState(t *testing.T) {
 	if callback(cookie.Value).Code != 403 || exchanges != 1 {
 		t.Fatal("OAuth callback was replayable")
 	}
-	if _, err := db.Exec("CREATE TABLE et_user_age_groups (id int PRIMARY KEY, age_group text); INSERT INTO et_user_age_groups VALUES (1, 'life')"); err != nil {
-		t.Fatal(err)
-	}
 	complete := httptest.NewRequest(http.MethodPost, "/complete-registration",
-		strings.NewReader(`{"username":"synthetic-google-member","birth_date":"2000-01-01","user_age_group_id":1,"account_hidden":true}`))
+		strings.NewReader(`{"username":"synthetic-google-member","birth_date":"2000-01-01","account_hidden":true}`))
 	for _, c := range w.Result().Cookies() {
 		if c.Name == "oauth-registration" {
 			complete.AddCookie(c)
@@ -118,7 +115,7 @@ func TestOAuthPKCEAndSingleUseState(t *testing.T) {
 		t.Fatalf("complete registration: %d %s", result.Code, result.Body.String())
 	}
 	var status int
-	if err := db.Get(&status, "SELECT user_account_status_id FROM st_users WHERE username='synthetic-google-member'"); err != nil || status != int(models.AccountVerified) {
+	if err := db.Get(&status, "SELECT user_account_status_id FROM st_users WHERE username='synthetic-google-member' AND user_birth_date::date='2000-01-01' AND user_age_group_id IS NULL AND user_account_hidden"); err != nil || status != int(models.AccountVerified) {
 		t.Fatalf("expected verified account awaiting activation, got %d (%v)", status, err)
 	}
 	for _, c := range result.Result().Cookies() {

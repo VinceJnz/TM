@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"api-server/v2/modelMethods/agegroups"
 	"api-server/v2/modelMethods/resourcequery"
 	security "api-server/v2/modelMethods/security"
 	"api-server/v2/models"
@@ -34,7 +35,7 @@ func (s Store) BookingPeopleLookup(ctx context.Context, query string, id, bookin
 
 var ErrReferenced = errors.New("account has dependent records")
 
-const columns = `version,id,name,username,COALESCE(email,'') AS email,COALESCE(user_address,'') AS user_address,COALESCE(member_code,'') AS member_code,COALESCE(user_birth_date,'0001-01-01'::date) AS user_birth_date,COALESCE(user_age_group_id,0) AS user_age_group_id,COALESCE(member_status_id,0) AS member_status_id,COALESCE(user_account_status_id,0) AS user_account_status_id,COALESCE(user_account_hidden,false) AS user_account_hidden,created,modified`
+const columns = `version,id,name,username,COALESCE(email,'') AS email,COALESCE(user_address,'') AS user_address,COALESCE(member_code,'') AS member_code,COALESCE(user_birth_date,'0001-01-01'::date) AS user_birth_date,` + agegroups.CurrentID + ` AS user_age_group_id,COALESCE(member_status_id,0) AS member_status_id,COALESCE(user_account_status_id,0) AS user_account_status_id,COALESCE(user_account_hidden,false) AS user_account_hidden,created,modified`
 
 func (s Store) List(ctx context.Context, p resourcequery.Page) ([]models.AccountDTO, resourcequery.PageInfo, error) {
 	return resourcequery.SelectPage[models.AccountDTO](ctx, s.DB, p, "SELECT "+columns+" FROM st_users")
@@ -61,10 +62,10 @@ func (s Store) Lock(ctx context.Context, tx *sqlx.Tx, id int) (models.AccountDTO
 	return v, err
 }
 func (s Store) Save(ctx context.Context, tx *sqlx.Tx, id int, v models.AccountWrite) (models.AccountDTO, error) {
-	args := []any{v.Name, v.Username, v.Email, v.Address, v.MemberCode, v.BirthDate, v.UserAgeGroupID, v.MemberStatusID, v.AccountStatusID, v.AccountHidden}
-	q := `INSERT INTO st_users(name,username,email,user_address,member_code,user_birth_date,user_age_group_id,member_status_id,user_account_status_id,user_account_hidden) VALUES($1,$2,$3,$4,$5,NULLIF($6::date,'0001-01-01'::date),NULLIF($7,0), $8, $9,$10) RETURNING ` + columns
+	args := []any{v.Name, v.Username, v.Email, v.Address, v.MemberCode, v.BirthDate, v.MemberStatusID, v.AccountStatusID, v.AccountHidden}
+	q := `INSERT INTO st_users(name,username,email,user_address,member_code,user_birth_date,member_status_id,user_account_status_id,user_account_hidden) VALUES($1,$2,$3,$4,$5,NULLIF($6::date,'0001-01-01'::date),$7,$8,$9) RETURNING ` + columns
 	if id > 0 {
-		q = `UPDATE st_users SET name=$1,username=$2,email=$3,user_address=$4,member_code=$5,user_birth_date=NULLIF($6::date,'0001-01-01'::date),user_age_group_id=NULLIF($7,0),member_status_id= $8,user_account_status_id= $9,user_account_hidden=$10,modified=CURRENT_TIMESTAMP WHERE id=$11 RETURNING ` + columns
+		q = `UPDATE st_users SET name=$1,username=$2,email=$3,user_address=$4,member_code=$5,user_birth_date=NULLIF($6::date,'0001-01-01'::date),member_status_id=$7,user_account_status_id=$8,user_account_hidden=$9,modified=CURRENT_TIMESTAMP WHERE id=$10 RETURNING ` + columns
 		args = append(args, id)
 	}
 	var result models.AccountDTO
